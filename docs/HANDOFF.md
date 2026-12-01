@@ -11,7 +11,7 @@
 | 기획·설계 | **v3.1 확정** | Codex 검증 3회(`reviews/`) 반영 |
 | P1a 셸 검증 | **macOS 완료**, Windows 미검증 | 자체 보고서: 보안 경계 전 항목 통과, 콜드·웜 스타트·한글 경로 통과, 인쇄·테마는 사용자 확인 |
 | P1b 뷰어 코어 | **macOS 완료** | `cargo test` 21/21, `scripts/p1b_acceptance.py` 11/11 (2회 연속) |
-| P2 편집 | 구현됨 · 네이티브 수용 시험 대기 | Rust 28/28, macOS 디버그 앱 빌드 성공. GUI 시험 결과는 §3.1 |
+| P2 편집 | **macOS 완료** (Windows·시스템 클립보드 미검증) | Rust 28/28, `p2_acceptance.py` 11/11, P1b 회귀 11/11 (2026-12-02, GUI 세션) |
 | P3a / P3b / P4 / P5 | 미착수 | |
 
 **환경**: Rust 1.100.1, tauri-cli 2.13.0. 의존성: tauri 2.x, comrak 1.2.0, ammonia 4.2.5, notify 8.2 + debouncer-full 0.6, yaml-rust2 0.11.1.
@@ -46,7 +46,9 @@ UI(`ui/`): `app.js`(상태·이벤트·SelfTest), `viewer.js`(앵커 캡처/복�
 - 문서·폴더 전환과 창 닫기에 미저장 확인을 연결했다. 충돌 시 디스크본과 편집본의 Diff를 볼 수 있다. 실패 때 만든 UTF-8 복구 사본은 다음 실행에 목록으로 표시한다.
 - 실제 파일을 쓰는 Rust 시험과 기존 골든 시험을 포함해 28/28 통과했다. 저장 검사 3·5단계의 외부 쓰기, 무편집 바이트 보존, 배타 생성, 읽기 전용 실패, 복구 사본, 두 PNG의 픽셀, 저장 대기 요청 교체를 확인했다.
 - Chromium에서 내장 CM6와 모의 IPC를 연결해 편집·미리보기, 늦은 응답, 전환 취소, 충돌 선택, 커서 위치 보정, 검색과 textarea 폴백을 확인했다. WebKit과 네이티브 IPC를 함께 통과하는지는 별도 검증이 필요하다.
-- 이번 macOS 환경에서 디버그 앱 번들은 빌드됐다. `python3 -I scripts/p1b_acceptance.py`는 Launch Services 오류 -10827로 시작하지 못했고, `python3 -I scripts/p2_acceptance.py`는 11개 모두 AppKit의 앱 등록 단계에서 SIGABRT로 종료됐다. GUI 세션에서 두 스크립트를 다시 실행해야 한다.
+- **2026-12-02 GUI 세션 재검증 결과**: `p2_acceptance.py` **11/11 통과**, `p1b_acceptance.py` 회귀 **11/11 통과**, `cargo test` 28/28.
+  - Codex 샌드박스에서 실패한 원인은 앱 문제가 아니라 환경이었다. GUI 세션이 없어 Launch Services 오류 -10827, AppKit 등록 단계 SIGABRT가 났다.
+  - **교훈**: GUI 수용 시험은 샌드박스가 아닌 사용자 GUI 세션의 터미널에서 실행한다.
 - P2 스크립트는 임시 문서와 복구 폴더만 사용한다. 붙여넣기 시험은 사용자의 클립보드를 보존하기 위해 디버그 RGBA 입력을 사용한다. 시스템 클립보드에서 실제 이미지를 읽는 동작과 Windows의 `ReplaceFileW`·공유 위반 재시도는 실기 확인이 남았다. Windows에서는 디버그 exe를 빌드하고 `python -I scripts/p2_acceptance.py`로 공유 위반 사례까지 실행한다.
 
 ### 3.2 그 밖의 남은 항목

@@ -1,0 +1,85 @@
+// 디자인 미리보기용 Tauri API 모의 객체. 앱 번들에는 포함되지 않는다 (devtools/).
+// sample-docs.json은 `cargo run --example render_md`로 앱과 같은 렌더러가 만든 결과다.
+(() => {
+  'use strict';
+  const xhr = new XMLHttpRequest();
+  xhr.open('GET', '/devtools/preview/sample-docs.json', false);
+  xhr.send();
+  const samples = JSON.parse(xhr.responseText);
+  const byRel = {
+    'docs/architecture.md': samples[0],
+    'docs/adr/007-idempotency.md': samples[1],
+  };
+  const tree = {
+    rootName: 'payments-docs',
+    truncated: false,
+    nodes: [
+      { name: 'docs', rel: 'docs', dir: true, children: [
+        { name: 'adr', rel: 'docs/adr', dir: true, children: [
+          { name: '007-idempotency.md', rel: 'docs/adr/007-idempotency.md', dir: false, title: 'ADR-007 멱등 키 저장소', status: 'approved' },
+          { name: '008-outbox.md', rel: 'docs/adr/008-outbox.md', dir: false, title: 'ADR-008 아웃박스 패턴', status: 'draft' },
+        ] },
+        { name: 'architecture.md', rel: 'docs/architecture.md', dir: false, title: '결제 서비스 아키텍처 설계서', status: 'review' },
+        { name: 'onboarding.md', rel: 'docs/onboarding.md', dir: false, title: '온보딩 가이드' },
+      ] },
+      { name: 'README.md', rel: 'README.md', dir: false, title: 'README' },
+    ],
+  };
+  const handlers = {};
+  let docId = 0;
+  let current = 'docs/architecture.md';
+  const emit = (event, payload) => handlers[event] && handlers[event]({ payload });
+
+  function loaded(rel) {
+    const s = byRel[rel] || byRel['docs/architecture.md'];
+    current = byRel[rel] ? rel : 'docs/architecture.md';
+    docId += 1;
+    const parts = current.split('/');
+    return {
+      docId, name: parts[parts.length - 1], rel: current, dirRel: parts.slice(0, -1).join('/'),
+      grant: 'preview', html: s.html, frontmatter: s.frontmatter, diskHash: `h${docId}`,
+      text: s.text, textInfo: s.textInfo, lineCount: s.lineCount,
+    };
+  }
+
+  const params = new URLSearchParams(location.search);
+  async function invoke(cmd, args = {}) {
+    switch (cmd) {
+      case 'app_ready':
+        return {
+          localBase: `${location.origin}/mdlocal`, platform: params.get('platform') || 'macos',
+          pending: params.get('empty') ? [] : [{ requestId: 1, name: 'architecture.md', folder: false }],
+          selftest: false, p2Case: null, recoveries: [],
+        };
+      case 'open_doc':
+        setTimeout(() => emit('workspace://tree', tree), 0);
+        return loaded(current);
+      case 'open_in_root':
+        return loaded(args.rel);
+      case 'open_link': {
+        const base = current.split('/').slice(0, -1);
+        for (const seg of args.href.split('/')) {
+          if (seg === '..') base.pop(); else if (seg !== '.') base.push(seg);
+        }
+        return loaded(base.join('/'));
+      }
+      case 'render_preview':
+        return { docId: args.docId, rev: args.rev, html: byRel[current].html };
+      case 'save_doc':
+        return { docId: args.docId, rev: args.rev, diskHash: `saved${args.rev}` };
+      case 'mark_edited':
+      case 'print_doc':
+      case 'pick_open':
+      case 'pick_folder':
+      case 'open_external':
+        return null;
+      default:
+        console.warn('[mock] 처리하지 않은 명령', cmd, args);
+        return null;
+    }
+  }
+  async function listen(event, cb) { handlers[event] = cb; return () => {}; }
+  const win = { onCloseRequested: async () => () => {}, destroy: async () => {} };
+  window.__TAURI__ = { core: { invoke }, event: { listen }, window: { getCurrentWindow: () => win } };
+  window.__MOCK__ = { emit, tree };
+})();
