@@ -641,6 +641,10 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 
 ## 12. 변경 이력
 
+### P2 편집기 번들 확인 (2026-12-02)
+
+CodeMirror 6.0.2의 단일 ESM 배포본을 고정했다. 미니맵 0.5.2의 번들 응답에는 별도 CM6·Lezer 모듈 import가 남아 같은 편집기 인스턴스를 공유할 수 없다. §1.2에 따라 편집기 미니맵을 P4로 이관한다.
+
 ### v3.1 (2026-12-02) — Codex v3 재검증 + P1a 구현 반영
 
 | 변경 | 근거 |
@@ -703,7 +707,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 | 1 | ~~고정할 comrak 버전과 필드 이름·타입~~ | **완료**: 1.2.0, P1a 컴파일·단위 테스트 통과 | §4.1 |
 | 2 | `yaml-rust2`의 유지보수·RustSec 상태 (대안: `saphyr`) | RustSec DB, 저장소 활동 | §1.1 |
 | 3 | GHSA-7rqq-prvp-x9jh가 수정된 Mermaid 최신 패치 버전 | 공식 공지의 수정 버전 확인 | §1.2 |
-| 4 | CM6 + `@replit/codemirror-minimap` 단일 번들 생성 가능 여부(npm 없이) | 번들 CDN `?bundle` 결과 내려받아 오프라인 로드 | §1.2 |
+| 4 | CM6 + `@replit/codemirror-minimap` 단일 번들 생성 가능 여부(npm 없이) | CM6 6.0.2 내장 및 로컬 브라우저 로드 확인. 미니맵 0.5.2는 외부 import가 남아 P4로 이관 (§12) | §1.2 |
 | 5 | CM6·KaTeX·highlight.js·Mermaid가 `script-src 'self'`(eval 없음)에서 동작하는지 | CSP 위반 로그 | §2.6.2 |
 | 6 | Windows에서 `mdlocal` 실제 URL 동작 (`useHttpsScheme=false`로 결정) | Windows 실기 P1a 셸 | §2.4 |
 | 7 | ~~앱 명령 매니페스트와 capability로 자체 명령 제한~~ | **완료(macOS)**: 허용 안 된 명령 호출 거부 확인 | §2.6.1 |

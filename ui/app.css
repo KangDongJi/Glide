@@ -105,3 +105,24 @@ button.icon{padding:4px 8px}
   .doc{max-width:none;padding:0}
   pre,table,img,.markdown-alert{break-inside:avoid}
 }
+
+.layout.editing{grid-template-columns:var(--side-w) minmax(0,1fr) minmax(0,1fr);grid-template-areas:"side editor content"}
+.layout.editing.no-side{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"editor content"}
+#editor{grid-area:editor;overflow:hidden;border-right:1px solid var(--border);min-height:0;position:relative}
+#editor .cm-editor{height:100%;font:14px/22px var(--mono)}
+#editor .cm-scroller{overflow:auto}
+#editor .cm-gutters,#editor .cm-panels{background:var(--panel);color:var(--muted);border-color:var(--border)}
+#editor .cm-content{caret-color:var(--text)}
+#editor textarea,#editor .line-numbers{font:14px/22px var(--mono);margin:0;padding:4px 8px;border:0;height:100%;resize:none;color:var(--text);background:var(--bg)}
+#editor:has(textarea){display:flex}
+#editor textarea{flex:1;min-width:0}
+#editor .line-numbers{text-align:right;overflow:hidden;background:var(--panel);color:var(--muted)}
+#findBar{position:absolute;top:48px;right:12px;padding:8px;z-index:3;background:var(--panel);border:1px solid var(--border);border-radius:8px}
+#choiceDialog{max-width:min(640px,90vw);background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:18px}
+#choiceDialog::backdrop{background:#0006}
+#choiceDialog h2{font-size:16px;margin:0}
+#choiceDetail{white-space:pre-wrap;overflow:auto;max-height:52vh;font:13px/1.5 var(--mono)}
+#choiceButtons{display:flex;gap:8px;justify-content:flex-end}
+#btnSync[aria-pressed="false"]{color:var(--muted);text-decoration:line-through}
+[hidden]{display:none!important}
+@media print{#editor,#findBar,dialog{display:none!important}}

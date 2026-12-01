@@ -1,0 +1,119 @@
+// CodeMirror와 textarea의 공통 편집 인터페이스 (SPEC §1.2).
+'use strict';
+const Editor = (() => {
+  let bundle;
+  function load() {
+    bundle ??= import('./vendor/codemirror.bundle.js').then(module => { api = module; }).catch(() => {});
+    return bundle;
+  }
+  let api, view, area, numbers, host, changed, scrolled;
+  let pending = new Set();
+  let previous = '';
+
+  function init(parent, onChange, onScroll) {
+    host = parent;
+    changed = onChange;
+    scrolled = onScroll;
+
+  }
+  function dispose() {
+    view?.destroy();
+    view = area = null;
+    pending.clear();
+    host.replaceChildren();
+  }
+  function setValue(text) {
+    dispose();
+    previous = text;
+    if (api) {
+      const { EditorView, basicSetup } = api;
+      view = new EditorView({parent:host});
+      // 단일 번들이 공개하는 뷰에서 같은 모듈의 상태 타입과 번역 facet을 얻는다.
+      const State = view.state.constructor;
+      const phrases = {
+        Find:'찾기', Replace:'바꾸기', next:'다음', previous:'이전', all:'모두 선택',
+        'match case':'대소문자 구분', regexp:'정규식', 'by word':'단어 단위',
+        replace:'바꾸기', 'replace all':'모두 바꾸기', close:'닫기', 'Go to line':'줄로 이동',
+        go:'이동', 'on line':'줄', 'current match':'현재 일치 항목', 'folded code':'접힌 코드',
+        unfold:'펼치기', 'Control character':'제어 문자', 'Selection deleted':'선택 영역을 삭제했습니다',
+        'replaced $ matches':'$개를 바꿨습니다', 'replaced match on line $':'$번째 줄에서 바꿨습니다',
+      };
+      view.setState(State.create({
+        doc:text,
+        extensions: [State.phrases.of(phrases), basicSetup, EditorView.contentAttributes.of({'aria-label':'Markdown 편집기'}),
+          EditorView.updateListener.of((u) => {
+            if (!u.docChanged) return;
+            for (const mark of pending) mark.pos = u.changes.mapPos(mark.pos, 1);
+            changed();
+          })],
+      }));
+      view.scrollDOM.addEventListener('scroll', scrolled);
+    } else {
+      numbers = document.createElement('pre');
+      numbers.className = 'line-numbers';
+      numbers.setAttribute('aria-hidden', 'true');
+      area = document.createElement('textarea');
+      area.setAttribute('aria-label', 'Markdown 편집기');
+      area.wrap = 'off';
+      area.spellcheck = false;
+      area.value = text;
+      host.append(numbers, area);
+      updateNumbers();
+      area.addEventListener('input', fallbackChange);
+      area.addEventListener('keydown', e => {
+        if (e.key === 'Tab') { e.preventDefault(); insertAtCursor('\t'); }
+      });
+      area.addEventListener('scroll', () => { numbers.scrollTop = area.scrollTop; scrolled(); });
+    }
+  }
+  function updateNumbers() {
+    numbers.textContent = Array.from({length:area.value.split('\n').length}, (_,i) => i + 1).join('\n');
+  }
+  function fallbackChange() {
+    const value = area.value;
+    let start = 0, oldEnd = previous.length, end = value.length;
+    while (start < oldEnd && start < end && previous[start] === value[start]) start++;
+    while (oldEnd > start && end > start && previous[oldEnd - 1] === value[end - 1]) { oldEnd--; end--; }
+    for (const m of pending) if (m.pos >= start) m.pos = m.pos <= oldEnd ? end : m.pos + end - oldEnd;
+    previous = value;
+    updateNumbers();
+    changed();
+  }
+  function getValue() { return view ? view.state.doc.toString() : area.value; }
+  function insertAtCursor(text, at) {
+    if (view) {
+      const sel = view.state.selection.main;
+      const from = at ?? sel.from;
+      view.dispatch({changes:{from, to:at ?? sel.to, insert:text}, selection:{anchor:from + text.length}});
+    } else {
+      area.setRangeText(text, at ?? area.selectionStart, at ?? area.selectionEnd, 'end');
+      fallbackChange();
+    }
+  }
+  function bookmark() {
+    const m = {pos:view ? view.state.selection.main.head : area.selectionStart};
+    pending.add(m);
+    return m;
+  }
+  function getTopLine() {
+    if (!view) return 1 + Math.floor(area.scrollTop / 22);
+    const block = view.lineBlockAtHeight(Math.max(0, view.scrollDOM.getBoundingClientRect().top - view.documentTop));
+    return view.state.doc.lineAt(block.from).number;
+  }
+  function revealLine(line, cursor = false) {
+    if (!view) {
+      area.scrollTop = (line - 1) * 22;
+      if (cursor) {
+        const offset = area.value.split('\n').slice(0,line-1).reduce((n,s) => n+s.length+1,0);
+        area.setSelectionRange(offset,offset); area.focus();
+      }
+      return;
+    }
+    const pos = view.state.doc.line(Math.max(1, Math.min(view.state.doc.lines,line))).from;
+    view.dispatch({ effects:api.EditorView.scrollIntoView(pos,{y:'start',yMargin:0}), ...(cursor ? {selection:{anchor:pos}} : {}) });
+    if (cursor) view.focus();
+  }
+  return {init, load, dispose, setValue, getValue, insertAtCursor, bookmark, forget:m => pending.delete(m), valid:m => pending.has(m),
+    getTopLine, revealLine, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
+    select:(a,b) => { area.focus(); area.setSelectionRange(a,b); }};
+})();

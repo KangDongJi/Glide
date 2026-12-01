@@ -11,7 +11,7 @@
 | 기획·설계 | **v3.1 확정** | Codex 검증 3회(`reviews/`) 반영 |
 | P1a 셸 검증 | **macOS 완료**, Windows 미검증 | 자체 보고서: 보안 경계 전 항목 통과, 콜드·웜 스타트·한글 경로 통과, 인쇄·테마는 사용자 확인 |
 | P1b 뷰어 코어 | **macOS 완료** | `cargo test` 21/21, `scripts/p1b_acceptance.py` 11/11 (2회 연속) |
-| P2 편집 | 미착수 | 다음 작업 |
+| P2 편집 | 구현됨 · 네이티브 수용 시험 대기 | Rust 28/28, macOS 디버그 앱 빌드 성공. GUI 시험 결과는 §3.1 |
 | P3a / P3b / P4 / P5 | 미착수 | |
 
 **환경**: Rust 1.100.1, tauri-cli 2.13.0. 의존성: tauri 2.x, comrak 1.2.0, ammonia 4.2.5, notify 8.2 + debouncer-full 0.6, yaml-rust2 0.11.1.
@@ -28,6 +28,8 @@
 | `protocol.rs` | `mdlocal://localhost/<grant>/<rel>` 이미지 전용 핸들러 | §2.4 |
 | `render.rs` | comrak(원문 전체 파싱, frontmatter AST 분리, sourcepos) → ammonia, 골든 테스트 | §2.3, §4.1 |
 | `frontmatter.rs` | yaml-rust2, 64KB·깊이16·500항목, 앵커·별칭 거부 | §4.2 |
+| `edit.rs`, `save.rs` | 편집 명령, 문서별 저장 큐, 인코딩·교체·복구 사본 | §2.7, §6.1, §6.3 |
+| `paste.rs` | RGBA를 PNG로 변환해 문서 옆 assets에 배타 생성 | §6.4 |
 | `fileio.rs` | BOM → 엄격 UTF-8 → CP949(추정) → 읽기 전용, 개행 감지, `read_stable` | §6.3, §6.2 |
 | `tree.rs` | `ignore` 기반 스캔, 제외 목록, 제목·status | §3.2 |
 | `watcher.rs` | 루트 재귀 감시(250ms), 재읽기·재시도·마지막 정상본 유지, 작성 중 감지, 트리 재스캔 | §5.2, §6.2 |
@@ -37,25 +39,20 @@ UI(`ui/`): `app.js`(상태·이벤트·SelfTest), `viewer.js`(앵커 캡처/복�
 
 ## 3. 다음 작업 (우선순위 순)
 
-### 3.1 P2 편집 (SPEC §3.3 편집 모드, §6.1, §6.3 저장, §6.4 붙여넣기, §10 P2)
-1. **CodeMirror 6 내장**: npm 없이 단일 ESM 번들을 `ui/vendor/`에 넣는다(SPEC §1.2, §13 #4). 미니맵 확장 번들이 안 되면 편집기 미니맵만 P4로 미루고 스펙에 기록.
-2. **분할 편집 모드** (`Cmd/Ctrl+E`): 좌 편집기, 우 미리보기(`render_preview{docId, rev, text}`, 120ms 디바운스, 문서별 최신 요청 1개), 스크롤 동기화(`data-sourcepos`).
-3. **저장 절차** `save_doc{docId, rev, text, baseHash}` — SPEC §6.1.1 그대로:
-   - 문서별 직렬 큐
-   - 원래 인코딩·BOM·개행으로 재인코딩. CP949에서 표현 불가 문자가 있으면 `EncodingUnrepresentable`로 중단
-   - `baseHash` 확인 → 같은 디렉터리 고유 임시 파일 + `sync_all` → 교체 직전 재확인 → `rename`(macOS) / `ReplaceFileW`+백업(Windows)
-   - 성공 해시를 다음 `baseHash`로 연결, 밀려난 요청엔 `Superseded`
-   - **무편집 저장은 쓰기 생략**(원본 바이트 동일). UTF-16은 읽기 전용 유지
-4. **자기 저장 식별**: `saveGen` + 저장 직후 2초 창에서 같은 해시만 무시(`watcher.rs::recheck_doc`에 추가).
-5. **충돌·미저장 처리**: `Dirty`/`Saving` 상태에서 외부 변경이 오면 `doc://conflict` → 외부 반영 / 내 변경 유지 / Diff 보기. 문서 전환·창 닫기(`CloseRequested`) 시 저장 / 저장 안 함 / 취소.
-6. **이미지 붙여넣기** `paste_image{docId, rev, insertAt}`: `arboard` RGBA → `png` 인코딩, 8192px·50MB 한도, `./assets/<문서>-<시각>-<순번>.png` `create_new`.
-7. **문서 검색** `Cmd/Ctrl+F`.
-8. **P2 수용 시험** `scripts/p2_acceptance.py`: SPEC §10 P2 ①~⑦을 자체 보고서 방식으로 자동화. 특히 ① 무편집 왕복 바이트 동일, ② CP949 표현 불가 문자 저장 중단, ③④ 늦은 `Saved` 응답·문서 전환, ⑤ 저장 중 외부 쓰기 충돌(3·5단계 시점).
+### 3.1 P2 편집 구현과 남은 검증 (SPEC §10 P2)
+
+- `Cmd/Ctrl+E`로 CodeMirror 6 분할 편집, 120ms 미리보기, 양방향 스크롤 연동을 사용한다. `Cmd/Ctrl+F`는 포커스에 따라 편집기 또는 본문을 검색한다. 편집기 미니맵은 별도 모듈 의존성이 있어 P4로 이관했다(§12).
+- `Cmd/Ctrl+S`는 같은 폴더의 임시 파일을 동기화하고 교체 전 해시를 다시 확인한다. 무편집 저장, CP949 표현 불가 문자, 혼합 개행, UTF-16 변환을 처리한다. `Cmd/Ctrl+Shift+S`는 사용자가 대화상자에서 고른 새 파일로 저장한다.
+- 문서·폴더 전환과 창 닫기에 미저장 확인을 연결했다. 충돌 시 디스크본과 편집본의 Diff를 볼 수 있다. 실패 때 만든 UTF-8 복구 사본은 다음 실행에 목록으로 표시한다.
+- 실제 파일을 쓰는 Rust 시험과 기존 골든 시험을 포함해 28/28 통과했다. 저장 검사 3·5단계의 외부 쓰기, 무편집 바이트 보존, 배타 생성, 읽기 전용 실패, 복구 사본, 두 PNG의 픽셀, 저장 대기 요청 교체를 확인했다.
+- Chromium에서 내장 CM6와 모의 IPC를 연결해 편집·미리보기, 늦은 응답, 전환 취소, 충돌 선택, 커서 위치 보정, 검색과 textarea 폴백을 확인했다. WebKit과 네이티브 IPC를 함께 통과하는지는 별도 검증이 필요하다.
+- 이번 macOS 환경에서 디버그 앱 번들은 빌드됐다. `python3 -I scripts/p1b_acceptance.py`는 Launch Services 오류 -10827로 시작하지 못했고, `python3 -I scripts/p2_acceptance.py`는 11개 모두 AppKit의 앱 등록 단계에서 SIGABRT로 종료됐다. GUI 세션에서 두 스크립트를 다시 실행해야 한다.
+- P2 스크립트는 임시 문서와 복구 폴더만 사용한다. 붙여넣기 시험은 사용자의 클립보드를 보존하기 위해 디버그 RGBA 입력을 사용한다. 시스템 클립보드에서 실제 이미지를 읽는 동작과 Windows의 `ReplaceFileW`·공유 위반 재시도는 실기 확인이 남았다. Windows에서는 디버그 exe를 빌드하고 `python -I scripts/p2_acceptance.py`로 공유 위반 사례까지 실행한다.
 
 ### 3.2 그 밖의 남은 항목
 - **Windows 실기 검증**(P1a·P1b): 개발 NSIS 설치기, `.md`/`.markdown` 콜드·웜 열기, single-instance 정확히 한 번 전달, `http://mdlocal.localhost` 이미지. macOS에서는 할 수 없다.
 - P1b 연속 쓰기 시험은 20초로 돌렸다. 스펙 문구는 2분이다: `python3 -I scripts/p1b_acceptance.py --burst-seconds 120`.
-- `SPEC.md` §13의 남은 확인 항목(#2 yaml-rust2 RustSec 재확인, #3 Mermaid 패치 버전, #4 CM6 번들, #5 CSP, #8~#12).
+- `SPEC.md` §13의 남은 확인 항목(#2 yaml-rust2 RustSec 재확인, #3 Mermaid 패치 버전, #5 CSP, #8~#12).
 
 ## 4. 알려진 함정 (실제로 겪은 것)
 

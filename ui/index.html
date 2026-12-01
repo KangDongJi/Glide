@@ -4,10 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>md-viewer</title>
-<!-- 내장 라이브러리 선언부 (SPEC §1.2). P1에는 외부 라이브러리가 없다. -->
+<!-- 편집 모드를 열 때 내장 CodeMirror 번들을 불러온다 (SPEC §1.2). -->
 <link rel="stylesheet" href="app.css">
 <script src="viewer.js" defer></script>
 <script src="tree.js" defer></script>
+<script src="editor.js" defer></script>
+<script src="editing.js" defer></script>
+<script src="p2-selftest.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -18,6 +21,10 @@
     <span class="writing" id="writing" hidden>● 외부에서 작성 중</span>
     <span class="spacer"></span>
     <span class="status" id="status"></span>
+    <button id="btnConflict" hidden>충돌 해결</button>
+    <button id="btnSync" aria-pressed="true" hidden>스크롤 연동</button>
+    <button id="btnEdit" data-shortcut="E" title="편집 모드" disabled>편집</button>
+    <button id="btnSave" data-shortcut="S" title="문서 저장" disabled>저장</button>
     <button id="btnTheme" title="테마: 시스템 → 라이트 → 다크">◐ 시스템</button>
     <button id="btnPrint" data-shortcut="P" title="인쇄 / PDF로 저장">인쇄</button>
     <button id="btnFolder" data-shortcut="⇧O" title="폴더 열기">폴더</button>
@@ -30,6 +37,7 @@
       <div class="side-body" id="tree"><p class="muted">문서나 폴더를 열면 목록이 표시됩니다.</p></div>
       <div class="side-resize" id="sideResize" title="드래그해 너비 조절"></div>
     </aside>
+    <section id="editor" aria-label="문서 원문" hidden></section>
     <section class="content" id="content">
       <article class="doc" id="doc">
         <div id="docBanners"></div>
@@ -44,6 +52,8 @@
       </article>
     </section>
   </main>
+  <form id="findBar" hidden role="search"><input id="findText" type="search" aria-label="문서 검색" placeholder="문서에서 찾기"><span id="findCount"></span><button type="button" id="findPrev">이전</button><button>다음</button><button type="button" id="findClose">닫기</button></form>
+  <dialog id="choiceDialog" aria-labelledby="choiceTitle"><h2 id="choiceTitle"></h2><pre id="choiceDetail"></pre><div id="choiceButtons"></div></dialog>
   <footer class="statusbar" id="statusbar"></footer>
 </div>
 </body>

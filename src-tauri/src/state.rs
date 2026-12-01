@@ -6,12 +6,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[derive(Clone)]
 pub struct DocSession {
     pub path: PathBuf,
     /// 마지막으로 확인한 디스크 바이트 해시
     pub disk_hash: String,
     /// LF 정규화한 마지막 정상본 (줄 대응표 계산용)
     pub text: String,
+    pub gate: std::sync::Arc<Mutex<()>>,
+    pub saves: std::sync::Arc<Mutex<crate::edit::SaveQueue>>,
+    pub saved_rev: u64,
+    pub edited_rev: u64,
+    pub version: u64,
+    pub save_gen: u64,
+    pub last_save: Option<(std::time::Instant, String)>,
     pub info: crate::fileio::TextInfo,
 }
 
@@ -71,9 +79,18 @@ impl Inner {
     pub fn new_doc(&mut self, path: PathBuf, disk_hash: String, text: String, info: crate::fileio::TextInfo) -> u64 {
         self.next_doc_id += 1;
         let id = self.next_doc_id;
-        // P1은 단일 문서만 유지한다. 이전 세션은 정리.
+        // 전환을 확인한 뒤에는 새 문서만 활성 상태로 유지한다.
         self.docs.clear();
-        self.docs.insert(id, DocSession { path, disk_hash, text, info });
+        self.docs.insert(id, DocSession {
+            path, disk_hash, text, info,
+            gate: Default::default(),
+            saves: Default::default(),
+            saved_rev: 0,
+            edited_rev: 0,
+            save_gen: 0,
+            version: 0,
+            last_save: None,
+        });
         id
     }
 }

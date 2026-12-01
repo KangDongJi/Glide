@@ -1,0 +1,369 @@
+//! 편집 IPC. 파일 저장·감시 재검사는 같은 문서의 잠금을 공유한다.
+use crate::{
+    commands::{CmdError, DocLoaded},
+    fileio, paste, render, save,
+    state::{AppState, DocSession},
+};
+use serde::Serialize;
+use std::{path::PathBuf, time::Instant};
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
+
+fn closed() -> CmdError {
+    CmdError::new("NotFound", "이미 닫힌 문서입니다")
+}
+fn superseded() -> CmdError {
+    CmdError::new("Superseded", "더 최근 저장 요청이 있습니다")
+}
+
+fn session(app: &AppHandle, id: u64) -> save::Result<(PathBuf, DocSession)> {
+    let state = app.state::<AppState>();
+    let inner = state.0.lock().unwrap();
+    let root = inner.root.clone().ok_or_else(closed)?;
+    let doc = inner.docs.get(&id).ok_or_else(closed)?.clone();
+    Ok((root, doc))
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> save::Result<T> + Send + 'static) -> save::Result<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| CmdError::new("IoError", e.to_string()))?
+}
+
+#[tauri::command]
+pub fn mark_edited(doc_id: u64, rev: u64, state: State<'_, AppState>) -> save::Result<()> {
+    let mut inner = state.0.lock().unwrap();
+    let doc = inner.docs.get_mut(&doc_id).ok_or_else(closed)?;
+    doc.edited_rev = doc.edited_rev.max(rev);
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    doc_id: u64,
+    rev: u64,
+    html: String,
+    frontmatter: Option<crate::frontmatter::FrontMatter>,
+}
+
+#[tauri::command]
+pub async fn render_preview(doc_id: u64, rev: u64, text: String, state: State<'_, AppState>) -> save::Result<Preview> {
+    if !state.0.lock().unwrap().docs.contains_key(&doc_id) { return Err(closed()); }
+    blocking(move || {
+        let r = render::render(&text);
+        Ok(Preview {doc_id, rev, html:r.html, frontmatter:r.frontmatter})
+    }).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Saved {
+    doc_id: u64,
+    rev: u64,
+    disk_hash: String,
+    text_info: fileio::TextInfo,
+    version: u64,
+}
+
+fn data_dir(app: &AppHandle) -> save::Result<PathBuf> {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("MDV_SELFTEST").is_some() {
+        if let Some(dir) = std::env::var_os("MDV_SELFTEST_DATA") { return Ok(dir.into()); }
+    }
+    app.path().app_data_dir().map_err(|e| CmdError::new("IoError", e.to_string()))
+}
+
+pub fn recoveries(app: &AppHandle) -> Vec<String> {
+    data_dir(app).map(|d| save::recovery_list(&d).iter().map(|p| p.display().to_string()).collect()).unwrap_or_default()
+}
+
+fn recover_error(app: &AppHandle, doc: &DocSession, id: u64, text: &str, mut err: CmdError) -> CmdError {
+    let detail = match data_dir(app).and_then(|d| save::recovery(&d, &doc.path, id, text)) {
+        Ok(p) => format!("복구 사본: {p}"),
+        Err(e) => format!("복구 사본 생성 실패: {}", e.message),
+    };
+    err.message = format!("{}\n{detail}", err.message);
+    err
+}
+
+#[tauri::command]
+pub async fn recover_doc(app: AppHandle, doc_id: u64, text: String) -> save::Result<String> {
+    blocking(move || {
+        let (_, doc) = session(&app, doc_id)?;
+        save::recovery(&data_dir(&app)?, &doc.path, doc_id, &text)
+    }).await
+}
+
+type SaveReply = tokio::sync::oneshot::Sender<save::Result<Saved>>;
+
+struct SaveJob {
+    rev: u64,
+    text: String,
+    base_hash: String,
+    options: save::Options,
+    generation: u64,
+    matched_base: bool,
+    reply: SaveReply,
+}
+
+#[derive(Default)]
+pub struct SaveQueue {
+    running: bool,
+    latest_rev: u64,
+    pending: Option<SaveJob>,
+}
+
+impl SaveQueue {
+    /// 이미 쓰기 중이면 최신 스냅샷 하나만 대기시킨다.
+    fn submit(&mut self, job: SaveJob) -> save::Result<Option<SaveJob>> {
+        if job.rev < self.latest_rev {
+            return Err(superseded());
+        }
+        self.latest_rev = job.rev;
+        if self.running {
+            if let Some(old) = self.pending.replace(job) {
+                let _ = old.reply.send(Err(superseded()));
+            }
+            return Ok(None);
+        }
+        self.running = true;
+        Ok(Some(job))
+    }
+
+    fn next(&mut self) -> Option<SaveJob> {
+        let next = self.pending.take();
+        self.running = next.is_some();
+        next
+    }
+}
+
+#[tauri::command]
+pub async fn save_doc(
+    app: AppHandle, doc_id: u64, rev: u64, text: String, base_hash: String,
+    options: Option<save::Options>,
+) -> save::Result<Saved> {
+    let (reply, response) = tokio::sync::oneshot::channel();
+    let (queue, first) = {
+        let state = app.state::<AppState>();
+        let mut inner = state.0.lock().unwrap();
+        let doc = inner.docs.get_mut(&doc_id).ok_or_else(closed)?;
+        let job = SaveJob {
+            rev, text, matched_base: base_hash == doc.disk_hash, base_hash,
+            generation: doc.save_gen, options: options.unwrap_or_default(), reply,
+        };
+        let queue = doc.saves.clone();
+        let first = queue.lock().unwrap().submit(job)?;
+        doc.edited_rev = doc.edited_rev.max(rev);
+        (queue, first)
+    };
+    if let Some(mut job) = first {
+        tauri::async_runtime::spawn_blocking(move || loop {
+            let result = save_one(&app, doc_id, &job);
+            let _ = job.reply.send(result);
+            let Some(next) = queue.lock().unwrap().next() else { break };
+            job = next;
+        });
+    }
+    response.await.map_err(|_| CmdError::new("IoError", "저장 작업이 중단되었습니다"))?
+}
+
+fn save_one(app: &AppHandle, doc_id: u64, job: &SaveJob) -> save::Result<Saved> {
+    let state = app.state::<AppState>();
+    let gate = {
+        let inner = state.0.lock().unwrap();
+        inner.docs.get(&doc_id).ok_or_else(closed)?.gate.clone()
+    };
+    let _guard = gate.lock().unwrap();
+    let (root, doc) = session(app, doc_id)?;
+    if job.rev < doc.saved_rev {
+        return Err(superseded());
+    }
+    let base = if job.generation < doc.save_gen && job.matched_base && doc.last_save.is_some() {
+        &doc.disk_hash
+    } else {
+        &job.base_hash
+    };
+    let (disk_hash, info, changed) = save::persist(&root, &doc, base, &job.text, &job.options, checkpoint)
+        .map_err(|e| match e.code {
+            "EncodingUnrepresentable" | "MixedEol" => e,
+            _ => recover_error(app, &doc, doc_id, &job.text, e),
+        })?;
+    let mut inner = state.0.lock().unwrap();
+    let doc = inner.docs.get_mut(&doc_id).ok_or_else(closed)?;
+    if changed {
+        doc.save_gen += 1;
+        doc.last_save = Some((Instant::now(), disk_hash.clone()));
+    }
+    doc.version += 1;
+    doc.text.clone_from(&job.text);
+    doc.disk_hash.clone_from(&disk_hash);
+    doc.info = info.clone();
+    doc.saved_rev = job.rev;
+    Ok(Saved { doc_id, rev: job.rev, disk_hash, text_info: info, version: doc.version })
+}
+
+// 자체 시험 실행에서만 외부 쓰기와 저장 검사 시점을 동기화한다.
+fn checkpoint(_step: u8) {
+    #[cfg(debug_assertions)]
+    if let (Ok(report), Ok(stage)) = (std::env::var("MDV_SELFTEST"), std::env::var("MDV_SAVE_STEP")) {
+        if stage.parse::<u8>().ok() == Some(_step) {
+            let marker = PathBuf::from(report).with_extension("checkpoint");
+            if std::fs::write(&marker, []).is_ok() {
+                for _ in 0..500 {
+                    if !marker.exists() { break; }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn save_doc_as(
+    app: AppHandle, state: State<'_, AppState>, doc_id: u64, rev: u64,
+    text: String, options: Option<save::Options>,
+) -> save::Result<DocLoaded> {
+    let (root, doc) = session(&app, doc_id)?;
+    let name = doc.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let options = options.unwrap_or_default();
+    let app2 = app.clone();
+    let path = blocking(move || {
+        // 형식 선택을 먼저 끝내 같은 저장 대화상자가 반복되지 않게 한다.
+        let bytes = if text == doc.text && !options.utf8 && doc.path.exists() {
+            save::check_hash(&root, &doc.path, &doc.disk_hash)
+                .map_err(|e| recover_error(&app2, &doc, doc_id, &text, e))?
+        } else {
+            save::encode(&text, &doc.info, &options)?
+        };
+        if bytes.len() as u64 > fileio::MAX_DOC_BYTES {
+            let e = CmdError::new("TooLarge", "문서가 32MB를 넘습니다");
+            return Err(recover_error(&app2, &doc, doc_id, &text, e));
+        }
+        let dest = app2.dialog().file()
+            .add_filter("Markdown", &["md", "markdown"])
+            .set_file_name(name)
+            .blocking_save_file()
+            .and_then(|p| p.into_path().ok())
+            .ok_or_else(|| CmdError::new("Cancelled", "저장을 취소했습니다"))?;
+        if !crate::paths::is_markdown(&dest) {
+            return Err(CmdError::new("PathDenied", "Markdown 확장자를 선택하세요"));
+        }
+        let _guard = doc.gate.lock().unwrap();
+        let (_, current) = session(&app2, doc_id)?;
+        if rev < current.saved_rev {
+            return Err(superseded());
+        }
+        save::write_new(&dest, &bytes).map_err(|e| {
+            let err = if e.kind() == std::io::ErrorKind::AlreadyExists {
+                CmdError::new("AlreadyExists", "이미 있는 파일입니다. 새 이름을 선택하세요")
+            } else {
+                e.into()
+            };
+            recover_error(&app2, &doc, doc_id, &text, err)
+        })?;
+        Ok(dest.canonicalize()?)
+    }).await?;
+    crate::commands::load(&app, path, true, &state).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Disk {
+    doc_id: u64,
+    disk_hash: String,
+    text: String,
+    text_info: fileio::TextInfo,
+    diff: Option<String>,
+    version: u64,
+}
+
+#[tauri::command]
+pub async fn resolve_conflict(
+    app: AppHandle, doc_id: u64, rev: u64, choice: String, text: String, expected: Option<String>,
+) -> save::Result<Disk> {
+    blocking(move || {
+        let (_, initial) = session(&app,doc_id)?;
+        let _guard = initial.gate.lock().unwrap();
+        let (root, doc) = session(&app,doc_id)?;
+        let bytes = save::disk_bytes(&root,&doc.path)?;
+        let hash = blake3::hash(&bytes).to_hex().to_string();
+        let disk = fileio::decode(&bytes);
+        let diff = match choice.as_str() {
+            "showDiff" => Some(similar::TextDiff::configure()
+                .timeout(std::time::Duration::from_millis(300))
+                .diff_lines(&disk.text, &text)
+                .unified_diff().header("디스크본", "편집본").to_string()),
+            "inspect" => None,
+            "takeDisk" | "keepMine" if expected.as_ref() == Some(&hash) => None,
+            "takeDisk" | "keepMine" => return Err(CmdError::new("ConflictDisk","선택하는 동안 파일이 다시 바뀌었습니다")),
+            _ => return Err(CmdError::new("InvalidChoice","알 수 없는 충돌 해결 방법")),
+        };
+        let state = app.state::<AppState>();
+        let mut inner = state.0.lock().unwrap();
+        let d = inner.docs.get_mut(&doc_id).ok_or_else(closed)?;
+        if matches!(choice.as_str(), "takeDisk" | "keepMine") {
+            d.disk_hash = hash.clone();
+            d.info = disk.info.clone();
+            d.text = disk.text.clone();
+            d.last_save = None;
+            d.version += 1;
+            if choice == "takeDisk" { d.saved_rev = rev; }
+        }
+        Ok(Disk {doc_id,disk_hash:hash,text:disk.text,text_info:disk.info,diff,version:d.version})
+    }).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pasted {
+    doc_id: u64,
+    rev: u64,
+    insert_at: usize,
+    markdown: String,
+}
+
+#[tauri::command]
+pub async fn paste_image(app:AppHandle, doc_id:u64, rev:u64, insert_at:usize) -> save::Result<Pasted> {
+    blocking(move || {
+        let (root, doc) = session(&app,doc_id)?;
+        if doc.info.read_only.is_some() { return Err(CmdError::new("ReadOnly","읽기 전용 문서입니다")); }
+        let image = clipboard_image()?;
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+        let markdown = paste::store(&root,&doc.path,image,&stamp)?;
+        Ok(Pasted {doc_id,rev,insert_at,markdown})
+    }).await
+}
+
+fn clipboard_image() -> save::Result<arboard::ImageData<'static>> {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("MDV_SELFTEST").is_some() && std::env::var("MDV_P2_CASE").as_deref() == Ok("paste") {
+        return Ok(arboard::ImageData { width:1,height:1,bytes:vec![23,45,67,255].into() });
+    }
+    arboard::Clipboard::new().and_then(|mut c| c.get_image()).map_err(|e| CmdError::new("ClipboardUnavailable",format!("클립보드 이미지를 읽지 못했습니다: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn running_save_keeps_only_newest_pending_revision() {
+        let job = |rev| {
+            let (reply, response) = tokio::sync::oneshot::channel();
+            let job = SaveJob {
+                rev, text: String::new(), base_hash: String::new(),
+                options: Default::default(), generation: 0, matched_base: true, reply,
+            };
+            (job, response)
+        };
+        let mut queue = SaveQueue::default();
+        assert_eq!(queue.submit(job(1).0).unwrap().unwrap().rev, 1);
+        let (second, mut response) = job(2);
+        assert!(queue.submit(second).unwrap().is_none());
+        assert!(queue.submit(job(4).0).unwrap().is_none());
+        assert!(matches!(response.try_recv(), Ok(Err(e)) if e.code == "Superseded"));
+        assert!(matches!(queue.submit(job(3).0), Err(e) if e.code == "Superseded"));
+        assert_eq!(queue.next().unwrap().rev, 4);
+        assert!(queue.next().is_none());
+        assert_eq!(queue.submit(job(5).0).unwrap().unwrap().rev, 5);
+    }
+}

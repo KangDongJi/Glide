@@ -18,6 +18,8 @@ pub struct ReadyInfo {
     pending: Vec<OpenRequest>,
     /// 디버그 빌드 + MDV_SELFTEST 환경 변수가 있을 때만 true
     selftest: bool,
+    p2_case: Option<String>,
+    recoveries: Vec<String>,
 }
 
 /// 새 문서 채택 결과. JS는 자신이 보낸 마지막 열기 요청의 응답만 채택한다.
@@ -35,6 +37,7 @@ pub struct DocLoaded {
     html: String,
     frontmatter: Option<crate::frontmatter::FrontMatter>,
     disk_hash: String,
+    text: String,
     text_info: crate::fileio::TextInfo,
     line_count: usize,
 }
@@ -45,14 +48,14 @@ pub struct FolderOpened {
     root_name: String,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct CmdError {
-    code: &'static str,
-    message: String,
+    pub(crate) code: &'static str,
+    pub(crate) message: String,
 }
 
 impl CmdError {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self { code, message: message.into() }
     }
 }
@@ -66,7 +69,7 @@ fn selftest_path() -> Option<String> {
 }
 
 #[tauri::command]
-pub fn app_ready(state: State<'_, AppState>) -> ReadyInfo {
+pub fn app_ready(app: AppHandle, state: State<'_, AppState>) -> ReadyInfo {
     // 준비 상태 전환과 초기 대기열 인출을 같은 임계 구역에서 (open_queue::push와 경합 없음)
     let mut inner = state.0.lock().unwrap();
     inner.ui_ready = true;
@@ -75,6 +78,8 @@ pub fn app_ready(state: State<'_, AppState>) -> ReadyInfo {
         local_base: local_base(),
         platform: if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "other" },
         pending,
+        p2_case: selftest_path().and_then(|_| std::env::var("MDV_P2_CASE").ok()),
+        recoveries: crate::edit::recoveries(&app),
         selftest: selftest_path().is_some(),
     }
 }
@@ -93,7 +98,11 @@ pub fn open_folder(request_id: u64, app: AppHandle, state: State<'_, AppState>) 
     if !path.is_dir() {
         return Err(CmdError::new("PathDenied", "폴더가 아닙니다"));
     }
-    let changed = state.0.lock().unwrap().set_root(path.clone());
+    let changed = {
+        let mut inner = state.0.lock().unwrap();
+        inner.docs.clear();
+        inner.set_root(path.clone())
+    };
     if changed {
         crate::watcher::activate(&app, path.clone());
     } else {
@@ -143,7 +152,7 @@ pub async fn open_link(doc_id: u64, href: String, app: AppHandle, state: State<'
     load(&app, path, false, &state).await
 }
 
-async fn load(app: &AppHandle, path: PathBuf, may_switch_root: bool, state: &State<'_, AppState>) -> Result<DocLoaded, CmdError> {
+pub(crate) async fn load(app: &AppHandle, path: PathBuf, may_switch_root: bool, state: &State<'_, AppState>) -> Result<DocLoaded, CmdError> {
     if !paths::is_markdown(&path) {
         return Err(CmdError::new("PathDenied", "Markdown 파일(.md, .markdown)만 열 수 있습니다"));
     }
@@ -176,7 +185,7 @@ async fn load(app: &AppHandle, path: PathBuf, may_switch_root: bool, state: &Sta
         let dir_rel = path.parent().map(rel_of).unwrap_or_default();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let text_info = decoded.info.clone();
-        let doc_id = inner.new_doc(path, disk_hash.clone(), decoded.text, decoded.info);
+        let doc_id = inner.new_doc(path, disk_hash.clone(), decoded.text.clone(), decoded.info);
         let loaded = DocLoaded {
             doc_id,
             name,
@@ -186,6 +195,7 @@ async fn load(app: &AppHandle, path: PathBuf, may_switch_root: bool, state: &Sta
             html: rendered.html,
             frontmatter: rendered.frontmatter,
             disk_hash,
+            text: decoded.text,
             text_info,
             line_count: rendered.line_count,
         };

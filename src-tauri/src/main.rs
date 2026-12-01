@@ -1,6 +1,9 @@
 // Windows 릴리스 빌드에서 콘솔 창을 띄우지 않는다.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod edit;
+mod paste;
+mod save;
 mod anchor;
 mod commands;
 mod fileio;
@@ -35,6 +38,13 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::app_ready,
             commands::open_doc,
+            edit::render_preview,
+            edit::mark_edited,
+            edit::save_doc,
+            edit::save_doc_as,
+            edit::recover_doc,
+            edit::resolve_conflict,
+            edit::paste_image,
             commands::open_link,
             commands::open_folder,
             commands::open_in_root,

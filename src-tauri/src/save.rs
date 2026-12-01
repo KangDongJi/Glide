@@ -1,0 +1,314 @@
+//! 원본 형식 보존, 교체 직전 재검사, 복구 사본 (SPEC §6.1, §6.3).
+
+use crate::commands::CmdError;
+use crate::fileio::{self, Eol, TextEncoding, TextInfo};
+use crate::paths;
+use serde::Deserialize;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+pub(crate) type Result<T> = std::result::Result<T, CmdError>;
+
+impl From<io::Error> for CmdError {
+    fn from(e: io::Error) -> Self { Self::new("IoError", e.to_string()) }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Options {
+    pub utf8: bool,
+    pub eol: Option<String>,
+}
+
+pub fn encode(text: &str, info: &TextInfo, options: &Options) -> Result<Vec<u8>> {
+    if info.read_only.is_some() && !(options.utf8 && matches!(info.encoding, TextEncoding::Utf16Le | TextEncoding::Utf16Be)) {
+        return Err(CmdError::new("ReadOnly", "읽기 전용 문서입니다"));
+    }
+    let crlf = match info.eol {
+        Eol::Mixed => match options.eol.as_deref() {
+            Some("CRLF") => true,
+            Some("LF") => false,
+            _ => return Err(CmdError::new("MixedEol", "저장할 때 사용할 개행을 선택하세요")),
+        },
+        eol => eol == Eol::Crlf,
+    };
+    let raw = if crlf { text.replace('\n', "\r\n") } else { text.to_owned() };
+    if info.encoding == TextEncoding::Cp949 && !options.utf8 {
+        let (bytes, _, errors) = encoding_rs::EUC_KR.encode(&raw);
+        if errors {
+            let mut chars = std::collections::BTreeSet::new();
+            for c in raw.chars().filter(|c| !c.is_ascii()) {
+                if encoding_rs::EUC_KR.encode(c.encode_utf8(&mut [0; 4])).2 { chars.insert(c); }
+            }
+            return Err(CmdError::new("EncodingUnrepresentable", format!("CP949로 표현할 수 없는 문자: {}", chars.into_iter().collect::<String>())));
+        }
+        return Ok(bytes.into_owned());
+    }
+    let mut bytes = Vec::new();
+    if info.bom && info.encoding == TextEncoding::Utf8 { bytes.extend_from_slice(b"\xef\xbb\xbf"); }
+    bytes.extend(raw.bytes());
+    Ok(bytes)
+}
+
+pub fn disk_bytes(root: &Path, path: &Path) -> Result<Vec<u8>> {
+    let path = paths::session_file(root, path)?;
+    fileio::read_stable(&path, 4)?.ok_or_else(|| CmdError::new("IoError", "파일이 계속 바뀌고 있습니다"))
+}
+
+pub fn check_hash(root: &Path, path: &Path, expected: &str) -> Result<Vec<u8>> {
+    let bytes = disk_bytes(root, path)?;
+    if blake3::hash(&bytes).to_hex().as_str() != expected {
+        return Err(CmdError::new("ConflictDisk", "디스크의 문서가 변경되었습니다"));
+    }
+    Ok(bytes)
+}
+
+/// 변경 없는 문서의 원본 바이트는 재인코딩하지 않는다.
+pub fn persist(
+    root: &Path, doc: &crate::state::DocSession, base: &str, text: &str,
+    options: &Options, checkpoint: impl Fn(u8),
+) -> Result<(String, TextInfo, bool)> {
+    if text == doc.text && !options.utf8 {
+        check_hash(root, &doc.path, base)?;
+        return Ok((base.to_owned(), doc.info.clone(), false));
+    }
+    let bytes = encode(text, &doc.info, options)?;
+    replace(root, &doc.path, base, &bytes, checkpoint)?;
+    let mut info = fileio::decode(&bytes).info;
+    // ASCII만 남은 CP949 문서도 현재 세션에서는 선택한 인코딩을 유지한다.
+    if doc.info.encoding == TextEncoding::Cp949 && !options.utf8 {
+        info.encoding = TextEncoding::Cp949;
+    }
+    Ok((blake3::hash(&bytes).to_hex().to_string(), info, true))
+}
+
+/// 반드시 방금 배타 생성한 파일만 실패 시 정리한다.
+pub fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)] {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    let result = file.write_all(bytes).and_then(|_| file.sync_all());
+    drop(file);
+    if result.is_err() { let _ = fs::remove_file(path); }
+    result
+}
+
+pub fn replace(
+    root: &Path, path: &Path, base: &str, bytes: &[u8], checkpoint: impl Fn(u8),
+) -> Result<()> {
+    checkpoint(3);
+    check_hash(root, path, base)?;
+    let permissions = fs::metadata(path)?.permissions();
+    if permissions.readonly() { return Err(CmdError::new("ReadOnly", "파일에 쓰기 권한이 없습니다")); }
+    if bytes.len() as u64 > fileio::MAX_DOC_BYTES { return Err(CmdError::new("TooLarge", "문서가 32MB를 넘습니다")); }
+    let name = path.file_name().unwrap().to_string_lossy();
+    let tmp = path.with_file_name(format!(".{name}.mdv-{}.tmp", uuid::Uuid::new_v4()));
+    write_new(&tmp, bytes)?;
+    let result = (|| {
+        fs::set_permissions(&tmp, permissions)?;
+        checkpoint(5);
+        check_hash(root, path, base)?;
+        #[cfg(not(windows))]
+        fs::rename(&tmp, path)?;
+        #[cfg(windows)]
+        replace_windows(root, path, base, &tmp)?;
+        Ok(())
+    })();
+    if result.as_ref().is_err_and(|e: &CmdError| e.code != "ReplacePartial") {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+#[cfg(windows)]
+fn replace_windows(root: &Path, path: &Path, base: &str, tmp: &Path) -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
+    let backup = tmp.with_extension("bak");
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
+    let (dest, src, bak) = (wide(path), wide(tmp), wide(&backup));
+    for attempt in 0..=3 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            check_hash(root, path, base)?;
+        }
+        // 세 버퍼는 호출이 끝날 때까지 살아 있는 NUL 종단 UTF-16 경로다.
+        if unsafe { ReplaceFileW(dest.as_ptr(), src.as_ptr(), bak.as_ptr(), 0, std::ptr::null(), std::ptr::null()) } != 0 {
+            let _ = fs::remove_file(&backup);
+            return Ok(());
+        }
+        let e = io::Error::last_os_error();
+        if backup.exists() || !path.exists() || !tmp.exists() {
+            // 부분 실패라면 유일한 사본을 삭제하지 않는다. 원본 이름이 사라졌을 때만
+            // 원본 해시와 일치하는 사본을 배타적으로 다시 연결한다.
+            if !path.exists() {
+                for candidate in [&backup, tmp] {
+                    if fs::read(candidate).is_ok_and(|b| blake3::hash(&b).to_hex().as_str() == base) {
+                        if fs::hard_link(candidate, path).is_ok() { break; }
+                    }
+                }
+            }
+            return Err(CmdError::new("ReplacePartial", format!(
+                "파일 교체 일부 실패: {e}\n원본: {}\n임시: {}\n백업: {}",
+                path.display(), tmp.display(), backup.display()
+            )));
+        }
+        if attempt == 3 || !matches!(e.raw_os_error(), Some(32 | 33)) {
+            return Err(e.into());
+        }
+    }
+    unreachable!()
+}
+
+pub fn recovery(data_dir: &Path, path: &Path, doc_id: u64, text: &str) -> Result<String> {
+    let dir = data_dir.join("recovery").join(chrono::Local::now().format("%Y-%m-%d").to_string());
+    fs::create_dir_all(&dir)?;
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    // 다시 실행해도 이전 복구 사본을 덮어쓰지 않는다.
+    for n in 0.. {
+        let suffix = if n == 0 { String::new() } else { format!("-{n}") };
+        let target = dir.join(format!("{stem}-{doc_id}{suffix}.md"));
+        match write_new(&target, text.as_bytes()) {
+            Ok(()) => return Ok(target.display().to_string()),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    unreachable!()
+}
+
+pub fn recovery_list(data_dir: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<_> = fs::read_dir(data_dir.join("recovery")).into_iter().flatten().flatten()
+        .filter(|d| d.file_type().is_ok_and(|t| t.is_dir()))
+        .flat_map(|d| fs::read_dir(d.path()).into_iter().flatten().flatten())
+        .filter(|f| f.file_type().is_ok_and(|t| t.is_file()) && paths::is_markdown(&f.path()))
+        .map(|f| f.path()).collect();
+    paths.sort_by(|a,b| b.cmp(a));
+    paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Workspace(PathBuf);
+    impl Workspace {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("mdv-save-{}",uuid::Uuid::new_v4()));
+            fs::create_dir(&dir).unwrap();
+            Self(dir.canonicalize().unwrap())
+        }
+    }
+    impl Drop for Workspace {
+        fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+    }
+    #[test]
+    fn unchanged_documents_skip_replacement_and_keep_original_bytes() {
+        let ws = Workspace::new();
+        let path = ws.0.join("문서.md");
+        let cp = encoding_rs::EUC_KR.encode("한글\r\n").0;
+        for bytes in [b"abc\n".as_slice(), b"\xef\xbb\xbfabc", b"a\r\nb", &cp, b"a\nb\r\nc", b"\xff\xfeA\0"] {
+            fs::write(&path, bytes).unwrap();
+            let hash = blake3::hash(bytes).to_hex().to_string();
+            let decoded = fileio::decode(bytes);
+            let mut state = crate::state::Inner::default();
+            let id = state.new_doc(path.clone(), hash.clone(), decoded.text.clone(), decoded.info);
+            let (saved, _, changed) = persist(&ws.0, &state.docs[&id], &hash, &decoded.text, &Options::default(), |_| panic!("무편집 교체 시도")).unwrap();
+            assert!(!changed);
+            assert_eq!(saved, hash);
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+    }
+    #[test]
+    fn conflicts_at_both_checkpoints_keep_disk_and_draft() {
+        let ws = Workspace::new();
+        let path = ws.0.join("설계.md");
+        for step in [3,5] {
+            fs::write(&path,b"base").unwrap();
+            let hash = blake3::hash(b"base").to_hex();
+            let e = replace(&ws.0,&path,&hash,b"mine",|i| if step == i { fs::write(&path,b"theirs").unwrap(); }).unwrap_err();
+            assert_eq!(e.code, "ConflictDisk");
+            assert_eq!(fs::read(&path).unwrap(), b"theirs");
+            let recovered = recovery(&ws.0,&path,1,"mine").unwrap();
+            assert_eq!(fs::read(recovered).unwrap(), b"mine");
+            assert!(fs::read_dir(&ws.0).unwrap().flatten().all(|f| f.path().extension().map_or(true, |ext| ext != "tmp")));
+        }
+        assert_eq!(recovery_list(&ws.0).len(),2);
+    }
+    #[test]
+    fn encoding_bom_eol_and_explicit_conversion() {
+        let cp = fileio::decode(&encoding_rs::EUC_KR.encode("기준\r\n").0);
+        let opts = Options::default();
+        assert_eq!(encode("새 문서\n",&cp.info,&opts).unwrap(),encoding_rs::EUC_KR.encode("새 문서\r\n").0.as_ref());
+        assert_eq!(encode("😀",&cp.info,&opts).unwrap_err().code,"EncodingUnrepresentable");
+        assert_eq!(encode("😀",&cp.info,&Options{utf8:true,eol:None}).unwrap(),"😀".as_bytes());
+        let utf16 = fileio::decode(b"\xff\xfeA\x00");
+        assert_eq!(encode("B",&utf16.info,&opts).unwrap_err().code,"ReadOnly");
+        assert_eq!(encode("B",&utf16.info,&Options{utf8:true,eol:None}).unwrap(),b"B");
+        let bom = fileio::decode(b"\xef\xbb\xbfA\r\nB\n");
+        assert_eq!(encode("C\nD",&bom.info,&opts).unwrap_err().code,"MixedEol");
+        assert_eq!(encode("C\nD",&bom.info,&Options{utf8:false,eol:Some("CRLF".into())}).unwrap(),b"\xef\xbb\xbfC\r\nD");
+    }
+    #[test]
+    fn read_only_and_exclusive_creation_preserve_existing_bytes() {
+        let ws = Workspace::new();
+        let path = ws.0.join("locked.md");
+        write_new(&path,b"base").unwrap();
+        assert_eq!(write_new(&path,b"new").unwrap_err().kind(),io::ErrorKind::AlreadyExists);
+        let original = fs::metadata(&path).unwrap().permissions();
+        let mut ro = original.clone();
+        ro.set_readonly(true);
+        fs::set_permissions(&path,ro).unwrap();
+        let result = replace(&ws.0,&path,&blake3::hash(b"base").to_hex(),b"edit",|_| ());
+        fs::set_permissions(&path,original).unwrap();
+        assert_eq!(result.unwrap_err().code,"ReadOnly");
+        assert_eq!(fs::read(&path).unwrap(),b"base");
+    }
+    #[test]
+    fn successive_replacements_preserve_permissions() {
+        let ws = Workspace::new();
+        let path = ws.0.join("A.md");
+        fs::write(&path,b"a").unwrap();
+        #[cfg(unix)] {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path,fs::Permissions::from_mode(0o640)).unwrap();
+        }
+        for (base, next) in [(b"a",b"b"),(b"b",b"c")] {
+            replace(&ws.0,&path,&blake3::hash(base).to_hex(),next,|_| ()).unwrap();
+        }
+        assert_eq!(fs::read(&path).unwrap(),b"c");
+        #[cfg(unix)] {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o640);
+        }
+    }
+    #[test]
+    fn simultaneous_png_names_are_unique_and_symlink_escape_is_denied() {
+        let ws = Workspace::new();
+        let path = ws.0.join("괄호 (문서).md");
+        fs::write(&path,b"").unwrap();
+        let image = || arboard::ImageData {width:1,height:1,bytes:vec![123,45,67,255].into()};
+        let store = || crate::paste::store(&ws.0,&path,image(),"20261202-100000").unwrap();
+        let (left,right) = std::thread::scope(|s| { let left = s.spawn(store); (store(),left.join().unwrap()) });
+        assert_ne!(left,right);
+        for f in fs::read_dir(ws.0.join("assets")).unwrap().flatten() {
+            let decoder = png::Decoder::new(std::io::BufReader::new(fs::File::open(f.path()).unwrap()));
+            let mut reader = decoder.read_info().unwrap();
+            let mut pixel = [0;4];
+            reader.next_frame(&mut pixel).unwrap();
+            assert_eq!(pixel,[123,45,67,255]);
+        }
+        #[cfg(unix)] {
+            let outside = Workspace::new();
+            fs::remove_dir_all(ws.0.join("assets")).unwrap();
+            std::os::unix::fs::symlink(&outside.0,ws.0.join("assets")).unwrap();
+            assert!(crate::paste::store(&ws.0,&path,image(),"20261202-100000").is_err());
+            assert_eq!(fs::read_dir(&outside.0).unwrap().count(),0);
+        }
+    }
+}

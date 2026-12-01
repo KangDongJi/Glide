@@ -1,4 +1,4 @@
-// md-viewer UI (P1b 뷰어 코어). npm 없이 window.__TAURI__ 사용 (withGlobalTauri).
+// md-viewer 뷰어와 편집 UI. npm 없이 window.__TAURI__ 사용 (withGlobalTauri).
 'use strict';
 
 const T = window.__TAURI__;
@@ -62,21 +62,19 @@ let openSeq = 0;
 
 /** OS·대화상자 요청: Rust가 보관한 일회성 요청 ID로만 연다 (루트 전환 가능) */
 function openRequest(req) {
-  if (req.folder) return openFolder(req);
-  return loadDoc('open_doc', { requestId: req.requestId }, req.name);
+  return Editing.transition(() => req.folder ? openFolder(req) : loadDoc('open_doc', { requestId: req.requestId }, req.name));
 }
 /** 문서 안 상대 링크: 현재 루트 안에서만 (루트 전환 불가) */
-function openLink(href) { return loadDoc('open_link', { docId: state.doc.docId, href }, href); }
+function openLink(href) { const id = state.doc.docId; return Editing.transition(() => loadDoc('open_link', { docId:id, href }, href)); }
 /** 트리에서 선택 */
-function openInRoot(rel) { return loadDoc('open_in_root', { rel }, rel); }
+function openInRoot(rel) { return Editing.transition(() => loadDoc('open_in_root', { rel }, rel)); }
 
 async function openFolder(req) {
-  // P2에서 미저장 확인이 이 앞에 들어간다
   const seq = ++openSeq;
   try {
     await invoke('open_folder', { requestId: req.requestId });
     if (seq !== openSeq) return;
-    state.doc = null;
+    Editing.adopt(null);
     showEmpty('왼쪽 목록에서 문서를 선택하세요.');
     setStatus('');
   } catch (err) {
@@ -85,13 +83,12 @@ async function openFolder(req) {
 }
 
 async function loadDoc(cmd, args, label) {
-  // P2에서 미저장 확인(저장/저장 안 함/취소)이 이 앞에 들어간다 (SPEC §2.7)
   const seq = ++openSeq;
   setStatus(`여는 중… ${label}`);
   try {
     const d = await invoke(cmd, args);
     if (seq !== openSeq) return;           // 더 최근 열기 요청이 있음
-    state.doc = d;
+    Editing.adopt(d);
     state.missing = false;
     state.remoteImagesAllowed = false;
     Viewer.resetAnchor();
@@ -99,7 +96,8 @@ async function loadDoc(cmd, args, label) {
     $('#content').scrollTop = 0;
     DocTree.setActive(d.rel);
     setStatus('');
-    if (state.selftest) SelfTest.onOpen();
+    if (state.p2Case) P2SelfTest.run(state.p2Case);
+    else if (state.selftest) SelfTest.onOpen();
   } catch (err) {
     if (seq !== openSeq) return;
     state.lastError = err;
@@ -110,8 +108,7 @@ async function loadDoc(cmd, args, label) {
 /** 본문만 교체한다 (location.reload 없음). anchor가 있으면 줄 대응표로 스크롤 복원 */
 function renderDoc(anchorInfo) {
   const d = state.doc;
-  $('#docTitle').textContent = d.name;
-  document.title = `${d.name} — md-viewer`;
+  Editing.refresh();
 
   // template에서 먼저 파싱: 이미지가 잘못된 주소로 먼저 요청되지 않도록 src를 바꾼 뒤 삽입
   const tpl = document.createElement('template');
@@ -211,12 +208,13 @@ function remoteBanner(n) {
 /* ---------- 외부 변경 (SPEC §5.3, §6.1) ---------- */
 function onExternalChange(ch) {
   if (!state.doc || ch.docId !== state.doc.docId) return;   // 다른 문서의 늦은 이벤트
+  if (!Editing.external(ch)) return;
   const anchor = Viewer.captureAnchor();
   Object.assign(state.doc, { html: ch.html, frontmatter: ch.frontmatter, diskHash: ch.diskHash, textInfo: ch.textInfo });
   state.missing = false;
   const el = renderDoc({ anchor, lineMap: ch.lineMap });
   setStatus(`외부 변경 반영 ${new Date().toLocaleTimeString()}`);
-  if (state.selftest) SelfTest.onChange(anchor, el);
+  if (state.selftest && !state.p2Case) SelfTest.onChange(anchor, el);
 }
 
 /* ---------- 링크 처리: WebView 안 이동은 하지 않는다 (SPEC §6.4) ---------- */
@@ -358,12 +356,14 @@ const SelfTest = (() => {
   let savedTheme = 'system';
   try { savedTheme = localStorage.getItem('mdv.theme') || 'system'; } catch {}
   applyTheme(THEMES.includes(savedTheme) ? savedTheme : 'system');
+  await Editing.init();
   DocTree.init({ onOpen: openInRoot });
 
   // 리스너를 먼저 등록한 뒤 app_ready를 부른다: 준비 전 요청은 응답으로, 이후 요청은 이벤트로 정확히 한 번 (SPEC §8.1)
   await listen('open://request', (ev) => openRequest(ev.payload));
   await listen('workspace://tree', (ev) => DocTree.setData(ev.payload));
   await listen('workspace://status', (ev) => setStatus(ev.payload));
+  await listen('doc://conflict', (ev) => onExternalChange(ev.payload));
   await listen('doc://external-change', (ev) => onExternalChange(ev.payload));
   await listen('doc://status', (ev) => { if (state.doc && ev.payload.docId === state.doc.docId) setStatus(ev.payload.message); });
   await listen('doc://missing', (ev) => {
@@ -374,13 +374,15 @@ const SelfTest = (() => {
   });
   await listen('doc://writing', (ev) => {
     if (state.doc && ev.payload.docId === state.doc.docId) $('#writing').hidden = !ev.payload.active;
-    if (state.selftest) SelfTest.onWriting();
+    if (state.selftest && !state.p2Case) SelfTest.onWriting();
   });
 
   const info = await invoke('app_ready');
   state.localBase = info.localBase;
   state.platform = info.platform;
   state.selftest = info.selftest;
+  state.p2Case = info.p2Case;
+  if (info.recoveries.length) Editing.ask('복구 사본', info.recoveries.join('\n'), [['','확인']]);
   applyTooltips();
   $('#emptyHint').textContent = `${shortcutLabel('O')} 파일 열기 · ${shortcutLabel('⇧O')} 폴더 열기`;
   if (info.pending.length) openRequest(info.pending[0]);   // 나머지 대기 목록 표시는 P4

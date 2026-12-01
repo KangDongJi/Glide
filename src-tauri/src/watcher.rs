@@ -38,6 +38,8 @@ struct WritingTracker {
 struct ExternalChange {
     doc_id: u64,
     disk_hash: String,
+    text: String,
+    version: u64,
     html: String,
     frontmatter: Option<crate::frontmatter::FrontMatter>,
     line_map: crate::anchor::LineMap,
@@ -153,15 +155,18 @@ fn current_doc(app: &AppHandle) -> Option<(u64, PathBuf)> {
 /// 열린 문서를 다시 읽어, 실제로 바뀌었으면 렌더링 결과와 줄 대응표를 보낸다.
 pub fn recheck_doc(app: &AppHandle) {
     let Some((doc_id, path)) = current_doc(app) else { return };
-    let (old_hash, old_encoding) = {
-        let s = app.state::<AppState>();
-        let inner = s.0.lock().unwrap();
-        match inner.docs.get(&doc_id) {
-            Some(d) => (d.disk_hash.clone(), d.info.encoding),
-            None => return,
-        }
+    let state = app.state::<AppState>();
+    let gate = {
+        let inner = state.0.lock().unwrap();
+        let Some(d) = inner.docs.get(&doc_id) else { return };
+        d.gate.clone()
     };
-
+    let _guard = gate.lock().unwrap();
+    let (old_hash, old_encoding, last_save, root) = {
+        let inner = state.0.lock().unwrap();
+        let Some(d) = inner.docs.get(&doc_id) else { return };
+        (d.disk_hash.clone(), d.info.encoding, d.last_save.clone(), inner.root.clone().unwrap())
+    };
     // 최대 3회: 읽기가 불안정하거나, UTF-8이던 문서가 갑자기 다른 인코딩으로 보이면(멀티바이트 중간 절단) 재시도
     let mut decoded = None;
     let mut bytes_hash = String::new();
@@ -169,10 +174,10 @@ pub fn recheck_doc(app: &AppHandle) {
         if attempt > 0 {
             std::thread::sleep(Duration::from_millis(100));
         }
-        match fileio::read_stable(&path, 4) {
+        match crate::paths::session_file(&root, &path).and_then(|p| fileio::read_stable(&p, 1)) {
             Ok(Some(bytes)) => {
                 let h = blake3::hash(&bytes).to_hex().to_string();
-                if h == old_hash {
+                if h == old_hash && last_save.as_ref().map_or(true, |(t, saved)| saved == &h && t.elapsed() <= Duration::from_secs(2)) {
                     return; // 내용 변화 없음
                 }
                 let d = fileio::decode(&bytes);
@@ -184,6 +189,7 @@ pub fn recheck_doc(app: &AppHandle) {
                 }
             }
             Ok(None) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && attempt < 2 => continue,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let _ = app.emit_to("main", "doc://missing", DocStatus { doc_id, message: "파일이 삭제되었거나 이름이 바뀌었습니다".into() });
                 return;
@@ -199,27 +205,35 @@ pub fn recheck_doc(app: &AppHandle) {
         return;
     };
     if old_encoding == TextEncoding::Utf8 && d.info.encoding != TextEncoding::Utf8 {
-        status(app, doc_id, "작성 중인 파일을 읽는 중입니다 (마지막 정상본 표시 중)".into());
-        return;
+        let dirty = state.0.lock().unwrap().docs.get(&doc_id)
+            .is_some_and(|doc| doc.edited_rev > doc.saved_rev);
+        if !dirty {
+            status(app, doc_id, "작성 중인 파일을 읽는 중입니다 (마지막 정상본 표시 중)".into());
+            return;
+        }
     }
 
     let rendered = crate::render::render(&d.text);
-    let line_map = {
+    let (line_map, dirty, version) = {
         let s = app.state::<AppState>();
         let mut inner = s.0.lock().unwrap();
         let Some(sess) = inner.docs.get_mut(&doc_id) else { return };
         let m = crate::anchor::line_map(&sess.text, &d.text);
-        sess.text = d.text;
+        sess.text = d.text.clone();
+        sess.last_save = None;
+        sess.version += 1;
         sess.disk_hash = bytes_hash.clone();
         sess.info = d.info.clone();
-        m
+        (m, sess.edited_rev > sess.saved_rev, sess.version)
     };
     let _ = app.emit_to(
         "main",
-        "doc://external-change",
+        if dirty { "doc://conflict" } else { "doc://external-change" },
         ExternalChange {
             doc_id,
             disk_hash: bytes_hash,
+            text: d.text,
+            version,
             html: rendered.html,
             frontmatter: rendered.frontmatter,
             line_map,

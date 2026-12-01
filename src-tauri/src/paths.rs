@@ -127,3 +127,28 @@ mod tests {
         assert!(is_within(Path::new("/a/b"), Path::new("/a/b/c/file")));
     }
 }
+
+/// 세션이 가리키는 기존 문서의 경로를 매번 다시 확인한다.
+pub fn session_file(root: &Path, path: &Path) -> std::io::Result<PathBuf> {
+    let resolved = path.canonicalize()?;
+    if resolved != path || !is_within(root, &resolved) || !resolved.is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "문서 경로가 변경되었습니다"));
+    }
+    Ok(resolved)
+}
+
+/// 새 자원은 정규화한 문서 폴더 안에서만 만든다. 기존 assets 링크도 확인한다.
+pub fn assets_dir(root: &Path, doc: &Path) -> std::io::Result<PathBuf> {
+    let doc = session_file(root, doc)?;
+    let assets = doc.parent().unwrap().join("assets");
+    match std::fs::create_dir(&assets) {
+        Ok(()) => (),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+        Err(e) => return Err(e),
+    }
+    let assets = assets.canonicalize()?;
+    if !is_within(root, &assets) || !assets.is_dir() {
+        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "이미지 폴더 접근 거부"));
+    }
+    Ok(assets)
+}
