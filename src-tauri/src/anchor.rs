@@ -1,0 +1,85 @@
+//! 리로드 시 줄 대응표 (SPEC §5.3, §5.5).
+//!
+//! 이전 원문 → 새 원문을 줄 단위로 비교해 "같은 줄" 구간 목록과 "추가·변경된" 새 줄 구간을 만든다.
+//! UI는 화면 최상단 블록의 이전 시작 줄을 `map_line`과 같은 규칙으로 새 줄로 옮겨 스크롤을 복원한다.
+
+use serde::Serialize;
+use similar::{DiffOp, TextDiff};
+
+#[derive(Debug, Serialize, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LineMap {
+    /// (이전 시작 줄, 새 시작 줄, 길이) — 1부터 시작
+    pub equal: Vec<(usize, usize, usize)>,
+    /// 새 원문에서 추가·변경된 구간 (시작 줄, 길이) — 1부터 시작
+    pub changed: Vec<(usize, usize)>,
+    pub new_line_count: usize,
+}
+
+pub fn line_map(old: &str, new: &str) -> LineMap {
+    let diff = TextDiff::configure().timeout(std::time::Duration::from_millis(200)).diff_lines(old, new);
+    let mut equal = Vec::new();
+    let mut changed = Vec::new();
+    for op in diff.ops() {
+        match *op {
+            DiffOp::Equal { old_index, new_index, len } => equal.push((old_index + 1, new_index + 1, len)),
+            DiffOp::Insert { new_index, new_len, .. } | DiffOp::Replace { new_index, new_len, .. } => {
+                changed.push((new_index + 1, new_len))
+            }
+            DiffOp::Delete { .. } => {}
+        }
+    }
+    LineMap { equal, changed, new_line_count: new.lines().count() }
+}
+
+/// 이전 줄 → 새 줄. 그 줄이 삭제·변경됐으면 다음으로 살아남은 줄, 없으면 마지막으로 살아남은 줄의 다음.
+/// (ui/viewer.js의 mapLine과 같은 규칙)
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn map_line(m: &LineMap, old_line: usize) -> usize {
+    for &(os, ns, len) in &m.equal {
+        if old_line >= os && old_line < os + len {
+            return ns + (old_line - os);
+        }
+        if os > old_line {
+            return ns;
+        }
+    }
+    m.equal.last().map(|&(_, ns, len)| ns + len).unwrap_or(1).min(m.new_line_count.max(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn doc(n: usize) -> String {
+        (1..=n).map(|i| format!("line {i}\n")).collect()
+    }
+
+    #[test]
+    fn insert_before_shifts_anchor() {
+        let old = doc(100);
+        let inserted: String = (0..20).map(|i| format!("new {i}\n")).collect();
+        let new = format!("{}{}{}", &doc(10), inserted, &old[doc(10).len()..]);
+        let m = line_map(&old, &new);
+        assert_eq!(map_line(&m, 50), 70, "앞에 20줄 삽입 → 50번째 줄은 70번째로");
+        assert_eq!(map_line(&m, 5), 5, "삽입 지점 앞은 그대로");
+        assert_eq!(m.changed, vec![(11, 20)]);
+    }
+
+    #[test]
+    fn deleted_anchor_moves_to_next_survivor() {
+        let old = doc(30);
+        let new: String = old.lines().filter(|l| !matches!(*l, "line 10" | "line 11" | "line 12")).map(|l| format!("{l}\n")).collect();
+        let m = line_map(&old, &new);
+        assert_eq!(map_line(&m, 11), 10, "삭제된 11번째 줄 → 다음 생존 줄(이전 13 → 새 10)");
+        assert_eq!(map_line(&m, 20), 17);
+    }
+
+    #[test]
+    fn deleted_tail_goes_to_end() {
+        let old = doc(10);
+        let new = doc(5);
+        let m = line_map(&old, &new);
+        assert_eq!(map_line(&m, 8), 5);
+    }
+}

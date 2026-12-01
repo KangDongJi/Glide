@@ -1,0 +1,21 @@
+fn main() {
+    // 앱 자체 명령은 여기 등록된 것만 capability로 허용할 수 있다 (SPEC §2.6.1).
+    // 각 명령마다 `allow-<명령>` / `deny-<명령>` 권한이 생성된다.
+    tauri_build::try_build(
+        tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
+            "app_ready",
+            "open_doc",
+            "open_link",
+            "open_folder",
+            "open_in_root",
+            "pick_folder",
+            "pick_open",
+            "open_external",
+            "print_doc",
+            "debug_report",
+            // 등록하되 capability에서 허용하지 않는다: 거부되는지 시험 (SPEC §10 P1a)
+            "debug_unpermitted",
+        ])),
+    )
+    .expect("tauri-build 실패");
+}

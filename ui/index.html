@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>md-viewer</title>
+<!-- 내장 라이브러리 선언부 (SPEC §1.2). P1에는 외부 라이브러리가 없다. -->
+<link rel="stylesheet" href="app.css">
+<script src="viewer.js" defer></script>
+<script src="tree.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="app">
+  <header class="toolbar">
+    <button id="btnSidebar" class="icon" data-shortcut="\" title="사이드바">☰</button>
+    <span class="title" id="docTitle">md-viewer</span>
+    <span class="writing" id="writing" hidden>● 외부에서 작성 중</span>
+    <span class="spacer"></span>
+    <span class="status" id="status"></span>
+    <button id="btnTheme" title="테마: 시스템 → 라이트 → 다크">◐ 시스템</button>
+    <button id="btnPrint" data-shortcut="P" title="인쇄 / PDF로 저장">인쇄</button>
+    <button id="btnFolder" data-shortcut="⇧O" title="폴더 열기">폴더</button>
+    <button id="btnOpen" data-shortcut="O" title="파일 열기">열기</button>
+  </header>
+  <main class="layout" id="layout">
+    <aside class="sidebar" id="sidebar">
+      <div class="side-head" id="treeRoot">문서</div>
+      <input id="treeFilter" class="tree-filter" type="search" placeholder="파일명·제목 필터" autocomplete="off" spellcheck="false">
+      <div class="side-body" id="tree"><p class="muted">문서나 폴더를 열면 목록이 표시됩니다.</p></div>
+      <div class="side-resize" id="sideResize" title="드래그해 너비 조절"></div>
+    </aside>
+    <section class="content" id="content">
+      <article class="doc" id="doc">
+        <div id="docBanners"></div>
+        <div id="docMeta"></div>
+        <div id="docBody">
+          <div class="empty">
+            <h1>md-viewer</h1>
+            <p>Markdown 파일이나 폴더를 열거나 창으로 끌어다 놓으세요.</p>
+            <p class="muted" id="emptyHint"></p>
+          </div>
+        </div>
+      </article>
+    </section>
+  </main>
+  <footer class="statusbar" id="statusbar"></footer>
+</div>
+</body>
+</html>

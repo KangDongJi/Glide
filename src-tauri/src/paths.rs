@@ -1,0 +1,129 @@
+//! 경로 정책 (SPEC §2.6.3).
+//!
+//! - 기존 파일 읽기: 결합 → canonicalize → 활성 루트 안인지 "경로 구성요소" 단위로 비교
+//! - 심볼릭 링크/junction: 따라가되 최종 정규 경로가 루트 안일 때만 허용 (canonicalize가 링크를 해석함)
+
+use std::path::{Component, Path, PathBuf};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PathDenied {
+    /// 상대 경로에 허용되지 않는 구성요소(절대 경로, 드라이브 접두사 등)가 있음
+    BadComponent,
+    /// 파일이 없거나 접근할 수 없음
+    NotFound,
+    /// 최종 경로가 루트 밖
+    OutsideRoot,
+}
+
+/// `root`는 이미 canonicalize된 경로여야 한다.
+pub fn is_within(root: &Path, candidate: &Path) -> bool {
+    // Path::starts_with는 문자열이 아니라 구성요소 단위로 비교한다 (`/a/bc`는 `/a/b` 안이 아님).
+    candidate.starts_with(root)
+}
+
+/// 문서 디렉터리 기준 상대 경로를 해석해 루트 안의 **기존 파일**로 확정한다.
+/// `rel`은 퍼센트 디코딩이 이미 한 번 끝난 값이어야 한다.
+pub fn resolve_existing(root: &Path, base_dir: &Path, rel: &str) -> Result<PathBuf, PathDenied> {
+    let rel_path = Path::new(rel);
+    for c in rel_path.components() {
+        match c {
+            Component::Normal(_) | Component::CurDir | Component::ParentDir => {}
+            // 절대 경로, Windows 드라이브(C:)·UNC 접두사는 상대 참조로 허용하지 않음
+            Component::RootDir | Component::Prefix(_) => return Err(PathDenied::BadComponent),
+        }
+    }
+    let joined = base_dir.join(rel_path);
+    let canon = joined.canonicalize().map_err(|_| PathDenied::NotFound)?;
+    if !canon.is_file() {
+        return Err(PathDenied::NotFound);
+    }
+    if !is_within(root, &canon) {
+        return Err(PathDenied::OutsideRoot);
+    }
+    Ok(canon)
+}
+
+/// 이미지로 응답해도 되는 확장자와 MIME (SPEC §2.4).
+pub fn image_mime(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        _ => return None,
+    })
+}
+
+pub fn is_markdown(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(),
+        Some("md" | "markdown")
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn tmp_root(name: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("mdv-paths-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        fs::create_dir_all(p.join("docs/images")).unwrap();
+        fs::write(p.join("docs/images/a.png"), b"x").unwrap();
+        fs::write(p.join("secret.png"), b"x").unwrap();
+        p.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn allows_file_inside_root() {
+        let root = tmp_root("inside");
+        let got = resolve_existing(&root, &root.join("docs"), "images/a.png").unwrap();
+        assert!(got.ends_with("docs/images/a.png"));
+    }
+
+    #[test]
+    fn allows_parent_dir_while_inside_root() {
+        let root = tmp_root("parent");
+        assert!(resolve_existing(&root, &root.join("docs/images"), "../images/a.png").is_ok());
+    }
+
+    #[test]
+    fn denies_escape_and_absolute() {
+        let root = tmp_root("escape");
+        let docs_root = root.join("docs").canonicalize().unwrap();
+        // 루트를 docs로 좁히면 상위의 secret.png는 루트 밖
+        assert_eq!(
+            resolve_existing(&docs_root, &docs_root, "../secret.png"),
+            Err(PathDenied::OutsideRoot)
+        );
+        assert_eq!(
+            resolve_existing(&root, &root, "/etc/hosts"),
+            Err(PathDenied::BadComponent)
+        );
+        assert_eq!(resolve_existing(&root, &root, "nope.png"), Err(PathDenied::NotFound));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn denies_symlink_pointing_outside() {
+        let root = tmp_root("symlink");
+        let docs_root = root.join("docs").canonicalize().unwrap();
+        std::os::unix::fs::symlink(root.join("secret.png"), docs_root.join("link.png")).unwrap();
+        assert_eq!(
+            resolve_existing(&docs_root, &docs_root, "link.png"),
+            Err(PathDenied::OutsideRoot)
+        );
+    }
+
+    #[test]
+    fn component_prefix_is_not_string_prefix() {
+        assert!(!is_within(Path::new("/a/b"), Path::new("/a/bc/file")));
+        assert!(is_within(Path::new("/a/b"), Path::new("/a/b/c/file")));
+    }
+}

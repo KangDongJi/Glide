@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ERD 뷰어 프로토타입</title>
+<!-- ===== 외부 라이브러리 (오프라인 내장 시 이 블록만 교체) ===== -->
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/svg-pan-zoom@3.6.1/dist/svg-pan-zoom.min.js"></script>
+<!-- ============================================================ -->
+<style>
+:root{
+  --bg:#f7f8fb; --panel:#ffffff; --border:#e3e6ee; --text:#1d2233; --muted:#6b7285;
+  --accent:#4f6bff; --accent-soft:#e8ecff; --pk:#c27c0e; --fk:#2f7d4f; --danger:#c0392b;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#14161d; --panel:#1b1e27; --border:#2c3040; --text:#e6e8ef; --muted:#9aa1b5;
+    --accent:#7d93ff; --accent-soft:#252c4d; --pk:#e0a43a; --fk:#5cc28a; --danger:#ff7a6b; }
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+.app{display:grid;grid-template-rows:auto 1fr;height:100vh}
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--panel);flex-wrap:wrap}
+header h1{font-size:14px;margin:0 8px 0 0;font-weight:650}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0}
+button{font:inherit;font-size:13px;color:var(--text);background:var(--panel);border:1px solid var(--border);
+  border-radius:8px;padding:5px 10px;cursor:pointer}
+button:hover{background:var(--accent-soft)}
+button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.spacer{flex:1}
+.status{font-size:12px;color:var(--muted)}
+main{display:grid;grid-template-columns:minmax(260px,32%) 1fr 260px;min-height:0}
+main.hide-src{grid-template-columns:1fr 260px}
+main.hide-src .src{display:none}
+.src{display:flex;flex-direction:column;border-right:1px solid var(--border);min-height:0}
+.src textarea{flex:1;border:0;resize:none;padding:12px;font:12.5px/1.55 var(--mono);background:var(--panel);color:var(--text);outline:none;tab-size:2}
+.src .hint{font-size:12px;color:var(--muted);padding:6px 12px;border-top:1px solid var(--border)}
+.stage{position:relative;min-width:0;min-height:0;overflow:hidden}
+#diagram{position:absolute;inset:0}
+#diagram svg{width:100%;height:100%;max-width:none!important}
+.err{position:absolute;inset:16px;overflow:auto;border:1px solid var(--danger);border-radius:10px;padding:14px;background:var(--panel)}
+.err h3{margin:0 0 6px;color:var(--danger);font-size:14px}
+.err pre{font:12px/1.5 var(--mono);white-space:pre-wrap;margin:8px 0;padding:10px;background:var(--bg);border-radius:8px}
+.side{border-left:1px solid var(--border);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+.side input{margin:10px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
+.tables{overflow:auto;flex:1;padding:0 6px 10px}
+.t{padding:6px 8px;border-radius:8px;cursor:pointer;display:flex;justify-content:space-between;gap:6px}
+.t:hover{background:var(--accent-soft)}
+.t.sel{background:var(--accent);color:#fff}
+.t small{opacity:.7}
+.detail{border-top:1px solid var(--border);padding:10px 12px;max-height:45%;overflow:auto;font-size:12.5px}
+.detail h4{margin:0 0 6px;font-size:13px}
+.detail table{width:100%;border-collapse:collapse}
+.detail td{padding:3px 4px;border-bottom:1px solid var(--border);vertical-align:top}
+.detail td:first-child{font-family:var(--mono)}
+.k{font-size:10.5px;font-weight:700;padding:0 4px;border-radius:4px;margin-left:4px}
+.k.PK{color:var(--pk);border:1px solid var(--pk)} .k.FK{color:var(--fk);border:1px solid var(--fk)} .k.UK{color:var(--muted);border:1px solid var(--muted)}
+.rel{margin-top:8px;color:var(--muted)}
+.rel div{font-family:var(--mono);font-size:12px;color:var(--text)}
+/* 선택 강조 */
+#diagram.focus g.dim{opacity:.18;transition:opacity .15s}
+#diagram.focus path.dim{opacity:.1}
+#diagram.focus .dim{opacity:.18}
+#diagram g.hit rect:first-of-type{stroke:var(--accent)!important;stroke-width:3px!important}
+#diagram [id^="entity-"]{cursor:pointer}
+@media (max-width:820px){ main,main.hide-src{grid-template-columns:1fr} .src,.side{display:none} }
+@media print{ header,.src,.side{display:none} main{display:block} .stage{height:100vh} }
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+  <h1>ERD 뷰어</h1>
+  <div class="seg" id="modeSeg">
+    <button data-mode="mermaid" class="on">Mermaid</button>
+    <button data-mode="ddl">SQL DDL</button>
+  </div>
+  <button id="toggleSrc">원문 숨기기</button>
+  <span class="spacer"></span>
+  <span class="status" id="status">불러오는 중…</span>
+  <button id="fit">화면 맞춤</button>
+  <button id="clear">선택 해제</button>
+  <button id="dlSvg">SVG 저장</button>
+</header>
+<main id="main">
+  <section class="src">
+    <textarea id="code" spellcheck="false"></textarea>
+    <div class="hint" id="hint">입력하면 0.3초 뒤 다시 그립니다. 테이블을 클릭하면 연관 테이블만 강조됩니다.</div>
+  </section>
+  <section class="stage"><div id="diagram"></div></section>
+  <aside class="side">
+    <input id="filter" placeholder="테이블·컬럼 검색">
+    <div class="tables" id="tables"></div>
+    <div class="detail" id="detail"><span class="status">테이블을 선택하세요</span></div>
+  </aside>
+</main>
+</div>
+
+<script>
+const SAMPLE_MERMAID = `erDiagram
+  USERS ||--o{ TEAM_MEMBERS : "소속"
+  TEAMS ||--o{ TEAM_MEMBERS : "구성"
+  TEAMS ||--o{ PROJECTS : "보유"
+  PROJECTS ||--o{ DOCUMENTS : "포함"
+  DOCUMENTS ||--|{ DOCUMENT_VERSIONS : "버전"
+  USERS ||--o{ DOCUMENT_VERSIONS : "작성"
+  DOCUMENTS ||--o{ COMMENTS : "댓글"
+  USERS ||--o{ COMMENTS : "작성"
+  COMMENTS |o--o{ COMMENTS : "답글"
+
+  USERS {
+    bigint id PK
+    varchar email UK "로그인 이메일"
+    varchar name
+    timestamp created_at
+  }
+  TEAMS {
+    bigint id PK
+    varchar name
+  }
+  TEAM_MEMBERS {
+    bigint team_id PK, FK
+    bigint user_id PK, FK
+    varchar role "owner | editor | viewer"
+  }
+  PROJECTS {
+    bigint id PK
+    bigint team_id FK
+    varchar title
+    varchar status "draft | active | archived"
+  }
+  DOCUMENTS {
+    bigint id PK
+    bigint project_id FK
+    varchar path UK "저장소 상대 경로"
+    varchar title
+  }
+  DOCUMENT_VERSIONS {
+    bigint id PK
+    bigint document_id FK
+    bigint author_id FK
+    text body_md
+    char sha256 "본문 해시"
+    timestamp created_at
+  }
+  COMMENTS {
+    bigint id PK
+    bigint document_id FK
+    bigint author_id FK
+    bigint parent_id FK "답글 대상"
+    text body
+  }`;
+
+const SAMPLE_DDL = `CREATE TABLE users (
+  id BIGINT PRIMARY KEY,
+  email VARCHAR(255) NOT NULL UNIQUE,
+  name VARCHAR(100)
+);
+
+CREATE TABLE orders (
+  id BIGINT PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES users(id),
+  ordered_at TIMESTAMP
+);
+
+CREATE TABLE products (
+  id BIGINT PRIMARY KEY,
+  sku VARCHAR(40) UNIQUE,
+  price NUMERIC(12,2)
+);
+
+CREATE TABLE order_items (
+  order_id BIGINT,
+  product_id BIGINT,
+  qty INT NOT NULL,
+  PRIMARY KEY (order_id, product_id),
+  FOREIGN KEY (order_id) REFERENCES orders(id),
+  FOREIGN KEY (product_id) REFERENCES products(id)
+);`;
+
+const $ = s => document.querySelector(s);
+const state = { mode:'mermaid', src:{mermaid:SAMPLE_MERMAID, ddl:SAMPLE_DDL}, model:null, pz:null, sel:null, seq:0 };
+const dark = () => matchMedia('(prefers-color-scheme: dark)').matches;
+
+/* ---------- 1. Mermaid erDiagram 원문 → 모델 (사이드바·강조용) ---------- */
+function parseMermaid(src){
+  const tables = new Map(), rels = [];
+  const get = n => { if(!tables.has(n)) tables.set(n,{name:n, cols:[]}); return tables.get(n); };
+  const lines = src.split('\n'); let cur = null;
+  for(const raw of lines){
+    const l = raw.trim();
+    if(!l || l.startsWith('%%') || l === 'erDiagram') continue;
+    if(cur){
+      if(l === '}'){ cur = null; continue; }
+      const m = l.match(/^(\S+)\s+(\S+)(?:\s+((?:PK|FK|UK)(?:\s*,\s*(?:PK|FK|UK))*))?(?:\s+"([^"]*)")?/);
+      if(m) cur.cols.push({type:m[1], name:m[2], keys:m[3]?m[3].split(/\s*,\s*/):[], note:m[4]||''});
+      continue;
+    }
+    let m = l.match(/^([\w-]+)\s*\{$/);
+    if(m){ cur = get(m[1]); continue; }
+    m = l.match(/^([\w-]+)\s+(\S{2}(?:--|\.\.)\S{2})\s+([\w-]+)\s*:\s*(.+)$/);
+    if(m){ get(m[1]); get(m[3]); rels.push({a:m[1], card:m[2], b:m[3], label:m[4].replace(/^"|"$/g,'')}); }
+  }
+  return {tables:[...tables.values()], rels};
+}
+
+/* ---------- 2. SQL DDL → Mermaid erDiagram (앱에서는 Rust sqlparser로 대체) ---------- */
+function ddlToMermaid(sql){
+  const out = ['erDiagram'], rels = [];
+  const clean = sql.replace(/--.*$/gm,'');
+  const re = /create\s+table\s+(?:if\s+not\s+exists\s+)?[`"]?([\w.]+)[`"]?\s*\(([\s\S]*?)\)\s*;/gi;
+  let t, n = 0;
+  while((t = re.exec(clean))){
+    n++;
+    const name = t[1].split('.').pop().toUpperCase();
+    const parts = splitTop(t[2]);
+    const cols = [], pk = new Set(), fk = new Map(), uk = new Set();
+    for(const p of parts){
+      const s = p.trim();
+      let m;
+      if((m = s.match(/^primary\s+key\s*\(([^)]+)\)/i))) m[1].split(',').forEach(c=>pk.add(unq(c)));
+      else if((m = s.match(/^(?:constraint\s+\S+\s+)?foreign\s+key\s*\(([^)]+)\)\s*references\s+[`"]?([\w.]+)/i)))
+        m[1].split(',').forEach(c=>fk.set(unq(c), m[2].split('.').pop().toUpperCase()));
+      else if((m = s.match(/^unique\s*\(([^)]+)\)/i))) m[1].split(',').forEach(c=>uk.add(unq(c)));
+      else if(/^(constraint|index|key|check)\b/i.test(s)) continue;
+      else if((m = s.match(/^[`"]?(\w+)[`"]?\s+([\w]+)/))){
+        const c = {name:m[1], type:m[2].toLowerCase(), nn:/not\s+null/i.test(s)};
+        if(/primary\s+key/i.test(s)) pk.add(c.name);
+        if(/\bunique\b/i.test(s)) uk.add(c.name);
+        const r = s.match(/references\s+[`"]?([\w.]+)/i); if(r) fk.set(c.name, r[1].split('.').pop().toUpperCase());
+        cols.push(c);
+      }
+    }
+    out.push(`  ${name} {`);
+    for(const c of cols){
+      const k = [pk.has(c.name)&&'PK', fk.has(c.name)&&'FK', uk.has(c.name)&&!pk.has(c.name)&&'UK'].filter(Boolean).join(', ');
+      out.push(`    ${c.type} ${c.name}${k?' '+k:''}`);
+    }
+    out.push('  }');
+    // 카디널리티: 왼쪽(부모) = 자식 1건이 참조하는 부모 수 → FK NOT NULL이면 정확히 1(||), 아니면 0..1(|o)
+    //           오른쪽(자식) = 부모 1건당 자식 수 → FK 열이 단독으로 고유하면 0..1(o|), 아니면 0..N(o{)
+    for(const [col, ref] of fk){
+      const c = cols.find(x=>x.name===col);
+      const required = pk.has(col) || (c && c.nn);
+      const unique = uk.has(col) || (pk.size===1 && pk.has(col));
+      rels.push(`  ${ref} ${required ? '||' : '|o'}--${unique ? 'o|' : 'o{'} ${name} : "${col}"`);
+    }
+  }
+  if(!n) throw new Error('CREATE TABLE 문을 찾지 못했습니다.');
+  return out.concat(rels).join('\n');
+}
+function splitTop(s){ const r=[]; let d=0, b=''; for(const ch of s){ if(ch==='(')d++; if(ch===')')d--; if(ch===','&&d===0){r.push(b);b='';} else b+=ch; } if(b.trim())r.push(b); return r; }
+const unq = c => c.trim().replace(/[`"]/g,'');
+
+/* ---------- 3. 렌더링 ---------- */
+async function render(){
+  const seq = ++state.seq;
+  const host = $('#diagram');
+  let code;
+  try{
+    code = state.mode==='ddl' ? ddlToMermaid(state.src.ddl) : state.src.mermaid;
+  }catch(e){ return showError(e.message, state.src.ddl); }
+  if(!window.mermaid){ return showError('Mermaid 라이브러리를 불러오지 못했습니다(오프라인/CDN 차단). 원문만 표시합니다.', code); }
+  try{
+    mermaid.initialize({ startOnLoad:false, theme: dark()?'dark':'default', securityLevel:'strict',
+      er:{ useMaxWidth:false, layoutDirection:'TB' } });
+    await mermaid.parse(code);
+    const { svg } = await mermaid.render('erd-' + seq, code);
+    if(seq !== state.seq) return;               // 더 최신 요청이 있으면 버림
+    if(state.pz){ state.pz.destroy(); state.pz = null; }
+    host.innerHTML = svg;
+    const el = host.querySelector('svg');
+    if(!el.getAttribute('viewBox')){                 // ER 다이어그램은 viewBox가 없을 수 있음 → bbox로 지정
+      const bb = el.getBBox(), pad = 16;
+      el.setAttribute('viewBox', `${bb.x-pad} ${bb.y-pad} ${bb.width+pad*2} ${bb.height+pad*2}`);
+    }
+    // 내보내기용 원본(줌 적용 전, 실제 크기·viewBox 포함) 보관
+    const vb = el.getAttribute('viewBox').split(/\s+/).map(Number);
+    const orig = el.cloneNode(true);
+    orig.removeAttribute('style'); orig.setAttribute('width', vb[2]); orig.setAttribute('height', vb[3]);
+    state.svgSrc = new XMLSerializer().serializeToString(orig);
+    el.removeAttribute('style'); el.setAttribute('width','100%'); el.setAttribute('height','100%');
+    if(window.svgPanZoom){
+      state.pz = svgPanZoom(el,{ zoomScaleSensitivity:0.3, minZoom:0.2, maxZoom:8, fit:true, center:true, dblClickZoomEnabled:false });
+    }
+    state.model = parseMermaid(code);
+    state.code = code;
+    bindEntities();
+    renderList();
+    if(state.sel && state.model.tables.some(t=>t.name===state.sel)) select(state.sel); else select(null);
+    $('#status').textContent = `테이블 ${state.model.tables.length}개 · 관계 ${state.model.rels.length}개`;
+  }catch(e){
+    if(seq !== state.seq) return;
+    showError(String(e.message||e), code);
+  }
+}
+function showError(msg, code){
+  if(state.pz){ state.pz.destroy(); state.pz = null; }
+  // 이전 그림의 모델·선택·목록이 남지 않도록 함께 초기화
+  state.model = null; state.sel = null; state.svgSrc = null;
+  $('#tables').innerHTML = ''; renderDetail();
+  const box = document.createElement('div'); box.className='err';
+  box.innerHTML = `<h3>다이어그램을 그릴 수 없습니다</h3><pre class="m"></pre><button id="copyErr">오류 복사</button><pre class="c"></pre>`;
+  box.querySelector('.m').textContent = msg;
+  box.querySelector('.c').textContent = code;
+  box.querySelector('#copyErr').onclick = () => navigator.clipboard.writeText(`다음 Mermaid ERD에 오류가 있습니다.\n\n오류:\n${msg}\n\n코드:\n${code}`);
+  $('#diagram').replaceChildren(box);
+  $('#status').textContent = '오류';
+}
+
+/* ---------- 4. 다이어그램 ↔ 모델 연결, 선택 강조 ---------- */
+// Mermaid는 id에서 '_'를 빼고 끝에 uuid/숫자를 붙임 (entity-TEAMMEMBERS-<uuid>) → 정규화해서 모델 이름과 대응
+const norm = s => s.replace(/[^0-9A-Za-z]/g,'').toUpperCase();
+function entityName(g){
+  const raw = g.id.replace(/^entity-/,'').replace(/-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i,'').replace(/-\d+$/,'');
+  const t = state.model && state.model.tables.find(x => norm(x.name) === norm(raw));
+  return t ? t.name : raw;
+}
+// 관계선에는 id가 없으므로 선의 양 끝점이 어느 테이블 상자에 가장 가까운지로 판단
+function screenPt(path, len){ const p = path.getPointAtLength(len), m = path.getScreenCTM(); return {x:p.x*m.a+p.y*m.c+m.e, y:p.x*m.b+p.y*m.d+m.f}; }
+function nearestEntity(pt, boxes){
+  let best=null, bd=Infinity;
+  for(const b of boxes){ const dx=Math.max(b.r.left-pt.x,0,pt.x-b.r.right), dy=Math.max(b.r.top-pt.y,0,pt.y-b.r.bottom), d=dx*dx+dy*dy; if(d<bd){bd=d;best=b.name;} }
+  return best;
+}
+function entityGroups(){ return [...$('#diagram').querySelectorAll('g[id^="entity-"]')]; }
+function bindEntities(){
+  for(const g of entityGroups()) g.addEventListener('click', e => { e.stopPropagation(); select(entityName(g)); });
+}
+function neighbors(name){
+  const s = new Set([name]);
+  for(const r of state.model.rels){ if(r.a===name) s.add(r.b); if(r.b===name) s.add(r.a); }
+  return s;
+}
+function select(name){
+  state.sel = name;
+  const host = $('#diagram');
+  host.classList.toggle('focus', !!name);
+  const keep = name ? neighbors(name) : null;
+  for(const g of entityGroups()){
+    const n = entityName(g);
+    g.classList.toggle('dim', !!name && !keep.has(n));
+    g.classList.toggle('hit', n===name);
+  }
+  const boxes = entityGroups().map(g => ({name:entityName(g), r:g.getBoundingClientRect()}));
+  const mids = [];
+  for(const p of host.querySelectorAll('path.relationshipLine')){
+    let on = !name;
+    if(name){
+      const L = p.getTotalLength(), a = nearestEntity(screenPt(p,0), boxes), b = nearestEntity(screenPt(p,L), boxes);
+      on = a===name || b===name;
+      if(on) mids.push(screenPt(p, L/2));
+    }
+    p.classList.toggle('dim', !on);
+  }
+  // 관계 라벨: 강조된 선의 중점 근처에 있는 라벨만 유지
+  for(const lbl of host.querySelectorAll('g.edgeLabel, g.relationshipLabel, text.relationshipLabel')){
+    const g = lbl.tagName==='text' ? lbl : lbl;
+    if(!name){ g.classList.remove('dim'); continue; }
+    const r = g.getBoundingClientRect(), c = {x:(r.left+r.right)/2, y:(r.top+r.bottom)/2};
+    g.classList.toggle('dim', !mids.some(m => Math.hypot(m.x-c.x, m.y-c.y) < 40));
+  }
+  renderList(); renderDetail();
+}
+
+/* ---------- 5. 사이드바 ---------- */
+function renderList(){
+  const q = $('#filter').value.trim().toLowerCase();
+  const box = $('#tables'); box.innerHTML='';
+  if(!state.model) return;
+  for(const t of state.model.tables){
+    const colHit = q && t.cols.filter(c=>c.name.toLowerCase().includes(q));
+    if(q && !t.name.toLowerCase().includes(q) && !colHit.length) continue;
+    const d = document.createElement('div');
+    d.className = 't' + (t.name===state.sel?' sel':'');
+    d.innerHTML = `<span></span><small></small>`;
+    d.firstChild.textContent = t.name;
+    d.lastChild.textContent = colHit && colHit.length && !t.name.toLowerCase().includes(q) ? colHit.map(c=>c.name).join(', ') : `${t.cols.length}열`;
+    d.onclick = () => { select(t.name===state.sel?null:t.name); if(state.sel) panTo(t.name); };
+    box.appendChild(d);
+  }
+}
+function renderDetail(){
+  const box = $('#detail');
+  const t = state.model && state.model.tables.find(x=>x.name===state.sel);
+  if(!t){ box.innerHTML = '<span class="status">테이블을 선택하세요</span>'; return; }
+  const rows = t.cols.map(c=>`<tr><td>${esc(c.name)}${c.keys.map(k=>`<span class="k ${k}">${k}</span>`).join('')}</td><td>${esc(c.type)}${c.note?`<br><span class="status">${esc(c.note)}</span>`:''}</td></tr>`).join('');
+  const rels = state.model.rels.filter(r=>r.a===t.name||r.b===t.name)
+    .map(r=>`<div>${esc(r.a)} ${esc(r.card)} ${esc(r.b)} <span class="status">${esc(r.label)}</span></div>`).join('');
+  box.innerHTML = `<h4>${esc(t.name)}</h4><table>${rows||'<tr><td class="status">컬럼 정의 없음</td></tr>'}</table>${rels?`<div class="rel">관계${rels}</div>`:''}`;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function panTo(name){
+  if(!state.pz) return;
+  const g = entityGroups().find(x=>entityName(x)===name); if(!g) return;
+  const r = g.getBoundingClientRect(), s = $('#diagram').getBoundingClientRect();
+  state.pz.panBy({ x: (s.left+s.width/2) - (r.left+r.width/2), y: (s.top+s.height/2) - (r.top+r.height/2) });
+}
+
+/* ---------- 6. UI 이벤트 ---------- */
+let timer;
+$('#code').value = state.src.mermaid;
+$('#code').addEventListener('input', e => { state.src[state.mode] = e.target.value; clearTimeout(timer); timer = setTimeout(render, 300); });
+$('#modeSeg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  state.mode = b.dataset.mode; state.sel = null;
+  for(const x of $('#modeSeg').children) x.classList.toggle('on', x===b);
+  $('#code').value = state.src[state.mode];
+  $('#hint').textContent = state.mode==='ddl'
+    ? 'CREATE TABLE 문을 붙여넣으면 PK·FK·UNIQUE를 읽어 ERD로 변환합니다. (앱에서는 Rust sqlparser로 처리 예정)'
+    : '입력하면 0.3초 뒤 다시 그립니다. 테이블을 클릭하면 연관 테이블만 강조됩니다.';
+  render();
+});
+$('#toggleSrc').onclick = () => { const h = $('#main').classList.toggle('hide-src'); $('#toggleSrc').textContent = h?'원문 보기':'원문 숨기기'; setTimeout(()=>{ state.pz && (state.pz.resize(), state.pz.fit(), state.pz.center()); }, 0); };
+$('#fit').onclick = () => { if(state.pz){ state.pz.resize(); state.pz.fit(); state.pz.center(); } };
+$('#clear').onclick = () => select(null);
+$('#diagram').addEventListener('click', () => select(null));
+$('#filter').addEventListener('input', renderList);
+$('#dlSvg').onclick = () => {
+  if(!state.svgSrc) return;
+  const url = URL.createObjectURL(new Blob([state.svgSrc], {type:'image/svg+xml'}));
+  const a = document.createElement('a'); a.href = url; a.download = 'erd.svg'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
+window.addEventListener('resize', () => state.pz && state.pz.resize());
+render();
+</script>
+</body>
+</html>

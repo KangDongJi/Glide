@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2E3340"/><stop offset="1" stop-color="#0E1014"/></linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="mint" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6CF5B8"/><stop offset="1" stop-color="#22C48A"/></linearGradient>
+    <filter id="g" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="22"/></filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="url(#rim)" stroke-width="4"/>
+  <path d="M262 676V364L394 528L526 364V676" fill="none" stroke="#F4F6FA" stroke-width="72" stroke-linecap="round" stroke-linejoin="round"/>
+  <g opacity=".55" filter="url(#g)"><path d="M724 364V648M652 576L724 652L796 576" fill="none" stroke="#3DDC97" stroke-width="72" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <path d="M724 364V648M652 576L724 652L796 576" fill="none" stroke="url(#mint)" stroke-width="72" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

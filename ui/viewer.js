@@ -1,0 +1,135 @@
+// 본문 DOM 교체와 스크롤 앵커 (SPEC §5.3), frontmatter 표 (SPEC §4.2).
+'use strict';
+
+const Viewer = (() => {
+  const content = () => document.getElementById('content');
+  const body = () => document.getElementById('docBody');
+
+  /** 본문 최상위 블록 목록 (data-sourcepos가 있는 직계 자식) */
+  function blocks() {
+    return [...body().children].filter((el) => el.dataset && el.dataset.sourcepos);
+  }
+  function startLine(el) {
+    return parseInt(el.dataset.sourcepos, 10) || 0;
+  }
+
+  /** 화면 최상단 블록의 시작 줄과 블록 안 위치 비율 */
+  function captureAnchor() {
+    const c = content();
+    const top = c.getBoundingClientRect().top;
+    for (const el of blocks()) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom > top + 1) {
+        const ratio = r.height > 0 ? Math.min(1, Math.max(0, (top - r.top) / r.height)) : 0;
+        return { line: startLine(el), ratio, atTop: c.scrollTop <= 0 };
+      }
+    }
+    return null;
+  }
+
+  /** anchor.rs::map_line과 같은 규칙: 이전 줄 → 새 줄 (삭제됐으면 다음 생존 줄) */
+  function mapLine(lm, oldLine) {
+    for (const [os, ns, len] of lm.equal) {
+      if (oldLine >= os && oldLine < os + len) return { line: ns + (oldLine - os), exact: true };
+      if (os > oldLine) return { line: ns, exact: false };
+    }
+    const last = lm.equal[lm.equal.length - 1];
+    const end = last ? last[1] + last[2] : 1;
+    return { line: Math.min(end, Math.max(1, lm.newLineCount)), exact: false };
+  }
+
+  /** 새 줄 번호를 포함하거나 그 뒤에 오는 첫 블록 */
+  function blockAtOrAfter(line) {
+    const list = blocks();
+    let candidate = null;
+    for (const el of list) {
+      const [a, b] = el.dataset.sourcepos.split('-');
+      const s = parseInt(a, 10), e = parseInt(b, 10) || s;
+      if (line >= s && line <= e) return el;
+      if (s > line) { candidate = el; break; }
+    }
+    return candidate || list[list.length - 1] || null;
+  }
+
+  function scrollToBlock(el, ratio) {
+    const c = content();
+    const top = c.getBoundingClientRect().top;
+    const r = el.getBoundingClientRect();
+    c.scrollTop += (r.top - top) + ratio * r.height;
+  }
+
+  // 복원 세대: 새 렌더링이 오면 이전 렌더링의 지연 보정(rAF·타이머·이미지 load)은 모두 무효
+  let generation = 0;
+
+  /** 줄 대응표로 앵커를 옮겨 복원. 이미지 로드 등으로 높이가 바뀌면 한 번 더 보정 */
+  function restoreAnchor(anchor, lineMap) {
+    const gen = ++generation;
+    if (!anchor) return;
+    const { line, exact } = lineMap ? mapLine(lineMap, anchor.line) : { line: anchor.line, exact: true };
+    const el = blockAtOrAfter(line);
+    if (!el) return;
+    // 블록이 삭제됐으면 다음 블록의 맨 위로
+    const ratio = exact && startLine(el) === line ? anchor.ratio : 0;
+    // 이전 렌더링의 요소(이미 DOM에서 빠짐)로 보정하면 스크롤이 엉뚱하게 움직인다
+    const apply = () => { if (gen === generation && el.isConnected) scrollToBlock(el, ratio); };
+    apply();
+    requestAnimationFrame(apply);
+    for (const img of body().querySelectorAll('img')) {
+      if (!img.complete) img.addEventListener('load', apply, { once: true });
+    }
+    setTimeout(apply, 300);
+    return el;
+  }
+
+  /** frontmatter 표: 모든 값은 textContent로만 넣는다 */
+  function frontmatterNode(fm) {
+    if (!fm) return null;
+    const wrap = document.createElement('div');
+    wrap.className = 'frontmatter';
+    if (!fm.entries) {
+      const badge = document.createElement('div');
+      badge.className = 'fm-error';
+      badge.textContent = `frontmatter를 해석하지 못했습니다: ${fm.error || ''}`;
+      const pre = document.createElement('pre');
+      pre.textContent = fm.raw;
+      wrap.append(badge, pre);
+      return wrap;
+    }
+    if (fm.entries.length === 0) return null;
+    const table = document.createElement('table');
+    for (const [key, value] of fm.entries) {
+      const tr = table.insertRow();
+      const th = document.createElement('th');
+      th.textContent = key;
+      const td = tr.insertCell();
+      tr.prepend(th);
+      td.appendChild(valueNode(value));
+    }
+    wrap.appendChild(table);
+    return wrap;
+  }
+
+  function valueNode(v) {
+    if (Array.isArray(v) && v.every((x) => typeof x !== 'object' || x === null)) {
+      const span = document.createElement('span');
+      for (const x of v) {
+        const chip = document.createElement('span');
+        chip.className = 'chip';
+        chip.textContent = x === null ? '—' : String(x);
+        span.appendChild(chip);
+      }
+      return span;
+    }
+    if (v !== null && typeof v === 'object') {
+      const pre = document.createElement('code');
+      pre.textContent = JSON.stringify(v);
+      return pre;
+    }
+    return document.createTextNode(v === null ? '—' : String(v));
+  }
+
+  /** 새 문서를 열 때: 진행 중인 보정을 모두 무효화 */
+  function resetAnchor() { generation++; }
+
+  return { captureAnchor, restoreAnchor, resetAnchor, mapLine, blocks, startLine, frontmatterNode, scrollToBlock, blockAtOrAfter };
+})();

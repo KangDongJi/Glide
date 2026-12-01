@@ -1,0 +1,36 @@
+# AGENTS.md — md-viewer 작업 규칙 (Codex·기타 에이전트용)
+
+이 저장소는 Rust(Tauri 2) 기반 Markdown 뷰어·에디터 `md-viewer`다. 작업을 시작하기 전에 아래 두 문서를 먼저 읽는다.
+
+1. `docs/HANDOFF.md` — 현재 진행 상태, 다음 작업, 알려진 함정
+2. `SPEC.md` — 기획·설계 기준(v3.1). 구현은 스펙의 절 번호(§)를 근거로 한다
+
+## 원칙
+- **스펙이 기준이다.** 스펙과 다르게 구현해야 하면 코드보다 먼저 `SPEC.md`를 고치고, §12 변경 이력에 이유를 남긴다.
+- **npm/Node를 쓰지 않는다.** UI는 `ui/`의 정적 HTML/CSS/JS다. 외부 라이브러리는 `ui/vendor/`에 내려받아 넣고 `ui/vendor/VENDOR.md`에 출처·버전·SHA-256을 기록한다(P2부터 해당).
+- **보안 경계를 지킨다** (SPEC §2.4, §2.6):
+  - 파일 접근은 `src-tauri/src/paths.rs` 정책을 거치는 자체 명령으로만 한다. `tauri-plugin-fs`를 추가하지 않는다.
+  - 새 명령은 `build.rs`의 `AppManifest` 목록, `main.rs`의 `generate_handler!`, `capabilities/main.json` 세 곳에 모두 등록한다.
+  - JS는 파일 경로를 직접 넘겨 루트 밖을 열 수 없다. OS·대화상자 입력은 `open_queue`의 일회성 요청 ID로만 연다.
+  - 문서에서 나온 값은 `textContent`로만 DOM에 넣는다. `innerHTML`은 ammonia를 거친 렌더링 결과에만 쓴다.
+- **UI 문구와 주석은 한국어**로 쓴다.
+- 완료를 주장하기 전에 아래 검증을 실제로 돌리고, 결과를 숨기지 않는다.
+
+## 빌드·검증 명령 (macOS)
+```bash
+. "$HOME/.cargo/env"
+cd src-tauri && cargo test                                  # 단위·골든 테스트 (현재 21개)
+cd src-tauri && cargo tauri build --debug --bundles app     # 디버그 .app
+python3 -I scripts/p1b_acceptance.py                        # P1b 수용 시험 (현재 11/11)
+```
+- 렌더링 출력이 의도적으로 바뀌면 `UPDATE_GOLDEN=1 cargo test golden` 후 `src-tauri/tests/render/*.html` 변경을 직접 검토한다.
+- 앱 UI 검증은 **디버그 빌드 전용 자체 보고서**로 한다: 환경 변수 `MDV_SELFTEST=<json 경로>`로 실행하면 UI가 렌더링 결과를 JSON으로 기록한다(`ui/app.js`의 `SelfTest`). 화면 캡처 권한이 없어도 된다.
+  ```bash
+  open -n --env MDV_SELFTEST="$TMPDIR/r.json" -a src-tauri/target/debug/bundle/macos/md-viewer.app fixtures/p1a/workspace/security.md
+  ```
+- 릴리스 빌드에서는 `debug_report`가 아무것도 쓰지 않는다. `debug_unpermitted` 명령은 **일부러** capability에서 빼 둔 권한 거부 시험용이다. 허용 목록에 추가하지 않는다.
+
+## 하지 말 것
+- `fixtures/p1a/outside-secret.png`, `fixtures/p1a/outside.md`는 "루트 밖" 시험용이다. 워크스페이스 안으로 옮기지 않는다.
+- `reviews/`의 외부 검토 기록과 `docs/history/`의 이전 스펙은 수정하지 않는다.
+- 사용자 확인 없이 원격 저장소 push, 서명·공증, 배포를 하지 않는다.

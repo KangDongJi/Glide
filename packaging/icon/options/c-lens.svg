@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFB347"/><stop offset=".5" stop-color="#FF4F7B"/><stop offset="1" stop-color="#7B2FF7"/></linearGradient>
+    <radialGradient id="lensFill" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></radialGradient>
+    <filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#3A0A4D" flood-opacity=".4"/></filter>
+    <clipPath id="c"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+  </defs>
+  <g clip-path="url(#c)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>
+    <circle cx="820" cy="860" r="320" fill="#fff" opacity=".07"/>
+  </g>
+  <g filter="url(#s)">
+    <line x1="636" y1="636" x2="772" y2="772" stroke="#fff" stroke-width="96" stroke-linecap="round"/>
+    <circle cx="470" cy="470" r="214" fill="url(#lensFill)" stroke="#fff" stroke-width="64"/>
+    <g stroke="#fff" stroke-width="40" stroke-linecap="round">
+      <line x1="430" y1="368" x2="402" y2="572"/>
+      <line x1="530" y1="368" x2="502" y2="572"/>
+      <line x1="370" y1="430" x2="580" y2="430"/>
+      <line x1="358" y1="510" x2="568" y2="510"/>
+    </g>
+  </g>
+</svg>
