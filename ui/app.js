@@ -943,20 +943,31 @@ const SelfTest = (() => {
     window.__p5PerfDone = true;
     await lastRenderTask;
 
-    // 1) UI 응답성 측정(rAF 틱 간격)과 함께 1,000문서·100MB 초기 인덱스 구축 + 검색 시간 실측
-    let rafRunning = true;
+    // 1) UI 응답성 측정(MessageChannel 메인 스레드 이벤트 루프 틱 + rAF 틱)과 함께
+    //    1,000문서·100MB 초기 인덱스 구축 + 검색 시간 실측 (창 가림 시 WebKit setTimeout/rAF 절전과 무관하게
+    //    메인 스레드 블로킹 여부를 정확히 측정)
+    let monitorRunning = true;
     let rafTicks = 0;
-    let maxFrameGapMs = 0;
-    let lastRaf = performance.now();
-    const tick = (now) => {
-      if (!rafRunning) return;
+    let uiTicks = 0;
+    let maxUiGapMs = 0;
+    let lastUiTick = performance.now();
+    const rafTick = () => {
+      if (!monitorRunning) return;
       rafTicks++;
-      const gap = now - lastRaf;
-      if (gap > maxFrameGapMs) maxFrameGapMs = gap;
-      lastRaf = now;
-      requestAnimationFrame(tick);
+      requestAnimationFrame(rafTick);
     };
-    requestAnimationFrame(tick);
+    requestAnimationFrame(rafTick);
+    const mc = new MessageChannel();
+    mc.port1.onmessage = () => {
+      if (!monitorRunning) return;
+      const now = performance.now();
+      uiTicks++;
+      const gap = now - lastUiTick;
+      if (gap > maxUiGapMs) maxUiGapMs = gap;
+      lastUiTick = now;
+      mc.port2.postMessage(0);
+    };
+    mc.port2.postMessage(0);
 
     const t0 = performance.now();
     const reqId = P4.startWorkspaceSearch('P5_PERF_TARGET_999');
@@ -966,7 +977,9 @@ const SelfTest = (() => {
       await new Promise((r) => setTimeout(r, 25));
     }
     const buildSearchMs = Math.round(performance.now() - t0);
-    rafRunning = false;
+    monitorRunning = false;
+    mc.port1.close();
+    mc.port2.close();
     const firstSearch = P4.getSearchState();
 
     // 2) 취소 가능성 검증 (검색 취소 + 깨진 링크 검사 취소)
@@ -1011,8 +1024,9 @@ const SelfTest = (() => {
       report: {
         phase: 'p5-perf-ready',
         buildSearchMs,
+        uiTicks,
+        maxUiGapMs: Math.round(maxUiGapMs),
         rafTicks,
-        maxFrameGapMs: Math.round(maxFrameGapMs),
         hitCount: firstSearch.hits.length,
         hitRels: firstSearch.hits.map((h) => h.rel),
         cancelSearchHits: afterCancelSearch.hits.length,

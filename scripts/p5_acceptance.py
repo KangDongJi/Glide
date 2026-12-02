@@ -173,8 +173,9 @@ def main():
             check("① 1,000문서·100MB 인덱스 구축·검색 성능 및 취소", False, f"시간 초과: {r_perf}")
         else:
             build_ms = r_perf.get("buildSearchMs", 999999)
+            ui_ticks = r_perf.get("uiTicks", 0)
+            max_gap = r_perf.get("maxUiGapMs", 999999)
             raf_ticks = r_perf.get("rafTicks", 0)
-            max_gap = r_perf.get("maxFrameGapMs", 999999)
             hit_rels = r_perf.get("hitRels") or []
             cancel_hits = r_perf.get("cancelSearchHits", -1)
 
@@ -194,7 +195,8 @@ def main():
                 total_mb >= 100.0
                 and build_ms < 10000
                 and inc_wall_ms < 1000
-                and raf_ticks >= 2
+                and ui_ticks >= 5
+                and max_gap < 250
                 and r_perf.get("hitCount") == 1
                 and any("doc-0999.md" in rel for rel in hit_rels)
                 and cancel_hits == 0
@@ -205,7 +207,7 @@ def main():
             check(
                 "① 1,000문서·100MB 초기 구축(<10s)·증분 반영(<1s)·UI 응답·취소",
                 perf_ok,
-                f"size={total_mb:.1f}MiB build+search={build_ms}ms incWall={inc_wall_ms}ms incSearch={inc_search_ms}ms rafTicks={raf_ticks} maxGap={max_gap}ms",
+                f"size={total_mb:.1f}MiB build+search={build_ms}ms incWall={inc_wall_ms}ms incSearch={inc_search_ms}ms uiTicks={ui_ticks} maxUiGap={max_gap}ms rafTicks={raf_ticks}",
             )
         stop_app()
 
