@@ -12,7 +12,7 @@ use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, Recom
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -22,8 +22,9 @@ type FsDebouncer = Debouncer<notify::RecommendedWatcher, RecommendedCache>;
 #[derive(Default)]
 pub struct WatchState {
     debouncer: Mutex<Option<FsDebouncer>>,
+    tree_emit: Mutex<()>,
     writing: Mutex<WritingTracker>,
-    tree_pending: Arc<AtomicBool>,
+    tree_pending_gen: Arc<AtomicU64>,
 }
 
 #[derive(Default)]
@@ -84,47 +85,112 @@ struct Writing {
 }
 
 /// 루트가 바뀌었을 때: 트리를 스캔해 보내고 감시자를 새 루트로 교체한다.
-pub fn activate(app: &AppHandle, root: PathBuf) {
+pub fn activate(app: &AppHandle, root: PathBuf, root_gen: u64) {
     let app = app.clone();
     std::thread::spawn(move || {
-        emit_tree(&app, &root);
+        emit_tree(&app, &root, root_gen);
+        let state = app.state::<AppState>();
         let watch = app.state::<WatchState>();
-        let mut slot = watch.debouncer.lock().unwrap();
-        *slot = None; // 이전 루트 감시 종료
-        match start(&app, &root) {
-            Ok(d) => *slot = Some(d),
-            Err(e) => {
-                let _ = app.emit_to("main", "workspace://status", format!("파일 감시를 시작하지 못했습니다: {e}"));
-            }
+        if let Err(e) = install_debouncer(&state, &watch.debouncer, &root, root_gen, |r| start(&app, r, root_gen)) {
+            let _ = app.emit_to("main", "workspace://status", format!("파일 감시를 시작하지 못했습니다: {e}"));
         }
     });
 }
 
-pub fn emit_tree(app: &AppHandle, root: &Path) {
-    let tree = crate::tree::scan(root);
-    let _ = app.emit_to("main", "workspace://tree", tree);
+pub fn emit_tree(app: &AppHandle, root: &Path, root_gen: u64) {
+    let state = app.state::<AppState>();
+    let watch = app.state::<WatchState>();
+    apply_tree(&state, &watch, root, root_gen, crate::tree::scan, |tree| {
+        let _ = app.emit_to("main", "workspace://tree", tree);
+    });
 }
 
-fn start(app: &AppHandle, root: &Path) -> notify::Result<FsDebouncer> {
+fn apply_tree<F: FnOnce(crate::tree::Tree)>(
+    state: &AppState,
+    watch: &WatchState,
+    root: &Path,
+    root_gen: u64,
+    scan: impl FnOnce(&Path) -> crate::tree::Tree,
+    emit: F,
+) -> bool {
+    if !state.0.lock().unwrap().is_current_root(root, root_gen) {
+        return false;
+    }
+    let tree = scan(root);
+    let _guard = watch.tree_emit.lock().unwrap();
+    if !state.0.lock().unwrap().is_current_root(root, root_gen) {
+        return false;
+    }
+    emit(tree);
+    true
+}
+
+fn install_debouncer<T, E>(
+    state: &AppState,
+    slot: &Mutex<Option<T>>,
+    root: &Path,
+    root_gen: u64,
+    start: impl FnOnce(&Path) -> Result<T, E>,
+) -> Result<bool, E> {
+    let mut guard = slot.lock().unwrap();
+    if !state.0.lock().unwrap().is_current_root(root, root_gen) {
+        return Ok(false);
+    }
+    *guard = None; // 이전 루트 감시 종료
+    match start(root) {
+        Ok(debouncer) => {
+            if !state.0.lock().unwrap().is_current_root(root, root_gen) {
+                return Ok(false);
+            }
+            *guard = Some(debouncer);
+            Ok(true)
+        }
+        Err(e) => {
+            if !state.0.lock().unwrap().is_current_root(root, root_gen) {
+                return Ok(false);
+            }
+            Err(e)
+        }
+    }
+}
+
+fn claim_tree_schedule(pending_gen: &AtomicU64, root_gen: u64) -> bool {
+    let mut cur = pending_gen.load(Ordering::SeqCst);
+    loop {
+        if cur >= root_gen {
+            return false;
+        }
+        match pending_gen.compare_exchange(cur, root_gen, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => return true,
+            Err(next) => cur = next,
+        }
+    }
+}
+
+fn release_tree_schedule(pending_gen: &AtomicU64, root_gen: u64) {
+    let _ = pending_gen.compare_exchange(root_gen, 0, Ordering::SeqCst, Ordering::SeqCst);
+}
+
+fn start(app: &AppHandle, root: &Path, root_gen: u64) -> notify::Result<FsDebouncer> {
     let app2 = app.clone();
     let root2 = root.to_path_buf();
     let mut debouncer = new_debouncer(Duration::from_millis(250), None, move |res: DebounceEventResult| {
-        on_events(&app2, &root2, res);
+        on_events(&app2, &root2, root_gen, res);
     })?;
     debouncer.watch(root, RecursiveMode::Recursive)?;
     Ok(debouncer)
 }
 
-fn on_events(app: &AppHandle, root: &Path, res: DebounceEventResult) {
+fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResult) {
     // 이 콜백이 오래된 루트의 것이면 무시
-    if app.state::<AppState>().0.lock().unwrap().root.as_deref() != Some(root) {
+    if !app.state::<AppState>().0.lock().unwrap().is_current_root(root, root_gen) {
         return;
     }
     let events = match res {
         Ok(ev) => ev,
         Err(errors) => {
             log::warn(&format!("감시 오류 {}건 → 재스캔", errors.len()));
-            schedule_tree(app, root);
+            schedule_tree(app, root, root_gen);
             recheck_doc(app);
             return;
         }
@@ -147,24 +213,24 @@ fn on_events(app: &AppHandle, root: &Path, res: DebounceEventResult) {
         }
     }
     if tree_touched {
-        schedule_tree(app, root);
+        schedule_tree(app, root, root_gen);
     }
     if doc_touched {
         recheck_doc(app);
     }
 }
 
-fn schedule_tree(app: &AppHandle, root: &Path) {
-    let flag = app.state::<WatchState>().tree_pending.clone();
-    if flag.swap(true, Ordering::SeqCst) {
+fn schedule_tree(app: &AppHandle, root: &Path, root_gen: u64) {
+    let pending = app.state::<WatchState>().tree_pending_gen.clone();
+    if !claim_tree_schedule(&pending, root_gen) {
         return; // 이미 예약됨
     }
     let app = app.clone();
     let root = root.to_path_buf();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(500));
-        flag.store(false, Ordering::SeqCst);
-        emit_tree(&app, &root);
+        release_tree_schedule(&pending, root_gen);
+        emit_tree(&app, &root, root_gen);
     });
 }
 
@@ -429,5 +495,80 @@ mod tests {
         }
         assert!(activated, "3초 안에 3회 외부 변경 시 '외부에서 작성 중'이 켜져야 함");
         assert!(watch.writing.lock().unwrap().active);
+    }
+
+    #[test]
+    fn stale_root_thread_does_not_overwrite_newer_tree_or_watcher() {
+        let ws_a = TempRoot::new();
+        let ws_b = TempRoot::new();
+        fs::write(ws_a.0.join("a.md"), b"# A\n").unwrap();
+        fs::write(ws_b.0.join("b.md"), b"# B\n").unwrap();
+
+        let state = AppState::default();
+        let watch = WatchState::default();
+        let gen_a = {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws_a.0.clone());
+            inner.root_gen
+        };
+
+        // 루트 A 스캔 도중에 사용자가 빠르게 루트 B로 전환한 상황
+        let emitted = Mutex::new(Vec::<String>::new());
+        let debouncer_slot = Mutex::new(Option::<PathBuf>::None);
+
+        let gen_b = {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws_b.0.clone());
+            inner.root_gen
+        };
+
+        // B가 먼저 트리와 감시자를 반영함
+        assert!(apply_tree(&state, &watch, &ws_b.0, gen_b, crate::tree::scan, |t| {
+            emitted.lock().unwrap().push(t.root_name);
+        }));
+        assert!(install_debouncer::<_, ()>(&state, &debouncer_slot, &ws_b.0, gen_b, |r| Ok(r.to_path_buf())).unwrap());
+
+        // 뒤늦게 끝난 A 스레드가 트리와 감시자 반영을 시도함 → 무시되어야 함
+        assert!(!apply_tree(&state, &watch, &ws_a.0, gen_a, crate::tree::scan, |t| {
+            emitted.lock().unwrap().push(t.root_name);
+        }), "이전 루트 A의 트리가 최신 루트 B를 덮어쓰면 안 됨");
+        assert!(!install_debouncer::<_, ()>(&state, &debouncer_slot, &ws_a.0, gen_a, |r| Ok(r.to_path_buf())).unwrap(),
+            "이전 루트 A가 감시자를 되돌리면 안 됨");
+
+        assert_eq!(emitted.lock().unwrap().len(), 1);
+        assert_eq!(debouncer_slot.lock().unwrap().as_deref(), Some(ws_b.0.as_path()));
+
+        // A → B → A로 다시 돌아온 경우에도 오래된 gen_a 스레드는 무시되어야 함
+        let gen_a2 = {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws_a.0.clone());
+            inner.root_gen
+        };
+        assert_ne!(gen_a, gen_a2);
+        assert!(!install_debouncer::<_, ()>(&state, &debouncer_slot, &ws_a.0, gen_a, |r| Ok(r.to_path_buf())).unwrap());
+        assert!(install_debouncer::<_, ()>(&state, &debouncer_slot, &ws_a.0, gen_a2, |r| Ok(r.to_path_buf())).unwrap());
+
+        // 스캔 도중에 루트가 바뀐 경우에도 스캔 완료 후 emit이 차단되어야 함
+        let mut emitted_during_race = false;
+        assert!(!apply_tree(&state, &watch, &ws_a.0, gen_a2, |r| {
+            let tree = crate::tree::scan(r);
+            state.0.lock().unwrap().set_root(ws_b.0.clone());
+            tree
+        }, |_| { emitted_during_race = true; }));
+        assert!(!emitted_during_race);
+    }
+
+    #[test]
+    fn tree_schedule_for_new_root_is_not_blocked_by_previous_root() {
+        let pending = AtomicU64::new(0);
+        // 루트 1이 트리 갱신을 예약한 직후 루트 2로 전환되어 갱신이 필요해진 상황
+        assert!(claim_tree_schedule(&pending, 1));
+        assert!(!claim_tree_schedule(&pending, 1), "같은 루트의 중복 예약은 합쳐야 함");
+        assert!(claim_tree_schedule(&pending, 2), "새 루트 세대의 예약이 이전 루트 때문에 막히면 안 됨");
+        // 이전 루트(1) 타이머가 뒤늦게 끝나도 루트 2의 예약 플래그를 지우면 안 됨
+        release_tree_schedule(&pending, 1);
+        assert!(!claim_tree_schedule(&pending, 2), "루트 2의 예약이 아직 유효해야 함");
+        release_tree_schedule(&pending, 2);
+        assert!(claim_tree_schedule(&pending, 2));
     }
 }

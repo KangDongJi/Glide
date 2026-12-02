@@ -55,6 +55,8 @@ impl DocSession {
 pub struct Inner {
     /// canonicalize된 활성 루트
     pub root: Option<PathBuf>,
+    /// 루트가 바뀔 때마다 1씩 증가. 지연된 스캔·감시자 스레드가 이전 루트로 되돌리는 것을 막는다.
+    pub root_gen: u64,
     /// 루트를 바꿀 때마다 새로 발급. 바뀌면 이전 mdlocal URL은 모두 거부된다.
     pub grant: String,
     pub docs: HashMap<u64, DocSession>,
@@ -90,9 +92,15 @@ impl Inner {
             return false;
         }
         self.root = Some(root);
+        self.root_gen += 1;
         self.grant = new_grant();
         self.docs.clear();
         true
+    }
+
+    /// 주어진 루트와 세대 번호가 여전히 현재 활성 루트인지 확인한다.
+    pub fn is_current_root(&self, root: &Path, gen: u64) -> bool {
+        self.root_gen == gen && self.root.as_deref() == Some(root)
     }
 
     /// OS·대화상자가 승인한 문서가 현재 루트 밖이면 문서 폴더를 새 루트로 삼는다 (SPEC §2.6.3 루트 전환).
