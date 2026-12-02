@@ -60,6 +60,47 @@ const P2SelfTest = (() => {
         await waitFor(() => $('#choiceDialog').open);                // "외부 변경을 덮어쓸까요?"
         $('#choiceDialog').close('yes');
         ok = await saving && kept.encoding === 'UTF-8' && kept.eol === 'LF' && !kept.readOnly;
+      } else if (test === 'keepformat_same_text') {
+        // A6+ ②: 정규화 텍스트는 같고 형식(BOM+CRLF)만 다른 외부 파일 → "내 변경 유지" → 저장 시 실제 디스크를 UTF-8 LF로 덮어씀
+        Editor.insertAtCursor('x');
+        await new Promise(resolve => setTimeout(resolve,300));
+        // 텍스트를 다시 원래대로 되돌려 정규화 텍스트가 외부 파일과 완전히 같아지게 함 (rev > savedRev 유지)
+        Editor.setValue(original);
+        await new Promise(resolve => setTimeout(resolve,250));
+        await report({phase:'checkpoint_same_text'});
+        await waitFor(() => !!d.conflict);
+        $('#btnConflict').click();
+        await waitFor(() => $('#choiceDialog').open);
+        $('#choiceDialog').close('keepMine');
+        await waitFor(() => !d.conflict);
+        const saving = Editing.save();
+        await waitFor(() => $('#choiceDialog').open);                // "외부 변경을 덮어쓸까요?"
+        $('#choiceDialog').close('yes');
+        const savedOk = await saving;
+        const barText = $('#statusbar').textContent || '';
+        ok = savedOk && d.textInfo.encoding === 'UTF-8' && !d.textInfo.bom && d.textInfo.eol === 'LF'
+          && barText.includes('UTF-8') && !barText.includes('BOM') && barText.includes('LF');
+      } else if (test === 'dirty_delete_recreate') {
+        // A6+ ②: Dirty 문서 삭제(Missing 배너) → 재생성 → Missing 해제 + 충돌 해결 + 저장 가능
+        Editor.insertAtCursor('미저장 ');
+        await new Promise(resolve => setTimeout(resolve,350));
+        await report({phase:'checkpoint_delete'});
+        await waitFor(() => state.missing === true);
+        const sawMissingBanner = ($('#docBanners').textContent || '').includes('삭제되었거나');
+        await report({phase:'checkpoint_recreate'});
+        await waitFor(() => !state.missing && !!d.conflict);
+        const bannerCleared = !($('#docBanners').textContent || '').includes('삭제되었거나');
+        $('#btnConflict').click();
+        await waitFor(() => $('#choiceDialog').open);
+        $('#choiceDialog').close('keepMine');
+        await waitFor(() => !d.conflict);
+        const saving = Editing.save();
+        await waitFor(() => $('#choiceDialog').open);
+        $('#choiceDialog').close('yes');
+        const savedOk = await saving;
+        ok = sawMissingBanner && bannerCleared && !state.missing && savedOk
+          && !$('#docTitle').textContent.startsWith('●')
+          && Editor.getValue().includes('미저장 ');
       } else if (test === 'paste') {
         await Promise.all([Editing.pasteAtCursor(),Editing.pasteAtCursor()]);
         const links = Editor.getValue().match(/!\[이미지\]\(\.\/assets\/[^)]+\)/g) || [];

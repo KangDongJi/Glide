@@ -438,7 +438,7 @@ const Erd = (() => {
             const cName = tableLabelById(r.child);
             const colsInfo = r.childCols.length
               ? ` (${r.childCols.join(', ')}${r.parentCols.length ? ' → ' + r.parentCols.join(', ') : ''})`
-              : (r.name ? ` : ${r.name}` : '');
+              : `${r.name ? ' : ' + r.name : ''} (열 정보 미지정)`;
             line.textContent = `${pName} ${r.cardinality} ${cName}${colsInfo}`;
             relBox.appendChild(line);
           }

@@ -59,6 +59,21 @@ def run_case(root, name, case, original, stage=None):
                         report.unlink()
                         doc.write_bytes(b'\xff\xfe' + '# 외부 변경\r\n'.encode('utf-16-le'))
                         continue
+                    if result and result.get('phase') == 'checkpoint_same_text':
+                        # A6+ ②: 정규화 텍스트는 같고 형식(UTF-8 BOM + CRLF)만 다른 파일로 외부 교체
+                        report.unlink()
+                        doc.write_bytes(b'\xef\xbb\xbf' + original.replace(b'\n', b'\r\n'))
+                        continue
+                    if result and result.get('phase') == 'checkpoint_delete':
+                        # A6+ ②: Dirty 문서를 외부에서 삭제
+                        report.unlink()
+                        doc.unlink()
+                        continue
+                    if result and result.get('phase') == 'checkpoint_recreate':
+                        # A6+ ②: 삭제된 Dirty 문서를 외부에서 다시 생성
+                        report.unlink()
+                        doc.write_bytes('# 외부 재생성\n'.encode())
+                        continue
                     if result is not None:
                         break
                 if proc.poll() is not None:
@@ -78,6 +93,10 @@ def run_case(root, name, case, original, stage=None):
                 ok = ok and any(p.read_text(encoding='utf-8') == result['text'] for p in (data/'recovery').rglob('*.md'))
             if case == 'keepformat':
                 ok = ok and raw == '편집본 '.encode() + original
+            if case == 'keepformat_same_text':
+                ok = ok and raw == original
+            if case == 'dirty_delete_recreate':
+                ok = ok and raw == '미저장 '.encode() + original
             if case == 'paste':
                 files = list((work/'assets').glob('*.png'))
                 ok = ok and len(files) == 2 and all(p.read_bytes().startswith(b'\x89PNG\r\n\x1a\n') for p in files)
@@ -104,7 +123,9 @@ def main():
              ('④ A 응답과 B 편집','switch',original), ('⑤ 검사 3','conflict',original,3),
              ('⑤ 검사 5','conflict',original,5), ('⑥ 읽기 전용 복구','readonly',original),
              ('⑦ 연속 이미지','paste',original),
-             ('⑧ 충돌 후 내 변경 유지 시 저장 형식 유지','keepformat',original)]
+             ('⑧ 충돌 후 내 변경 유지 시 저장 형식 유지','keepformat',original),
+             ('⑨ 형식만 다른 내 변경 유지 시 실제 디스크 교체','keepformat_same_text',original),
+             ('⑩ 미저장 문서 삭제→재생성 시 Missing 해제·충돌 해결·저장','dirty_delete_recreate',original)]
     if os.name == 'nt':
         cases.append(('⑥ 공유 위반 복구','locked',original))
     passed = 0

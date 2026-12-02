@@ -19,7 +19,7 @@ pub struct ReadyInfo {
     /// 디버그 빌드 + MDV_SELFTEST 환경 변수가 있을 때만 true
     selftest: bool,
     p2_case: Option<String>,
-    recoveries: Vec<String>,
+    recoveries: Vec<crate::save::RecoveryItem>,
 }
 
 /// 새 문서 채택 결과. JS는 자신이 보낸 마지막 열기 요청의 응답만 채택한다.
@@ -187,7 +187,7 @@ pub async fn open_link(doc_id: u64, href: String, app: AppHandle, state: State<'
     let rel = percent_encoding::percent_decode_str(&href)
         .decode_utf8()
         .map_err(|_| CmdError::new("PathDenied", "잘못된 링크 인코딩"))?;
-    let path = paths::resolve_existing(&root, &base_dir, &rel).map_err(|e| match e {
+    let path = paths::resolve_markdown_link(&root, &base_dir, &rel).map_err(|e| match e {
         PathDenied::NotFound => CmdError::new("NotFound", "링크 대상 문서가 없습니다"),
         _ => CmdError::new("PathDenied", "작업 폴더 밖의 문서는 링크로 열 수 없습니다"),
     })?;

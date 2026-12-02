@@ -13,6 +13,7 @@
     "allow-save-doc",
     "allow-save-doc-as",
     "allow-recover-doc",
+    "allow-reveal-recovery",
     "allow-resolve-conflict",
     "allow-paste-image",
     "allow-copy-png",

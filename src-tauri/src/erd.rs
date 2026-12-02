@@ -99,6 +99,7 @@ pub struct ErdRelation {
     pub name: Option<String>,
     pub parent_card: String,
     pub child_card: String,
+    pub identifying: bool,
     pub cardinality: String,
 }
 
@@ -119,6 +120,7 @@ struct TableDraft {
     pk: Vec<String>,
     uniques: Vec<Vec<String>>,
     without_rowid: bool,
+    strict: bool,
 }
 
 struct ColDraft {
@@ -162,7 +164,11 @@ fn detect_dialect(sql: &str) -> SqlDialect {
     {
         return SqlDialect::MySql;
     }
-    if upper.contains("AUTOINCREMENT") || upper.contains("WITHOUT ROWID") {
+    if upper.contains("AUTOINCREMENT")
+        || upper.contains("WITHOUT ROWID")
+        || upper.contains(") STRICT")
+        || upper.contains(")STRICT")
+    {
         return SqlDialect::Sqlite;
     }
     if upper.contains("BIGSERIAL")
@@ -570,6 +576,11 @@ fn process_create_table(
         .options
         .iter()
         .any(|o| matches!(o, SqliteTableOption::WithoutRowid));
+    let strict = ct
+        .sqlite_table_options
+        .options
+        .iter()
+        .any(|o| matches!(o, SqliteTableOption::Strict));
 
     if ct.query.is_some() {
         unsupported.push(ErdUnsupported {
@@ -600,6 +611,7 @@ fn process_create_table(
         pk: Vec::new(),
         uniques: Vec::new(),
         without_rowid,
+        strict,
     };
     for col in &ct.columns {
         process_column(&mut draft, table_idx, col, fks, unsupported);
@@ -650,9 +662,10 @@ fn is_col_not_null(table: &TableDraft, col_name: &str, dialect: SqlDialect) -> b
     match dialect {
         // PostgreSQL·MySQL은 PK 열이 암묵적으로 NOT NULL
         SqlDialect::Postgres | SqlDialect::MySql => true,
-        // SQLite는 WITHOUT ROWID이거나 단일 INTEGER PRIMARY KEY(rowid 별칭)일 때만 PK의 NOT NULL을 보장 (SPEC §10 P3b ③)
+        // SQLite는 WITHOUT ROWID·STRICT 테이블이거나 단일 INTEGER PRIMARY KEY(rowid 별칭)일 때만 PK의 NOT NULL을 보장 (SPEC §4.7)
         SqlDialect::Sqlite => {
             table.without_rowid
+                || table.strict
                 || (table.pk.len() == 1 && col.is_some_and(|c| c.is_exact_integer))
         }
     }
@@ -917,6 +930,7 @@ pub fn convert_ddl(sql: &str, dialect_hint: Option<&str>) -> Result<ErdResult, C
                     pk: Vec::new(),
                     uniques: Vec::new(),
                     without_rowid: false,
+                    strict: false,
                 });
                 idx
             }
@@ -1004,9 +1018,17 @@ pub fn convert_ddl(sql: &str, dialect_hint: Option<&str>) -> Result<ErdResult, C
         let all_not_null = !fk.child_cols.is_empty()
             && fk.child_cols.iter().all(|c| is_col_not_null(child_draft, c, dialect));
         let unique_child = is_fk_unique(child_draft, &fk.child_cols);
+        // 식별 관계(--): 자식 PK가 비어 있지 않고 FK 열 전체가 자식 PK의 부분집합일 때. 그 외 비식별 관계(..). (SPEC §4.7)
+        let identifying = !fk.child_cols.is_empty()
+            && !child_draft.pk.is_empty()
+            && fk
+                .child_cols
+                .iter()
+                .all(|c| child_draft.pk.iter().any(|p| p.eq_ignore_ascii_case(c)));
         let parent_card = if all_not_null { "||" } else { "|o" };
         let child_card = if unique_child { "o|" } else { "o{" };
-        let cardinality = format!("{parent_card}--{child_card}");
+        let line = if identifying { "--" } else { ".." };
+        let cardinality = format!("{parent_card}{line}{child_card}");
         relations.push(ErdRelation {
             id: format!("R{}", idx + 1),
             child: table_ids[child_idx].clone(),
@@ -1016,6 +1038,7 @@ pub fn convert_ddl(sql: &str, dialect_hint: Option<&str>) -> Result<ErdResult, C
             name: fk.name,
             parent_card: parent_card.to_string(),
             child_card: child_card.to_string(),
+            identifying,
             cardinality,
         });
     }
@@ -1048,63 +1071,63 @@ mod tests {
         }
         let cases = [
             Case {
-                label: "① NOT NULL FK (PostgreSQL)",
+                label: "① 일반 NOT NULL FK (PostgreSQL, 비식별) → ||..o{",
                 dialect: "postgresql",
                 ddl: "CREATE TABLE users (id BIGINT PRIMARY KEY);
                       CREATE TABLE orders (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id));",
-                expected_cards: &["||--o{"],
+                expected_cards: &["||..o{"],
             },
             Case {
-                label: "① NOT NULL FK (MySQL)",
+                label: "① 일반 NOT NULL FK (MySQL, 비식별) → ||..o{",
                 dialect: "mysql",
                 ddl: "CREATE TABLE `users` (`id` BIGINT PRIMARY KEY);
                       CREATE TABLE `orders` (`id` BIGINT PRIMARY KEY, `user_id` BIGINT NOT NULL, FOREIGN KEY (`user_id`) REFERENCES `users`(`id`));",
-                expected_cards: &["||--o{"],
+                expected_cards: &["||..o{"],
             },
             Case {
-                label: "② nullable FK (PostgreSQL)",
+                label: "② 일반 nullable FK (PostgreSQL, 비식별) → |o..o{",
                 dialect: "postgresql",
                 ddl: "CREATE TABLE users (id BIGINT PRIMARY KEY);
                       CREATE TABLE orders (id BIGINT PRIMARY KEY, user_id BIGINT REFERENCES users(id));",
-                expected_cards: &["|o--o{"],
+                expected_cards: &["|o..o{"],
             },
             Case {
-                label: "③ NOT NULL UNIQUE FK → ||--o|",
+                label: "③ NOT NULL UNIQUE 비식별 FK → ||..o|",
                 dialect: "postgresql",
                 ddl: "CREATE TABLE users (id BIGINT PRIMARY KEY);
                       CREATE TABLE profiles (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL UNIQUE REFERENCES users(id));",
-                expected_cards: &["||--o|"],
+                expected_cards: &["||..o|"],
             },
             Case {
-                label: "③ nullable UNIQUE FK → |o--o|",
+                label: "③ nullable UNIQUE 비식별 FK → |o..o|",
                 dialect: "postgresql",
                 ddl: "CREATE TABLE users (id BIGINT PRIMARY KEY);
                       CREATE TABLE profiles (id BIGINT PRIMARY KEY, user_id BIGINT UNIQUE REFERENCES users(id));",
-                expected_cards: &["|o--o|"],
+                expected_cards: &["|o..o|"],
             },
             Case {
-                label: "③-PG PK FK는 암묵적 NOT NULL → ||--o|",
+                label: "③-PG 자식 PK 구성 식별 FK는 암묵적 NOT NULL + 실선 → ||--o|",
                 dialect: "postgresql",
                 ddl: "CREATE TABLE users (id INT PRIMARY KEY);
                       CREATE TABLE profiles (user_id INT PRIMARY KEY REFERENCES users(id));",
                 expected_cards: &["||--o|"],
             },
             Case {
-                label: "③-MySQL PK FK는 암묵적 NOT NULL → ||--o|",
+                label: "③-MySQL 자식 PK 구성 식별 FK는 암묵적 NOT NULL + 실선 → ||--o|",
                 dialect: "mysql",
                 ddl: "CREATE TABLE users (id INT PRIMARY KEY);
                       CREATE TABLE profiles (user_id INT PRIMARY KEY, FOREIGN KEY (user_id) REFERENCES users(id));",
                 expected_cards: &["||--o|"],
             },
             Case {
-                label: "③-SQLite INT PRIMARY KEY (NOT NULL 없음)는 NULL 허용 → |o--o|",
+                label: "③-SQLite 일반 테이블 INT PRIMARY KEY(NOT NULL 없음)는 NULL 허용 + 실선 → |o--o|",
                 dialect: "sqlite",
                 ddl: "CREATE TABLE users (id INTEGER PRIMARY KEY);
                       CREATE TABLE profiles (user_id INT PRIMARY KEY REFERENCES users(id));",
                 expected_cards: &["|o--o|"],
             },
             Case {
-                label: "③-SQLite INTEGER PRIMARY KEY (rowid 별칭)는 NOT NULL → ||--o|",
+                label: "③-SQLite INTEGER PRIMARY KEY (rowid 별칭)는 NOT NULL + 실선 → ||--o|",
                 dialect: "sqlite",
                 ddl: "CREATE TABLE users (id INTEGER PRIMARY KEY);
                       CREATE TABLE profiles (user_id INTEGER PRIMARY KEY REFERENCES users(id));",
@@ -1125,30 +1148,52 @@ mod tests {
                 expected_cards: &["||--o|"],
             },
             Case {
-                label: "④ 복합 FK 1관계 (둘 다 NOT NULL, 비유일) → ||--o{",
+                label: "③-SQLite STRICT 테이블 PK는 NOT NULL → ||--o|",
+                dialect: "sqlite",
+                ddl: "CREATE TABLE users (id INTEGER PRIMARY KEY) STRICT;
+                      CREATE TABLE profiles (user_id INT PRIMARY KEY REFERENCES users(id)) STRICT;",
+                expected_cards: &["||--o|"],
+            },
+            Case {
+                label: "③-식별 1:N (자식 복합 PK가 FK를 포함) → ||--o{",
+                dialect: "postgresql",
+                ddl: "CREATE TABLE orders (id BIGINT PRIMARY KEY);
+                      CREATE TABLE order_items (order_id BIGINT REFERENCES orders(id), seq INT, PRIMARY KEY (order_id, seq));",
+                expected_cards: &["||--o{"],
+            },
+            Case {
+                label: "④ 복합 FK 1관계 (둘 다 NOT NULL, 비유일, 비식별) → ||..o{",
                 dialect: "postgresql",
                 ddl: "CREATE TABLE members (org_id BIGINT, user_id BIGINT, PRIMARY KEY (org_id, user_id));
                       CREATE TABLE tasks (id BIGINT PRIMARY KEY, org_id BIGINT NOT NULL, user_id BIGINT NOT NULL,
                         FOREIGN KEY (org_id, user_id) REFERENCES members(org_id, user_id));",
-                expected_cards: &["||--o{"],
+                expected_cards: &["||..o{"],
             },
             Case {
-                label: "④ 복합 FK 1관계 (하나 nullable + 복합 UNIQUE) → |o--o|",
+                label: "④ 복합 FK 1관계 (하나 nullable + 복합 UNIQUE, 비식별) → |o..o|",
                 dialect: "postgresql",
                 ddl: "CREATE TABLE members (org_id BIGINT, user_id BIGINT, PRIMARY KEY (org_id, user_id));
                       CREATE TABLE badges (id BIGINT PRIMARY KEY, org_id BIGINT NOT NULL, user_id BIGINT,
                         UNIQUE (org_id, user_id),
                         FOREIGN KEY (org_id, user_id) REFERENCES members(org_id, user_id));",
-                expected_cards: &["|o--o|"],
+                expected_cards: &["|o..o|"],
             },
             Case {
-                label: "⑤ 자기참조 FK → |o--o{",
+                label: "④ 복합 FK 진부분집합 유일 키(a만 UNIQUE NOT NULL) → ||..o|",
+                dialect: "postgresql",
+                ddl: "CREATE TABLE pairs (a BIGINT, b BIGINT, PRIMARY KEY (a, b));
+                      CREATE TABLE child_one (id BIGINT PRIMARY KEY, a BIGINT NOT NULL UNIQUE, b BIGINT NOT NULL,
+                        FOREIGN KEY (a, b) REFERENCES pairs(a, b));",
+                expected_cards: &["||..o|"],
+            },
+            Case {
+                label: "⑤ 자기참조 FK (비식별) → |o..o{",
                 dialect: "postgresql",
                 ddl: "CREATE TABLE comments (id BIGINT PRIMARY KEY, parent_id BIGINT REFERENCES comments(id), body TEXT);",
-                expected_cards: &["|o--o{"],
+                expected_cards: &["|o..o{"],
             },
             Case {
-                label: "⑥ 같은 두 테이블 사이 FK 2개",
+                label: "⑥ 같은 두 테이블 사이 FK 2개 (비식별)",
                 dialect: "postgresql",
                 ddl: "CREATE TABLE users (id BIGINT PRIMARY KEY);
                       CREATE TABLE messages (
@@ -1156,7 +1201,7 @@ mod tests {
                         sender_id BIGINT NOT NULL REFERENCES users(id),
                         receiver_id BIGINT REFERENCES users(id)
                       );",
-                expected_cards: &["||--o{", "|o--o{"],
+                expected_cards: &["||..o{", "|o..o{"],
             },
         ];
 
@@ -1184,7 +1229,8 @@ mod tests {
         assert_eq!(r.child_cols, vec!["org_id", "user_id"]);
         assert_eq!(r.parent_cols, vec!["org_id", "user_id"]);
         assert_eq!(r.name.as_deref(), Some("fk_member"));
-        assert_eq!(r.cardinality, "||--o{");
+        assert!(!r.identifying);
+        assert_eq!(r.cardinality, "||..o{");
     }
 
     #[test]
@@ -1202,12 +1248,12 @@ mod tests {
         assert_eq!(res.relations.len(), 3);
         let self_rel = res.relations.iter().find(|r| r.child == r.parent).expect("자기참조 관계");
         assert_eq!(self_rel.parent, "comments");
-        assert_eq!(self_rel.cardinality, "|o--o{");
+        assert_eq!(self_rel.cardinality, "|o..o{");
         let user_rels: Vec<_> = res.relations.iter().filter(|r| r.parent == "users" && r.child == "comments").collect();
         assert_eq!(user_rels.len(), 2, "같은 두 테이블 사이 FK 2개 모두 유지");
         assert_ne!(user_rels[0].id, user_rels[1].id);
-        assert_eq!(user_rels[0].cardinality, "||--o{");
-        assert_eq!(user_rels[1].cardinality, "|o--o{");
+        assert_eq!(user_rels[0].cardinality, "||..o{");
+        assert_eq!(user_rels[1].cardinality, "|o..o{");
     }
 
     #[test]
@@ -1237,8 +1283,9 @@ mod tests {
         assert_eq!(t1.columns[0].name, "주문번호");
         assert!(res.mermaid.contains("T1[\"공공.사용자\"] {"), "{}", res.mermaid);
         assert!(res.mermaid.contains("T2[\"Order Items\"] {"), "{}", res.mermaid);
-        assert!(res.mermaid.contains("T1 ||--o{ T2 : \"사용자_id\""), "{}", res.mermaid);
+        assert!(res.mermaid.contains("T1 ||..o{ T2 : \"사용자_id\""), "{}", res.mermaid);
         assert!(res.mermaid.contains("NUMERIC(12,2) 금액"), "{}", res.mermaid);
+        assert_eq!(t1.columns[2].data_type, "NUMERIC(12,2)", "모델에 쉼표 포함 SQL 타입 보존");
     }
 
     #[test]
@@ -1276,7 +1323,7 @@ mod tests {
         ";
         let res = convert_ddl(ddl, Some("postgresql")).unwrap();
         assert_eq!(res.relations.len(), 1);
-        assert_eq!(res.relations[0].cardinality, "||--o|", "CREATE UNIQUE INDEX가 카디널리티에 반영되어야 함");
+        assert_eq!(res.relations[0].cardinality, "||..o|", "CREATE UNIQUE INDEX가 카디널리티에 반영되어야 함");
         assert_eq!(res.tables[1].columns[1].comment.as_deref(), Some("사용자 식별자"));
     }
 
@@ -1288,7 +1335,21 @@ mod tests {
             CREATE UNIQUE INDEX idx_active_token ON tokens (user_id) WHERE active = true;
         ";
         let res = convert_ddl(ddl, Some("postgresql")).unwrap();
-        assert_eq!(res.relations[0].cardinality, "||--o{");
+        assert_eq!(res.relations[0].cardinality, "||..o{");
         assert!(!res.unsupported.is_empty());
+    }
+
+    #[test]
+    fn auto_dialect_detects_sqlite_strict_and_preserves_comma_types() {
+        let ddl = "
+            CREATE TABLE accounts (id INTEGER PRIMARY KEY, balance NUMERIC(10, 2) NOT NULL) STRICT;
+            CREATE TABLE ledger (account_id INT PRIMARY KEY REFERENCES accounts(id)) STRICT;
+        ";
+        let res = convert_ddl(ddl, None).unwrap();
+        assert_eq!(res.dialect, "sqlite");
+        assert_eq!(res.relations[0].cardinality, "||--o|");
+        assert!(res.relations[0].identifying);
+        assert_eq!(res.tables[0].columns[1].data_type, "NUMERIC(10,2)");
+        assert!(res.mermaid.contains("NUMERIC(10,2) balance"));
     }
 }

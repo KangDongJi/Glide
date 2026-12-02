@@ -396,14 +396,27 @@ const Enhance = (() => {
 
   function copySection(h, doc) {
     if (!h) return;
-    const md = sectionMarkdown(h, state.doc?.text || doc?.text || '');
+    // 해당 미리보기 DOM을 생성한 revision의 텍스트를 사용해 줄 번호 어긋남을 방지한다 (SPEC §5.4).
+    const src = state.doc?.previewText ?? state.doc?.text ?? doc?.text ?? '';
+    const md = sectionMarkdown(h, src);
     copyText(md, '섹션 원문을 복사했습니다');
+  }
+
+  /** 워크스페이스 루트 기준 `/<경로>#<id>` 형식으로 앵커 링크를 만든다 (SPEC §5.4, §6.4). */
+  function formatSectionAnchor(h, doc) {
+    const rel = state.doc?.rel || doc?.rel || '';
+    const encodedPath = rel
+      .split('/')
+      .filter(Boolean)
+      .map((seg) => encodeURI(seg).replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/#/g, '%23'))
+      .join('/');
+    const base = encodedPath ? `/${encodedPath}` : '';
+    return h?.id ? `${base}#${h.id}` : base;
   }
 
   function copySectionAnchor(h, doc) {
     if (!h) return;
-    const rel = state.doc?.rel || doc?.rel || '';
-    const ref = h.id ? `${rel}#${h.id}` : rel;
+    const ref = formatSectionAnchor(h, doc);
     copyText(ref, `앵커 링크 복사: ${ref}`);
   }
 
@@ -863,21 +876,7 @@ const Enhance = (() => {
       }, { passive: true });
     }
 
-    // 단축키: Cmd/Ctrl+Shift+\ (우측 패널), Cmd/Ctrl+Shift+B (꼬리 추적), F7 / Shift+F7 (다음/이전 변경점)
-    document.addEventListener('keydown', (e) => {
-      if (document.getElementById('choiceDialog')?.open) return;
-      if (e.key === 'F7') {
-        e.preventDefault();
-        jumpChange(e.shiftKey ? -1 : 1);
-      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === '\\') {
-        e.preventDefault();
-        toggleRightPanel();
-      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
-        e.preventDefault();
-        setTailFollow(!tailFollow);
-      }
-    });
-
+    // 전역 단축키(F7, Cmd/Ctrl+Shift+\, Cmd/Ctrl+Shift+B)는 app.js의 캡처 단계 핸들러에서 일원화해 처리한다 (SPEC §7).
     window.addEventListener('resize', handleResize);
     handleResize();
   }
@@ -900,6 +899,7 @@ const Enhance = (() => {
     toggleCurrentSectionFold: () => toggleSectionFold(currentSectionHeading()),
     copyCurrentSection: () => copySection(currentSectionHeading(), state.doc),
     copyCurrentSectionAnchor: () => copySectionAnchor(currentSectionHeading(), state.doc),
+    formatSectionAnchor,
     tableToTsv,
     tableToMarkdown,
     sectionMarkdown,

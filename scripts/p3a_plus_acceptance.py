@@ -11,8 +11,11 @@
   ⑦ 라이트·다크 테마 변수(셸/문서 층 분리), CSS `:root` 밖 하드코딩 색 0건
   ⑧ 아이콘 버튼 누름 영역 24×24 이상, 모든 아이콘 버튼에 aria-label·SVG 아이콘·메뉴/단축키 경로, 상태 바·읽기|편집 유지
 """
+import atexit
 import json
+import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -20,10 +23,15 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-APP = ROOT / "src-tauri/target/debug/bundle/macos/md-viewer.app"
-REPORT = Path(tempfile.gettempdir()) / "mdv-p3a-plus-report.json"
+APP_BIN = ROOT / (
+    "src-tauri/target/debug/md-viewer.exe"
+    if os.name == "nt"
+    else "src-tauri/target/debug/bundle/macos/md-viewer.app/Contents/MacOS/md-viewer"
+)
+REPORT = Path(tempfile.gettempdir()) / f"mdv-p3a-plus-report-{os.getpid()}.json"
 
 results = []
+_proc = None
 
 
 def check(name, ok, detail=""):
@@ -31,22 +39,36 @@ def check(name, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}", flush=True)
 
 
-def kill_app():
-    subprocess.run(["pkill", "-f", "md-viewer.app/Contents/MacOS"], capture_output=True)
-    time.sleep(0.7)
+def stop_app():
+    """이 시험이 직접 띄운 프로세스 PID만 종료한다."""
+    global _proc
+    if _proc is not None:
+        if _proc.poll() is None:
+            try:
+                _proc.send_signal(signal.SIGTERM)
+                _proc.wait(3)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                try:
+                    _proc.kill()
+                    _proc.wait(2)
+                except OSError:
+                    pass
+        _proc = None
+
+
+atexit.register(stop_app)
 
 
 def launch_args(cli_args):
-    kill_app()
+    global _proc
+    stop_app()
     REPORT.unlink(missing_ok=True)
-    cmd = ["open", "-n", "--env", f"MDV_SELFTEST={REPORT}", "-a", str(APP), "--args", *cli_args]
-    subprocess.run(cmd, check=True)
+    env = dict(os.environ, MDV_SELFTEST=str(REPORT))
+    _proc = subprocess.Popen([str(APP_BIN), *cli_args], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def launch_doc(doc: Path):
-    kill_app()
-    REPORT.unlink(missing_ok=True)
-    subprocess.run(["open", "-n", "--env", f"MDV_SELFTEST={REPORT}", "-a", str(APP), str(doc)], check=True)
+    launch_args([str(doc)])
 
 
 def read_report():
@@ -134,24 +156,35 @@ def main():
                 and r_dir.get("hasDoc") is False
                 and r_dir.get("status") == ""
             )
+            # --- 2-b. `--root <ws> <outside_file>`: 루트 밖 파일은 PathDenied로 거부 (A6+ ③) ---
+            outside_doc = ws.parent / f"mdv-outside-{os.getpid()}.md"
+            outside_doc.write_text("# 루트 밖\n", encoding="utf-8")
+            try:
+                launch_args(["--root", str(ws), str(outside_doc)])
+                r_out = wait_report(lambda x: x.get("phase") == "open-error", 15.0) or {}
+                outside_denied_ok = r_out.get("phase") == "open-error" and r_out.get("code") == "PathDenied" and r_out.get("hasDoc") is False
+            finally:
+                outside_doc.unlink(missing_ok=True)
             check(
-                "③ CLI --root <dir> 루트 적용 및 <dir> 문서 오인 방지",
-                root_with_file_ok and root_only_ok,
-                f"withFile={root_with_file_ok}({r_hid.get('docRel')}) rootOnly={root_only_ok}({r_dir.get('rootName')})",
+                "③ CLI --root <dir> 루트 적용·<dir> 문서 오인 방지·루트 밖 파일 PathDenied 거부",
+                root_with_file_ok and root_only_ok and outside_denied_ok,
+                f"withFile={root_with_file_ok}({r_hid.get('docRel')}) rootOnly={root_only_ok}({r_dir.get('rootName')}) outsideDenied={outside_denied_ok}({r_out.get('code')})",
             )
 
-        # --- 3. 읽기 화면 다듬기 + 상대 링크 #fragment ---
+        # --- 3. 읽기 화면 다듬기 + 하위 폴더 간 루트 기준 앵커 링크 #fragment (A6+ ③) ---
         padding = "\n\n".join(f"본문 채우기 문단 {i}번입니다. 읽기 화면과 스크롤 동작을 검증합니다." for i in range(1, 32))
-        target_doc = ws / "p3a-plus-target.md"
+        (ws / "sub_a").mkdir(exist_ok=True)
+        (ws / "sub_b").mkdir(exist_ok=True)
+        target_doc = ws / "sub_b/p3a-plus-target.md"
         target_doc.write_text(
             f"# 대상 문서 시작\n\n{padding}\n\n## 도착 목표 제목\n\n도착한 절의 본문입니다.\n\n{padding}\n",
             encoding="utf-8",
         )
-        ui_doc = ws / "p3a-plus-ui.md"
+        ui_doc = ws / "sub_a/p3a-plus-ui.md"
         ui_doc.write_text(
             f"""# 시작 제목
 
-[대상 문서 한글 절로 이동](p3a-plus-target.md#h-도착-목표-제목)
+[하위 폴더 대상 문서 한글 절로 이동](/sub_b/p3a-plus-target.md#h-도착-목표-제목)
 
 ## 다이어그램과 수식
 
@@ -172,21 +205,24 @@ $$
 """,
             encoding="utf-8",
         )
-        launch_doc(ui_doc)
+        launch_args(["--root", str(ws), str(ui_doc)])
         r_ui = wait_report(lambda x: x.get("phase") == "p3a-plus-ui", 25.0)
         if not r_ui:
             check("②④⑤⑥⑦⑧ 읽기 화면·링크 프래그먼트 보고서", False, "시간 초과")
         else:
             fn = r_ui.get("fragmentNav") or {}
+            a6 = r_ui.get("a6plus") or {}
             check(
-                "② 상대 .md 링크 #fragment 유지 후 대상 한글 제목 스크롤·강조",
+                "② 하위 폴더 간 루트 기준 앵커 링크(/sub_b/...#h-slug) 스크롤·강조 및 복사 형식·편집 미리보기 섹션 복사",
                 fn.get("docName") == "p3a-plus-target.md"
                 and fn.get("targetFound") is True
                 and (fn.get("scrollTop") or 0) > 100
                 and fn.get("relTop") is not None and -20 <= fn.get("relTop") <= 160
                 and fn.get("arrivedClass") is True
-                and fn.get("tocActiveText") == "도착 목표 제목",
-                str(fn),
+                and fn.get("tocActiveText") == "도착 목표 제목"
+                and str(a6.get("copiedAnchor", "")).startswith("/sub_a/p3a-plus-ui.md#h-")
+                and str(a6.get("secMdAfterEditStart", "")).startswith("## 다이어그램과 수식"),
+                f"fn={fn} a6={a6}",
             )
 
             toc = r_ui.get("toc") or {}
@@ -242,18 +278,42 @@ $$
             ui = r_ui.get("ui") or {}
             csp = r_ui.get("cspViolations") or []
             check(
-                "⑧ 아이콘 버튼 24×24 이상·aria-label·SVG만·메뉴 경로·상태바/읽기|편집 유지·CSP 0건",
+                "⑧ 아이콘 버튼 24×24 이상·aria-label·SVG만·메뉴 경로·편집기 Cmd/Ctrl+Shift+\\·상태바/읽기|편집 유지·CSP 0건",
                 (ui.get("checkedIconBtns") or 0) >= 10
                 and len(ui.get("badHit") or []) == 0
                 and len(ui.get("nonSvgIconBtns") or []) == 0
                 and (ui.get("menuCount") or 0) >= 10
+                and a6.get("rightToggledInEditor") is True
                 and ui.get("hasStatusbar") is True
                 and ui.get("hasReadEditSeg") is True
                 and len(csp) == 0,
-                f"checked={ui.get('checkedIconBtns')} badHit={ui.get('badHit')} nonSvg={ui.get('nonSvgIconBtns')} menu={ui.get('menuCount')} csp={len(csp)}",
+                f"checked={ui.get('checkedIconBtns')} badHit={ui.get('badHit')} nonSvg={ui.get('nonSvgIconBtns')} menu={ui.get('menuCount')} editorKey={a6.get('rightToggledInEditor')} csp={len(csp)}",
             )
 
-        kill_app()
+        # --- 4. A6+ ③: 큰 워크스페이스 초기 스캔 중 1회 외부 변경 미유실 검증 ---
+        big_ws = ws / "big_ws"
+        big_ws.mkdir()
+        for d_i in range(25):
+            sub = big_ws / f"dir_{d_i:02d}"
+            sub.mkdir()
+            for f_i in range(25):
+                (sub / f"doc_{f_i:02d}.md").write_text(f"# 문서 {d_i}-{f_i}\n\n본문.\n", encoding="utf-8")
+        race_doc = big_ws / "p3a-plus-race.md"
+        race_doc.write_text("# 초기 스캔 경쟁 시험\n\n" + "\n\n".join(f"문단 {i} 내용." for i in range(1, 70)), encoding="utf-8")
+        launch_args(["--root", str(big_ws), str(race_doc)])
+        # 초기 파일 로드·트리 스캔 도중 한 번만 외부 저장 (추가 이벤트 없음)
+        time.sleep(0.15)
+        marker_race = "초기_스캔_중_1회_외부_저장_반영_완료"
+        race_doc.write_text(race_doc.read_text(encoding="utf-8") + f"\n\n{marker_race}\n", encoding="utf-8")
+        r_race = wait_report(lambda x: marker_race in (x.get("tail") or ""), 12.0) or {}
+        check(
+            "⑨ 새 루트 초기 스캔 중 1회 외부 변경 미유실 (감시 먼저 등록 + 해시 재확인, A6+ ③)",
+            marker_race in (r_race.get("tail") or ""),
+            f"phase={r_race.get('phase')} changes={r_race.get('changes')} tail={r_race.get('tail')!r}",
+        )
+
+        stop_app()
+        REPORT.unlink(missing_ok=True)
 
     failed = [r for r in results if not r[1]]
     print(f"\n결과: {len(results) - len(failed)}/{len(results)} 통과")

@@ -10,6 +10,7 @@ fn main() {
             "save_doc",
             "save_doc_as",
             "recover_doc",
+            "reveal_recovery",
             "resolve_conflict",
             "paste_image",
             "copy_png",

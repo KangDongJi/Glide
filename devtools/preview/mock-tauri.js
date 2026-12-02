@@ -59,9 +59,10 @@
       case 'open_in_root':
         return loaded(args.rel);
       case 'open_link': {
-        const base = current.split('/').slice(0, -1);
-        for (const seg of args.href.split('/')) {
-          if (seg === '..') base.pop(); else if (seg !== '.') base.push(seg);
+        const href = String(args.href || '');
+        const base = href.startsWith('/') ? [] : current.split('/').slice(0, -1);
+        for (const seg of (href.startsWith('/') ? href.slice(1) : href).split('/')) {
+          if (seg === '..') base.pop(); else if (seg && seg !== '.') base.push(seg);
         }
         return loaded(base.join('/'));
       }
@@ -93,14 +94,15 @@
             { id: 'orders', name: 'orders', displayName: 'orders', quoted: false, columns: [{ name: 'id', type: 'BIGINT', nullable: false }, { name: 'user_id', type: 'BIGINT', nullable: false }], pk: ['id'], uniques: [] },
           ],
           relations: [
-            { id: 'R1', child: 'orders', childCols: ['user_id'], parent: 'users', parentCols: ['id'], parentCard: '||', childCard: 'o{', cardinality: '||--o{' },
+            { id: 'R1', child: 'orders', childCols: ['user_id'], parent: 'users', parentCols: ['id'], parentCard: '||', childCard: 'o{', identifying: false, cardinality: '||..o{' },
           ],
           unsupported: [],
-          mermaid: 'erDiagram\n  users {\n    BIGINT id PK\n  }\n  orders {\n    BIGINT id PK\n    BIGINT user_id FK\n  }\n  users ||--o{ orders : "user_id"',
+          mermaid: 'erDiagram\n  users {\n    BIGINT id PK\n  }\n  orders {\n    BIGINT id PK\n    BIGINT user_id FK\n  }\n  users ||..o{ orders : "user_id"',
         };
       case 'set_show_hidden':
         setTimeout(() => emit('workspace://tree', tree), 0);
         return null;
+      case 'reveal_recovery':
       case 'mark_edited':
       case 'print_doc':
       case 'pick_open':

@@ -3,7 +3,7 @@
 use crate::commands::CmdError;
 use crate::fileio::{self, Eol, TextEncoding, TextInfo};
 use crate::paths;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -64,12 +64,29 @@ pub fn check_hash(root: &Path, path: &Path, expected: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// 복구 사본 메타데이터. 전체 파일 경로는 WebView에 노출하지 않는다 (SPEC §2.5, §6.1.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryItem {
+    /// `<날짜>/<파일명>` 상대 식별자 (`reveal_recovery` 명령에 전달)
+    pub id: String,
+    pub name: String,
+    pub date: String,
+}
+
 /// 변경 없는 문서의 원본 바이트는 재인코딩하지 않는다.
+/// 단, `must_write`(충돌 뒤 내 변경 유지)이거나 세션 형식(`doc.info`)과 디스크 형식(`doc.disk_info`)이 다르면
+/// 정규화 텍스트가 같더라도 실제 디스크 교체를 수행한다 (SPEC §6.3).
 pub fn persist(
     root: &Path, doc: &crate::state::DocSession, base: &str, text: &str,
     options: &Options, checkpoint: impl Fn(u8),
 ) -> Result<(String, TextInfo, bool)> {
-    if text == doc.text && !options.utf8 {
+    if !doc.must_write
+        && text == doc.text
+        && doc.info == doc.disk_info
+        && !options.utf8
+        && options.eol.is_none()
+    {
         check_hash(root, &doc.path, base)?;
         return Ok((base.to_owned(), doc.info.clone(), false));
     }
@@ -153,10 +170,14 @@ fn replace_windows(root: &Path, path: &Path, base: &str, tmp: &Path) -> Result<(
                     }
                 }
             }
-            return Err(CmdError::new("ReplacePartial", format!(
-                "파일 교체 일부 실패: {e}\n원본: {}\n임시: {}\n백업: {}",
+            eprintln!(
+                "[md-viewer] ReplaceFileW 부분 실패: {e} | 원본={} | 임시={} | 백업={}",
                 path.display(), tmp.display(), backup.display()
-            )));
+            );
+            return Err(CmdError::new(
+                "ReplacePartial",
+                "파일 교체 중 일부 실패가 발생해 임시·백업 사본을 보존했습니다. 문서를 닫기 전에 폴더를 확인하세요",
+            ));
         }
         if attempt == 3 || !matches!(e.raw_os_error(), Some(32 | 33)) {
             return Err(e.into());
@@ -184,17 +205,22 @@ fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> &str {
     &s[..end]
 }
 
-pub fn recovery(data_dir: &Path, path: &Path, doc_id: u64, text: &str) -> Result<String> {
-    let dir = data_dir.join("recovery").join(chrono::Local::now().format("%Y-%m-%d").to_string());
+pub fn recovery(data_dir: &Path, path: &Path, doc_id: u64, text: &str) -> Result<RecoveryItem> {
+    let date = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let dir = data_dir.join("recovery").join(&date);
     fs::create_dir_all(&dir)?;
     let raw_stem = path.file_stem().unwrap_or_default().to_string_lossy();
     let stem = truncate_utf8_bytes(&raw_stem, RECOVERY_STEM_MAX_BYTES);
     // 다시 실행해도 이전 복구 사본을 덮어쓰지 않는다.
     for n in 0.. {
         let suffix = if n == 0 { String::new() } else { format!("-{n}") };
-        let target = dir.join(format!("{stem}-{doc_id}{suffix}.md"));
+        let name = format!("{stem}-{doc_id}{suffix}.md");
+        let target = dir.join(&name);
         match write_new(&target, text.as_bytes()) {
-            Ok(()) => return Ok(target.display().to_string()),
+            Ok(()) => {
+                let id = format!("{date}/{name}");
+                return Ok(RecoveryItem { id, name, date });
+            }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e.into()),
         }
@@ -202,14 +228,43 @@ pub fn recovery(data_dir: &Path, path: &Path, doc_id: u64, text: &str) -> Result
     unreachable!()
 }
 
-pub fn recovery_list(data_dir: &Path) -> Vec<PathBuf> {
-    let mut paths: Vec<_> = fs::read_dir(data_dir.join("recovery")).into_iter().flatten().flatten()
+pub fn recovery_list(data_dir: &Path) -> Vec<RecoveryItem> {
+    let rec_root = data_dir.join("recovery");
+    let mut entries: Vec<(String, String)> = fs::read_dir(&rec_root).into_iter().flatten().flatten()
         .filter(|d| d.file_type().is_ok_and(|t| t.is_dir()))
-        .flat_map(|d| fs::read_dir(d.path()).into_iter().flatten().flatten())
-        .filter(|f| f.file_type().is_ok_and(|t| t.is_file()) && paths::is_markdown(&f.path()))
-        .map(|f| f.path()).collect();
-    paths.sort_by(|a,b| b.cmp(a));
-    paths
+        .flat_map(|d| {
+            let date = d.file_name().to_string_lossy().into_owned();
+            fs::read_dir(d.path()).into_iter().flatten().flatten()
+                .filter(|f| f.file_type().is_ok_and(|t| t.is_file()) && paths::is_markdown(&f.path()))
+                .map(move |f| (date.clone(), f.file_name().to_string_lossy().into_owned()))
+        })
+        .collect();
+    entries.sort_by(|a, b| b.cmp(a));
+    entries
+        .into_iter()
+        .map(|(date, name)| RecoveryItem { id: format!("{date}/{name}"), name, date })
+        .collect()
+}
+
+/// 복구 식별자(`<날짜>/<파일명>`)를 `data_dir/recovery` 안의 실제 파일 경로로 안전하게 해석한다.
+pub fn resolve_recovery_path(data_dir: &Path, id: &str) -> Result<PathBuf> {
+    let rel = Path::new(id);
+    let parts: Vec<_> = rel.components().collect();
+    if parts.len() != 2 || !parts.iter().all(|c| matches!(c, std::path::Component::Normal(_))) {
+        return Err(CmdError::new("PathDenied", "허용되지 않은 복구 사본 식별자입니다"));
+    }
+    let rec_root = data_dir
+        .join("recovery")
+        .canonicalize()
+        .map_err(|_| CmdError::new("NotFound", "복구 폴더를 찾을 수 없습니다"))?;
+    let resolved = paths::resolve_existing(&rec_root, &rec_root, id).map_err(|e| match e {
+        paths::PathDenied::NotFound => CmdError::new("NotFound", "복구 사본을 찾을 수 없습니다"),
+        _ => CmdError::new("PathDenied", "허용되지 않은 복구 사본 식별자입니다"),
+    })?;
+    if !paths::is_markdown(&resolved) {
+        return Err(CmdError::new("PathDenied", "허용되지 않은 복구 사본 형식입니다"));
+    }
+    Ok(resolved)
 }
 
 #[cfg(test)]
@@ -255,7 +310,8 @@ mod tests {
             assert_eq!(e.code, "ConflictDisk");
             assert_eq!(fs::read(&path).unwrap(), b"theirs");
             let recovered = recovery(&ws.0,&path,1,"mine").unwrap();
-            assert_eq!(fs::read(recovered).unwrap(), b"mine");
+            let rec_path = resolve_recovery_path(&ws.0, &recovered.id).unwrap();
+            assert_eq!(fs::read(rec_path).unwrap(), b"mine");
             assert!(fs::read_dir(&ws.0).unwrap().flatten().all(|f| f.path().extension().map_or(true, |ext| ext != "tmp")));
         }
         assert_eq!(recovery_list(&ws.0).len(),2);
@@ -345,7 +401,7 @@ mod tests {
             assert_eq!(fs::read(&path).unwrap(), b"updated\n");
 
             let recovered = recovery(&ws.0, &path, 987654321, "draft\n").unwrap();
-            let rec_path = PathBuf::from(&recovered);
+            let rec_path = resolve_recovery_path(&ws.0, &recovered.id).unwrap();
             assert_eq!(fs::read(&rec_path).unwrap(), b"draft\n");
             let rec_name = rec_path.file_name().unwrap().to_string_lossy();
             assert!(rec_name.len() <= 255, "복구 파일명이 255바이트를 넘음({}바이트): {rec_name}", rec_name.len());
@@ -357,5 +413,56 @@ mod tests {
         assert_eq!(truncate_utf8_bytes("가나다", 5), "가");
         assert_eq!(truncate_utf8_bytes("a😀b", 4), "a");
         assert_eq!(truncate_utf8_bytes("a😀b", 5), "a😀");
+    }
+
+    #[test]
+    fn keep_mine_with_same_normalized_text_but_different_format_rewrites_disk() {
+        let ws = Workspace::new();
+        let path = ws.0.join("fmt.md");
+        // 원래 UTF-8 LF 문서로 열림
+        let orig = b"# hello\nline2\n";
+        fs::write(&path, orig).unwrap();
+        let orig_dec = fileio::decode(orig);
+        let mut state = crate::state::Inner::default();
+        let id = state.new_doc(
+            path.clone(),
+            blake3::hash(orig).to_hex().to_string(),
+            orig_dec.text.clone(),
+            orig_dec.info,
+        );
+
+        // 외부 프로그램이 정규화 텍스트는 같고 형식만 다른 파일(UTF-8 BOM + CRLF)로 덮어씀
+        let ext = b"\xef\xbb\xbf# hello\r\nline2\r\n";
+        fs::write(&path, ext).unwrap();
+        let ext_hash = blake3::hash(ext).to_hex().to_string();
+        let ext_dec = fileio::decode(ext);
+        assert_eq!(ext_dec.text, orig_dec.text, "LF 정규화 텍스트는 동일해야 함");
+
+        // keepMine: 디스크 해시·텍스트·disk_info는 갱신하되 세션 저장 형식(UTF-8 LF)은 유지
+        {
+            let doc = state.docs.get_mut(&id).unwrap();
+            doc.observe_disk(ext_hash.clone(), ext_dec.text.clone(), ext_dec.info, crate::state::InfoPolicy::KeepSession);
+            doc.must_write = true;
+        }
+        let doc = &state.docs[&id];
+        let (new_hash, saved_info, changed) = persist(&ws.0, doc, &ext_hash, &orig_dec.text, &Options::default(), |_| ()).unwrap();
+        assert!(changed, "형식이 다르면 텍스트가 같아도 쓰기를 생략하면 안 됨");
+        assert_ne!(new_hash, ext_hash);
+        assert_eq!(fs::read(&path).unwrap(), orig, "디스크 바이트가 세션 형식(UTF-8 LF, 무 BOM)으로 복원되어야 함");
+        assert_eq!(saved_info.encoding, TextEncoding::Utf8);
+        assert!(!saved_info.bom);
+        assert_eq!(saved_info.eol, Eol::Lf);
+    }
+
+    #[test]
+    fn recovery_items_hide_full_path_and_reject_traversal() {
+        let ws = Workspace::new();
+        let path = ws.0.join("secret-doc.md");
+        let item = recovery(&ws.0, &path, 7, "draft").unwrap();
+        let root_str = ws.0.to_string_lossy();
+        assert!(!item.id.contains(root_str.as_ref()), "id에 전체 경로가 들어가면 안 됨: {}", item.id);
+        assert!(!item.name.contains('/'), "name은 파일명만이어야 함: {}", item.name);
+        assert!(resolve_recovery_path(&ws.0, &item.id).is_ok());
+        assert_eq!(resolve_recovery_path(&ws.0, "../../etc/hosts").unwrap_err().code, "PathDenied");
     }
 }

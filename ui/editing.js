@@ -31,7 +31,7 @@ const Editing = (() => {
     mounted = false;
     $('#findBar').hidden = true;
     state.doc = d;
-    if (d) Object.assign(d,{rev:0,savedRev:0,version:0,baseText:d.text,conflict:null,confirmOverwrite:false});
+    if (d) Object.assign(d,{rev:0,savedRev:0,version:0,baseText:d.text,previewText:d.text,conflict:null,confirmOverwrite:false});
     visible = visible && !!d && !d.textInfo.readOnly;
     display();
   }
@@ -101,10 +101,11 @@ const Editing = (() => {
     if (d.rendering) { d.previewPending = true; return; }
     d.rendering = true;
     const rev = d.rev;
+    const srcText = value(d);
     try {
-      const p = await invoke('render_preview',{docId:d.docId,rev,text:value(d)});
+      const p = await invoke('render_preview',{docId:d.docId,rev,text:srcText});
       if (d !== state.doc || p.docId !== d.docId || p.rev !== d.rev) return;
-      d.html = p.html; d.frontmatter = p.frontmatter;
+      d.html = p.html; d.frontmatter = p.frontmatter; d.previewText = srcText;
       renderDoc({anchor:Viewer.captureAnchor(),lineMap:null});
     } catch (e) { if (d === state.doc) setStatus(errText(e)); }
     finally {
@@ -121,6 +122,8 @@ const Editing = (() => {
       d.diskHash = result.diskHash;
       d.textInfo = result.textInfo;
       d.baseText = text;
+      d.text = text;
+      d.previewText = text;
       d.confirmOverwrite = false;
       d.conflict = null;
     }
@@ -200,7 +203,7 @@ const Editing = (() => {
       return false;
     }
     d.savedRev = ++d.rev;
-    d.text = d.baseText = ch.text;
+    d.text = d.baseText = d.previewText = ch.text;
     if (mounted) {
       const line = Editor.getTopLine();
       Editor.setValue(ch.text);
@@ -234,8 +237,10 @@ const Editing = (() => {
         // textInfo는 Rust가 정한 저장 형식: takeDisk면 디스크본, keepMine이면 편집본 형식 그대로
         d.diskHash = disk.diskHash; d.baseText = disk.text; d.textInfo = disk.textInfo; d.conflict = null;
         d.confirmOverwrite = choice === 'keepMine';
+        state.missing = false;
+        renderBanners();
         if (choice === 'takeDisk') {
-          d.text = disk.text; d.savedRev = d.rev;
+          d.text = disk.text; d.previewText = disk.text; d.savedRev = d.rev;
           if (mounted) Editor.setValue(disk.text);
           if (d.textInfo.readOnly) { visible = false; display(); }
           await preview(d);

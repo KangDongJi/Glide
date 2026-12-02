@@ -12,7 +12,10 @@
   ⑨ 변경 내역 하이라이트(§5.5)·꼬리 추적(§5.2)·작성 중 마지막 블록 유예 및 오류 깜빡임 없음(SPEC §10 P3a ④)
   ⑩ 1MB·다이어그램 30개 문서에서 캐시 적중 외부 변경 반영 < 500ms(SPEC §10 P3a ③)
 """
+import atexit
 import json
+import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -20,10 +23,15 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-APP = ROOT / "src-tauri/target/debug/bundle/macos/md-viewer.app"
-REPORT = Path(tempfile.gettempdir()) / "mdv-p3a-report.json"
+APP_BIN = ROOT / (
+    "src-tauri/target/debug/md-viewer.exe"
+    if os.name == "nt"
+    else "src-tauri/target/debug/bundle/macos/md-viewer.app/Contents/MacOS/md-viewer"
+)
+REPORT = Path(tempfile.gettempdir()) / f"mdv-p3a-report-{os.getpid()}.json"
 
 results = []
+_proc = None
 
 
 def check(name, ok, detail=""):
@@ -31,15 +39,32 @@ def check(name, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}", flush=True)
 
 
-def kill_app():
-    subprocess.run(["pkill", "-f", "md-viewer.app/Contents/MacOS"], capture_output=True)
-    time.sleep(0.7)
+def stop_app():
+    """이 시험이 직접 띄운 프로세스 PID만 종료한다."""
+    global _proc
+    if _proc is not None:
+        if _proc.poll() is None:
+            try:
+                _proc.send_signal(signal.SIGTERM)
+                _proc.wait(3)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                try:
+                    _proc.kill()
+                    _proc.wait(2)
+                except OSError:
+                    pass
+        _proc = None
+
+
+atexit.register(stop_app)
 
 
 def launch(doc: Path):
-    kill_app()
+    global _proc
+    stop_app()
     REPORT.unlink(missing_ok=True)
-    subprocess.run(["open", "-n", "--env", f"MDV_SELFTEST={REPORT}", "-a", str(APP), str(doc)], check=True)
+    env = dict(os.environ, MDV_SELFTEST=str(REPORT))
+    _proc = subprocess.Popen([str(APP_BIN), str(doc)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def read_report():
@@ -178,7 +203,7 @@ def main():
         r = wait_report(lambda x: x.get("phase") == "p3a-core", 30.0)
         if not r:
             check("p3a-core 보고서 수신", False, "시간 초과")
-            kill_app()
+            stop_app()
             return finish()
 
         code = r.get("code") or {}
@@ -285,18 +310,25 @@ def main():
         if r_init.get("phase") != "ready":
             check("⑪ 1MB·30다이어그램 초기 로드", False, f"초기 로드 실패: {r_init}")
         else:
-            # 외부 변경 1건 추가 → 30개 다이어그램 모두 캐시 적중, 반영 < 500ms
+            il = r_init.get("inputLatency") or {}
+            p95_ms = il.get("p95Ms")
+            check("⑪-a 1MB·다이어그램 30개 편집기 입력 지연 p95 < 50ms (SPEC §10 P3a ③)",
+                  p95_ms is not None and p95_ms < 50,
+                  f"size={perf_bytes//1024}KB median={il.get('medianMs')}ms p95={p95_ms}ms max={il.get('maxMs')}ms")
+
+            # 외부 변경 1건 추가 → 30개 다이어그램 모두 캐시 적중, UI 반영 domMs < 500ms (종단 간 wallMs 별도 기록)
             perf_doc.write_text(perf_text + "\n마지막에 추가한 한 줄.\n", encoding="utf-8")
             stop_t = time.time()
             r_chg = wait_report(lambda x: x.get("phase") == "change" and x.get("changes", 0) >= 1, 10.0) or {}
             stats = r_chg.get("stats") or {}
             dom_ms = r_chg.get("domMs")
             wall_ms = round((r_chg["renderedAt"] - stop_t) * 1000) if isinstance(r_chg.get("renderedAt"), (int, float)) else None
-            check("⑪ 1MB·다이어그램 30개 외부 변경 반영 < 500ms (캐시 적중, SPEC §10 P3a ③)",
+            check("⑪-b 1MB·다이어그램 30개 외부 변경 UI 반영 < 500ms (캐시 적중, SPEC §10 P3a ③)",
                   stats.get("cacheHits") == 30 and dom_ms is not None and dom_ms < 500 and (wall_ms is not None and wall_ms < 1000),
                   f"size={perf_bytes//1024}KB init={r_init.get('initialMs')}ms cacheHits={stats.get('cacheHits')}/30 dom={dom_ms}ms wall={wall_ms}ms")
 
-        kill_app()
+        stop_app()
+        REPORT.unlink(missing_ok=True)
     finish()
 
 

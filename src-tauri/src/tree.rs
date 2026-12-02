@@ -296,4 +296,20 @@ mod tests {
         assert!(is_excluded_with_hidden(&root, &root.join(".git/hooks/h.md"), true));
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn gitignore_takes_precedence_over_visible_hidden_dirs_in_tree() {
+        let root = std::env::temp_dir().join(format!("mdv-tree-gi-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join(".github")).unwrap();
+        fs::create_dir_all(root.join(".claude")).unwrap();
+        fs::write(root.join(".gitignore"), ".github/\n").unwrap();
+        fs::write(root.join(".github/ci.md"), "# CI\n").unwrap();
+        fs::write(root.join(".claude/plan.md"), "# Plan\n").unwrap();
+
+        let t = scan(&root);
+        let names: Vec<_> = t.nodes.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, [".claude"], ".gitignore에 적힌 .github은 트리에서 제외되어야 함");
+        let _ = fs::remove_dir_all(&root);
+    }
 }

@@ -45,6 +45,7 @@ fn main() {
             edit::save_doc,
             edit::save_doc_as,
             edit::recover_doc,
+            edit::reveal_recovery,
             edit::resolve_conflict,
             edit::paste_image,
             export::copy_png,
@@ -62,12 +63,13 @@ fn main() {
             commands::debug_unpermitted,
         ])
         .setup(|app| {
-            // 창을 코드로 만들어 탐색 제한을 건다 (SPEC §2.6.4): UI 진입점 origin 외에는 이동 금지.
+            // 창을 코드로 만들어 탐색 제한을 건다 (SPEC §2.6.4): 실제 앱 진입 origin과 `/`·`/index.html`만 허용.
+            let dev_url = app.config().build.dev_url.clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("md-viewer")
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(640.0, 400.0)
-                .on_navigation(|url| is_app_origin(url))
+                .on_navigation(move |url| is_app_origin(url, dev_url.as_ref(), tauri::is_dev()))
                 // 새 창(window.open, target=_blank)은 모두 차단 (SPEC §2.6.4)
                 .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
                 .build()?;
@@ -98,14 +100,62 @@ fn main() {
     });
 }
 
-/// 앱 UI origin인지 (SPEC §2.4). 번들: macOS `tauri://localhost/`, Windows `http://tauri.localhost/`.
-/// `cargo tauri dev`는 정적 frontendDist를 내장 개발 서버(127.0.0.1/localhost)로 제공하므로 개발 실행에서만 허용한다.
-/// 경로는 보지 않는다 (진입 URL은 `/`로 정규화될 수 있음). `mdlocal` 등 다른 스킴으로의 최상위 탐색은 거부.
-fn is_app_origin(url: &tauri::Url) -> bool {
-    match (url.scheme(), url.host_str()) {
-        ("tauri", Some("localhost")) => true,
-        ("http" | "https", Some("tauri.localhost")) => true,
-        ("http", Some("127.0.0.1" | "localhost")) => tauri::is_dev(),
+/// 앱 UI 진입점인지 검사한다 (SPEC §2.4, §2.6.4).
+/// - 번들: macOS `tauri://localhost` (포트 없음), Windows `http://tauri.localhost` (포트 없음, `useHttpsScheme=false`).
+/// - 개발 모드(`is_dev == true`): `dev_url`의 스킴·호스트·포트가 정확히 일치할 때만 허용.
+/// - 경로는 UI 진입점(`/` 또는 `/index.html`)만 허용한다. 같은 호스트의 다른 자원(`/app.js`), 다른 포트, `mdlocal` 등은 차단.
+fn is_app_origin(url: &tauri::Url, dev_url: Option<&tauri::Url>, is_dev: bool) -> bool {
+    if !matches!(url.path(), "/" | "/index.html") {
+        return false;
+    }
+    let bundled_ok = match (url.scheme(), url.host_str(), url.port()) {
+        ("tauri", Some("localhost"), None) => true,
+        ("http", Some("tauri.localhost"), None) => true,
         _ => false,
+    };
+    if bundled_ok {
+        return true;
+    }
+    if is_dev {
+        if let Some(dev) = dev_url {
+            return url.scheme() == dev.scheme()
+                && url.host_str() == dev.host_str()
+                && url.port_or_known_default() == dev.port_or_known_default();
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn navigation_allows_only_app_entry_origin_and_path() {
+        let u = |s: &str| tauri::Url::parse(s).unwrap();
+        let dev = u("http://127.0.0.1:1420");
+
+        // 번들 진입점 허용
+        assert!(is_app_origin(&u("tauri://localhost/"), None, false));
+        assert!(is_app_origin(&u("tauri://localhost/index.html"), None, false));
+        assert!(is_app_origin(&u("http://tauri.localhost/"), None, false));
+        assert!(is_app_origin(&u("http://tauri.localhost/index.html"), None, false));
+
+        // 같은 호스트의 다른 자원·https·포트·mdlocal·외부 URL 차단
+        assert!(!is_app_origin(&u("tauri://localhost/app.js"), None, false));
+        assert!(!is_app_origin(&u("tauri://localhost/vendor/katex/katex.min.js"), None, false));
+        assert!(!is_app_origin(&u("http://tauri.localhost/app.js"), None, false));
+        assert!(!is_app_origin(&u("https://tauri.localhost/"), None, false));
+        assert!(!is_app_origin(&u("tauri://localhost:8080/"), None, false));
+        assert!(!is_app_origin(&u("mdlocal://localhost/grant/a.png"), None, false));
+        assert!(!is_app_origin(&u("http://127.0.0.1:1420/"), Some(&dev), false));
+        assert!(!is_app_origin(&u("https://example.com/"), None, false));
+
+        // 개발 모드: 설정된 dev_url의 스킴·호스트·포트 + 진입 경로만 허용
+        assert!(is_app_origin(&u("http://127.0.0.1:1420/"), Some(&dev), true));
+        assert!(is_app_origin(&u("http://127.0.0.1:1420/index.html"), Some(&dev), true));
+        assert!(!is_app_origin(&u("http://127.0.0.1:1420/app.js"), Some(&dev), true));
+        assert!(!is_app_origin(&u("http://127.0.0.1:9999/"), Some(&dev), true));
+        assert!(!is_app_origin(&u("http://localhost:1420/"), Some(&dev), true));
     }
 }

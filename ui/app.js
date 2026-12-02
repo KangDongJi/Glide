@@ -39,18 +39,32 @@ function applyTooltips() {
     el.title = `${el.dataset.baseTitle} (${shortcutLabel(el.dataset.shortcut)})`;
   }
 }
+function isBackslashKey(e) {
+  return e.code === 'Backslash' || e.key === '\\' || e.key === '|' || e.key === '₩';
+}
+// 캡처 단계에서 앱 전역 단축키를 처리해 CM6 편집기 기본 바인딩(Cmd/Ctrl+Shift+\ 괄호 이동 등)과
+// 충돌·중복 실행되지 않게 한다 (SPEC §7).
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeAppMenu();
-  if (!mod(e) || $('#choiceDialog').open) return;   // 확인 대화상자가 열려 있으면 전역 단축키 무시
+  if ($('#choiceDialog').open) return;   // 확인 대화상자가 열려 있으면 전역 단축키 무시
+  if (e.key === 'F7') {
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof Enhance !== 'undefined') Enhance.jumpChange(e.shiftKey ? -1 : 1);
+    return;
+  }
+  if (!mod(e)) return;
   const k = e.key.toLowerCase();
-  if (k === 'o' && e.shiftKey) { e.preventDefault(); invoke('pick_folder'); }
-  else if (k === 'o') { e.preventDefault(); invoke('pick_open'); }
-  else if (k === '\\' && !e.shiftKey) { e.preventDefault(); toggleSidebar(); }
-  else if (k === 'p') { e.preventDefault(); printDoc(); }
-  else if (k === 'l' && e.shiftKey) { e.preventDefault(); cycleDocWidth(); }
-  else if (k === 'd' && e.shiftKey) { e.preventDefault(); cycleTheme(); }
-  else if ((e.key === '.' || e.key === '>') && e.shiftKey) { e.preventDefault(); DocTree.toggleShowHidden(); }
-});
+  if (k === 'o' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); invoke('pick_folder'); }
+  else if (k === 'o' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); invoke('pick_open'); }
+  else if (isBackslashKey(e) && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); toggleSidebar(); }
+  else if (isBackslashKey(e) && e.shiftKey) { e.preventDefault(); e.stopPropagation(); if (typeof Enhance !== 'undefined') Enhance.toggleRightPanel(); }
+  else if (k === 'p' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); printDoc(); }
+  else if (k === 'l' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); cycleDocWidth(); }
+  else if (k === 'd' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); cycleTheme(); }
+  else if (k === 'b' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); if (typeof Enhance !== 'undefined') Enhance.setTailFollow(!Enhance.isTailFollow()); }
+  else if ((e.key === '.' || e.key === '>') && e.shiftKey) { e.preventDefault(); e.stopPropagation(); DocTree.toggleShowHidden(); }
+}, true);
 function toggleSidebar() {
   const hidden = $('#layout').classList.toggle('no-side');
   $('#btnSidebar').setAttribute('aria-expanded', String(!hidden));
@@ -238,11 +252,27 @@ async function loadDoc(cmd, args, label, opts = {}) {
     if (seq !== openSeq) return;
     state.lastError = err;
     setStatus(`열기 실패: ${errText(err)}`);
+    if (state.selftest && !state.p2Case) {
+      invoke('debug_report', { report: { phase: 'open-error', code: err?.code || null, message: errText(err), hasDoc: !!state.doc } });
+    }
   }
 }
 
 /** 본문만 교체한다 (location.reload 없음). anchor가 있으면 줄 대응표로 스크롤 복원 */
 let lastRenderTask = Promise.resolve();
+let lastRemoteBlockedCount = 0;
+function renderBanners(remoteCount = lastRemoteBlockedCount) {
+  lastRemoteBlockedCount = remoteCount;
+  const d = state.doc;
+  const banners = $('#docBanners');
+  if (!banners) return;
+  banners.replaceChildren();
+  if (!d) return;
+  if (state.missing) banners.appendChild(banner('파일이 삭제되었거나 이름이 바뀌었습니다. 마지막으로 읽은 내용을 표시합니다.'));
+  if (d.textInfo?.readOnly) banners.appendChild(banner(`읽기 전용: ${d.textInfo.readOnly}`));
+  if (remoteCount > 0) banners.appendChild(remoteBanner(remoteCount));
+}
+
 function renderDoc(anchorInfo, opts = {}) {
   const d = state.doc;
   Editing.refresh();
@@ -251,12 +281,7 @@ function renderDoc(anchorInfo, opts = {}) {
   const tpl = document.createElement('template');
   tpl.innerHTML = d.html;
   const remote = rewriteImages(tpl.content, d);
-
-  const banners = $('#docBanners');
-  banners.replaceChildren();
-  if (state.missing) banners.appendChild(banner('파일이 삭제되었거나 이름이 바뀌었습니다. 마지막으로 읽은 내용을 표시합니다.'));
-  if (d.textInfo.readOnly) banners.appendChild(banner(`읽기 전용: ${d.textInfo.readOnly}`));
-  if (remote > 0) banners.appendChild(remoteBanner(remote));
+  renderBanners(remote);
 
   $('#docMeta').replaceChildren(...[Viewer.frontmatterNode(d.frontmatter)].filter(Boolean));
   $('#docBody').replaceChildren(tpl.content);
@@ -354,7 +379,7 @@ function remoteBanner(n) {
   const b = banner(`이 문서의 원격 이미지 ${n}개를 차단했습니다. `);
   const btn = document.createElement('button');
   btn.textContent = '원격 이미지 보기';
-  btn.onclick = () => setStatus('원격 이미지 허용은 P3a에서 지원합니다');
+  btn.onclick = () => setStatus('원격 이미지 허용 방식은 결정 대기 중입니다 (기본 차단, SPEC §13 #8)');
   b.appendChild(btn);
   return b;
 }
@@ -362,10 +387,16 @@ function remoteBanner(n) {
 /* ---------- 외부 변경 (SPEC §5.3, §6.1) ---------- */
 function onExternalChange(ch) {
   if (!state.doc || ch.docId !== state.doc.docId) return;   // 다른 문서의 늦은 이벤트
+  // 삭제 후 재생성된 Dirty 문서는 conflict 분기로 가므로, 먼저 state.missing을 해제하고 배너를 갱신한다 (SPEC §2.7).
+  const wasMissing = state.missing;
+  if (ch.version > state.doc.version && wasMissing) {
+    state.missing = false;
+    renderBanners();
+  }
   if (!Editing.external(ch)) return;
   const receivedAt = Date.now() / 1000;
   const anchor = Viewer.captureAnchor();
-  Object.assign(state.doc, { html: ch.html, frontmatter: ch.frontmatter, diskHash: ch.diskHash, textInfo: ch.textInfo });
+  Object.assign(state.doc, { html: ch.html, frontmatter: ch.frontmatter, diskHash: ch.diskHash, textInfo: ch.textInfo, previewText: ch.text });
   state.missing = false;
   const el = renderDoc({ anchor, lineMap: ch.lineMap }, { changedRanges: ch.changedRanges || ch.lineMap?.changedRanges || null, isExternal: true });
   const renderedAt = Date.now() / 1000;
@@ -433,10 +464,44 @@ const SelfTest = (() => {
       const t0 = performance.now();
       const stats = await lastRenderTask;
       const initialMs = Math.round(performance.now() - t0);
-      await invoke('debug_report', { report: { phase: 'ready', initialMs, stats, cacheSize: Diagram.cacheSize(), cspViolations: state.cspViolations } });
+      // SPEC §10 P3a ③: 1MB·다이어그램 30개 문서에서 CM6 편집 입력 지연(dispatch → rAF) 실측
+      await Editing.toggle();
+      await new Promise((r) => setTimeout(r, 200));
+      const cmLoaded = Editor.isCM();
+      const inputSamples = [];
+      if (cmLoaded) {
+        for (let i = 0; i < 10; i++) {
+          const s0 = performance.now();
+          Editor.insertAtCursor('a', 0);
+          await new Promise((r) => requestAnimationFrame(() => r()));
+          inputSamples.push(Math.round((performance.now() - s0) * 100) / 100);
+        }
+      }
+      // 원래 내용 유지(dirty 해제) 후 읽기 모드로 복귀해 외부 변경 시험에 지장 없도록 함
+      if (cmLoaded) {
+        Editor.setValue(d.baseText);
+        d.savedRev = d.rev;
+      }
+      await Editing.toggle();
+      await new Promise((r) => setTimeout(r, 100));
+      const sorted = [...inputSamples].sort((a, b) => a - b);
+      const inputLatency = sorted.length
+        ? {
+            samples: inputSamples,
+            medianMs: sorted[Math.floor(sorted.length / 2)],
+            p95Ms: sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))],
+            maxMs: sorted[sorted.length - 1],
+          }
+        : null;
+      await invoke('debug_report', { report: { phase: 'ready', initialMs, stats, inputLatency, cacheSize: Diagram.cacheSize(), cspViolations: state.cspViolations } });
       return;
     }
     if (d.name === 'p3a-plus-hidden.md') { await p3aPlusHiddenReport(); return; }
+    if (d.name === 'p3a-plus-race.md') {
+      const blocks = Viewer.blocks();
+      await invoke('debug_report', { report: { phase: 'race-ready', changes, tail: (blocks[blocks.length - 1]?.textContent || '').trim().slice(-60) } });
+      return;
+    }
     if (d.name === 'p3a-plus-ui.md') { await p3aPlusUiReport(); return; }
     if (d.name === 'p3a-plus-target.md') { await p3aPlusTargetReport(); return; }
     if (d.name === 'p3b-erd.md') { await p3bErdReport(); return; }
@@ -575,6 +640,33 @@ const SelfTest = (() => {
     const menuCount = document.querySelectorAll('#appMenu .app-menu-item').length;
     closeAppMenu();
 
+    // 6-b. A6+: 편집기 포커스 중 Cmd/Ctrl+Shift+\ 1회 실행 & 편집 미리보기 줄 추가 후 섹션 원문 복사 검증
+    const h2Ui = body.querySelector('h2[data-sourcepos]');
+    const copiedAnchor = h2Ui ? Enhance.formatSectionAnchor(h2Ui, state.doc) : '';
+    await Editing.toggle();
+    await new Promise((r) => setTimeout(r, 150));
+    const rightBeforeKey = !$('#layout').classList.contains('no-right');
+    const cmTarget = $('#editor .cm-content') || $('#editor');
+    cmTarget.dispatchEvent(new KeyboardEvent('keydown', {
+      key: '|', code: 'Backslash', shiftKey: true,
+      metaKey: state.platform === 'macos', ctrlKey: state.platform !== 'macos',
+      bubbles: true, cancelable: true,
+    }));
+    const rightAfterKey = !$('#layout').classList.contains('no-right');
+    // 원래 패널 상태 복구
+    if (rightAfterKey !== rightBeforeKey) Enhance.toggleRightPanel();
+
+    // 편집 모드에서 제목 앞에 3줄 추가 → 미리보기 갱신 → 섹션 원문 복사가 새 줄 번호와 일치하는지 확인
+    Editor.insertAtCursor('\n\n\n', 0);
+    await new Promise((r) => setTimeout(r, 320));
+    const h2AfterEdit = $('#docBody').querySelector('h2[data-sourcepos]');
+    const secMdAfterEdit = h2AfterEdit ? Enhance.sectionMarkdown(h2AfterEdit, state.doc.previewText) : '';
+    // 원복 후 읽기 모드 복귀 (링크 클릭 시 미저장 확인 방해 없게)
+    Editor.setValue(state.doc.baseText);
+    state.doc.savedRev = state.doc.rev;
+    await Editing.toggle();
+    await new Promise((r) => setTimeout(r, 100));
+
     // 7. 상대 링크 #fragment 클릭 준비 완료 → 보고 후 링크 클릭으로 p3a-plus-target.md로 이동
     window.__p3aPlusUiPart = {
       toc: { headingArrived, tocActiveText, tocActiveAria },
@@ -582,6 +674,11 @@ const SelfTest = (() => {
       rawOnReq: { mermaidSrcHiddenInit, mermaidSrcShownOnReq, katexSrcHiddenInit, katexSrcShownOnReq, katexRestored },
       widths,
       layers: { lightLayers, darkLayers },
+      a6plus: {
+        copiedAnchor,
+        rightToggledInEditor: rightBeforeKey !== rightAfterKey,
+        secMdAfterEditStart: secMdAfterEdit.slice(0, 24),
+      },
       ui: {
         checkedIconBtns: iconBtns.length,
         badHit,
@@ -975,7 +1072,11 @@ const SelfTest = (() => {
     const newWindow = (() => { try { return window.open('https://example.com/') === null ? 'blocked' : 'opened'; } catch { return 'threw'; } })();
     const before = location.href;
     try { location.assign(`${base}images/logo.png`); } catch {}
-    await new Promise((r) => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 300));
+    const mdlocalBlocked = location.href === before ? 'blocked' : `navigated:${location.href}`;
+    try { location.assign(new URL('/app.js', location.origin).href); } catch {}
+    await new Promise((r) => setTimeout(r, 300));
+    const sameHostOtherPathBlocked = location.href === before ? 'blocked' : `navigated:${location.href}`;
     const linkEscape = await invoke('open_link', { docId: d.docId, href: '../outside.md' }).then(() => 'opened', (e) => e.code);
     const forgedRequest = await invoke('open_doc', { requestId: 999999 }).then(() => 'opened', (e) => e.code);
     const report = {
@@ -989,7 +1090,8 @@ const SelfTest = (() => {
       security: {
         unpermittedCommand: unpermitted,
         newWindow,
-        topLevelMdlocalNavigation: location.href === before ? 'blocked' : `navigated:${location.href}`,
+        topLevelMdlocalNavigation: mdlocalBlocked,
+        sameHostNonEntryNavigation: sameHostOtherPathBlocked,
         linkOutsideRoot: linkEscape,
         forgedOpenRequest: forgedRequest,
       },
@@ -1064,7 +1166,12 @@ const SelfTest = (() => {
   state.platform = info.platform;
   state.selftest = info.selftest;
   state.p2Case = info.p2Case;
-  if (info.recoveries.length) Editing.ask('복구 사본', info.recoveries.join('\n'), [['','확인']]);
+  if (info.recoveries.length) {
+    const lines = info.recoveries.map((r) => `${r.date} — ${r.name}`).join('\n');
+    Editing.ask('복구 사본', lines, [['reveal', '최근 복구 사본 보기'], ['', '확인']]).then((ans) => {
+      if (ans === 'reveal') invoke('reveal_recovery', { id: info.recoveries[0].id }).catch((e) => setStatus(errText(e)));
+    });
+  }
   applyTooltips();
   $('#emptyHint').textContent = `${shortcutLabel('O')} 파일 열기 · ${shortcutLabel('⇧O')} 폴더 열기`;
   if (info.pending.length) openRequest(info.pending[0]);   // 나머지 대기 목록 표시는 P4
