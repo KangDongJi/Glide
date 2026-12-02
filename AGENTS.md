@@ -28,6 +28,7 @@ python3 -I scripts/p1b_acceptance.py                        # P1b 수용 시험 
   ```bash
   open -n --env MDV_SELFTEST="$TMPDIR/r.json" -a src-tauri/target/debug/bundle/macos/md-viewer.app fixtures/p1a/workspace/security.md
   ```
+- **디자인 미리보기**: `python3 -I devtools/preview/serve.py` 실행 후 `http://localhost:8766/preview`. 실제 `ui/` 파일을 모의 Tauri API(`devtools/preview/mock-tauri.js`)와 함께 브라우저에서 띄운다. 예시 문서는 앱과 같은 렌더러로 만든다: `cd src-tauri && cargo run -q --example render_md -- ../devtools/preview/workspace/docs/architecture.md ../devtools/preview/workspace/docs/adr/007-idempotency.md > ../devtools/preview/sample-docs.json`. UI 명령·이벤트를 추가하면 모의 객체에도 추가한다.
 - 릴리스 빌드에서는 `debug_report`가 아무것도 쓰지 않는다. `debug_unpermitted` 명령은 **일부러** capability에서 빼 둔 권한 거부 시험용이다. 허용 목록에 추가하지 않는다.
 
 ## 하지 말 것

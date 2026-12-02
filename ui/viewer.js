@@ -96,16 +96,22 @@ const Viewer = (() => {
       return wrap;
     }
     if (fm.entries.length === 0) return null;
-    const table = document.createElement('table');
+    // 속성 목록 (dl): 키는 회색, 값은 텍스트·칩. status는 색 칩
+    const dl = document.createElement('dl');
+    dl.className = 'props';
     for (const [key, value] of fm.entries) {
-      const tr = table.insertRow();
-      const th = document.createElement('th');
-      th.textContent = key;
-      const td = tr.insertCell();
-      tr.prepend(th);
-      td.appendChild(valueNode(value));
+      const dt = document.createElement('dt');
+      dt.textContent = key;
+      const dd = document.createElement('dd');
+      if (key.toLowerCase() === 'status' && typeof value === 'string') {
+        const chip = document.createElement('span');
+        chip.className = `chip status status-${value.toLowerCase().replace(/[^a-z0-9-]/g, '')}`;
+        chip.textContent = value;
+        dd.appendChild(chip);
+      } else dd.appendChild(valueNode(value));
+      dl.append(dt, dd);
     }
-    wrap.appendChild(table);
+    wrap.appendChild(dl);
     return wrap;
   }
 

@@ -28,14 +28,17 @@ function applyTooltips() {
   }
 }
 document.addEventListener('keydown', (e) => {
-  if (!mod(e)) return;
+  if (!mod(e) || $('#choiceDialog').open) return;   // 확인 대화상자가 열려 있으면 전역 단축키 무시
   const k = e.key.toLowerCase();
   if (k === 'o' && e.shiftKey) { e.preventDefault(); invoke('pick_folder'); }
   else if (k === 'o') { e.preventDefault(); invoke('pick_open'); }
   else if (k === '\\') { e.preventDefault(); toggleSidebar(); }
   else if (k === 'p') { e.preventDefault(); printDoc(); }
 });
-function toggleSidebar() { $('#layout').classList.toggle('no-side'); }
+function toggleSidebar() {
+  const hidden = $('#layout').classList.toggle('no-side');
+  $('#btnSidebar').setAttribute('aria-expanded', String(!hidden));
+}
 
 /* 인쇄: WKWebView는 window.print()를 무시하므로 네이티브 명령 사용 */
 function printDoc() {
@@ -44,11 +47,15 @@ function printDoc() {
 
 /* 테마: 시스템(기본) → 라이트 → 다크. 선택은 이 기기에만 저장 */
 const THEMES = ['system', 'light', 'dark'];
-const THEME_LABEL = { system: '◐ 시스템', light: '☀ 라이트', dark: '☾ 다크' };
+const THEME_LABEL = { system: '테마: 시스템 설정 따름', light: '테마: 라이트', dark: '테마: 다크' };
+const THEME_ICON = { system: '#i-system', light: '#i-sun', dark: '#i-moon' };
 function applyTheme(t) {
   if (t === 'system') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.dataset.theme = t;
-  $('#btnTheme').textContent = THEME_LABEL[t];
+  const btn = $('#btnTheme');
+  btn.querySelector('use').setAttribute('href', THEME_ICON[t]);
+  btn.title = `${THEME_LABEL[t]} (클릭해 전환)`;
+  btn.setAttribute('aria-label', THEME_LABEL[t]);
   try { localStorage.setItem('mdv.theme', t); } catch {}
 }
 function cycleTheme() {
@@ -75,6 +82,7 @@ async function openFolder(req) {
     await invoke('open_folder', { requestId: req.requestId });
     if (seq !== openSeq) return;
     Editing.adopt(null);
+    $('#writing').hidden = true;
     showEmpty('왼쪽 목록에서 문서를 선택하세요.');
     setStatus('');
   } catch (err) {
@@ -89,6 +97,7 @@ async function loadDoc(cmd, args, label) {
     const d = await invoke(cmd, args);
     if (seq !== openSeq) return;           // 더 최근 열기 요청이 있음
     Editing.adopt(d);
+    $('#writing').hidden = true;   // 이전 문서의 '작성 중' 표시가 남지 않게
     state.missing = false;
     state.remoteImagesAllowed = false;
     Viewer.resetAnchor();
@@ -130,6 +139,7 @@ function renderDoc(anchorInfo) {
 
 function showEmpty(msg) {
   $('#docTitle').textContent = 'md-viewer';
+  $('#docCrumb').textContent = '';
   document.title = 'md-viewer';
   $('#docBanners').replaceChildren();
   $('#docMeta').replaceChildren();
@@ -224,7 +234,9 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   const href = a.getAttribute('href');
   if (href.startsWith('#')) {
-    const el = document.getElementById(decodeURIComponent(href.slice(1)));
+    let id = href.slice(1);
+    try { id = decodeURIComponent(id); } catch { /* 잘못된 퍼센트 인코딩은 원문 그대로 */ }
+    const el = document.getElementById(id);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return;
   }
@@ -319,7 +331,7 @@ const SelfTest = (() => {
       textInfo: d.textInfo,
       treeRows: document.querySelectorAll('.tree-row').length,
       treeActive: $('.tree-row.active')?.title ?? null,
-      frontmatterTable: [...doc.querySelectorAll('.frontmatter th')].map((th) => th.textContent),
+      frontmatterTable: [...doc.querySelectorAll('.frontmatter dt')].map((dt) => dt.textContent),
       security: {
         unpermittedCommand: unpermitted,
         newWindow,
@@ -350,6 +362,8 @@ const SelfTest = (() => {
 (async function init() {
   $('#btnOpen').onclick = () => invoke('pick_open');
   $('#btnFolder').onclick = () => invoke('pick_folder');
+  $('#emptyOpen')?.addEventListener('click', () => invoke('pick_open'));
+  $('#emptyFolder')?.addEventListener('click', () => invoke('pick_folder'));
   $('#btnSidebar').onclick = toggleSidebar;
   $('#btnPrint').onclick = printDoc;
   $('#btnTheme').onclick = cycleTheme;

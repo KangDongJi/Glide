@@ -6,6 +6,7 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use yaml_rust2::parser::{Event, EventReceiver, Parser};
 use yaml_rust2::{Yaml, YamlLoader};
 
 const MAX_BYTES: usize = 64 * 1024;
@@ -32,9 +33,9 @@ fn try_parse(raw: &str) -> Result<Vec<(String, Value)>, String> {
     if raw.len() > MAX_BYTES {
         return Err("frontmatter가 64KB를 넘습니다".into());
     }
-    if has_anchor_or_alias(raw) {
-        return Err("YAML 앵커·별칭(&, *)은 지원하지 않습니다".into());
-    }
+    // 문자열 휴리스틱이 아니라 파서 이벤트로 검사한다: flow 표기(`[&x a, *x]`), 태그 뒤 앵커 등
+    // 어떤 표기든 앵커·별칭이 나오면 YamlLoader가 별칭을 복사로 펼치기 전에 거부한다.
+    guard(raw)?;
     let docs = YamlLoader::load_from_str(raw).map_err(|e| format!("YAML 오류: {e}"))?;
     let Some(doc) = docs.into_iter().next() else {
         return Ok(Vec::new());
@@ -50,20 +51,47 @@ fn try_parse(raw: &str) -> Result<Vec<(String, Value)>, String> {
     Ok(out)
 }
 
-/// 값 위치에서 `&이름` 또는 `*이름`으로 시작하는 토큰이 있는지 (따옴표 밖, 보수적 판정)
-fn has_anchor_or_alias(raw: &str) -> bool {
-    raw.lines().any(|line| {
-        let t = line.trim_start();
-        if t.starts_with('#') {
-            return false;
+/// 파서 이벤트를 훑어 앵커·별칭을 거부하고, 중첩 깊이·노드 수 한도를 스트리밍 단계에서 적용한다.
+fn guard(raw: &str) -> Result<(), String> {
+    #[derive(Default)]
+    struct Guard {
+        anchors: bool,
+        depth: usize,
+        max_depth: usize,
+        nodes: usize,
+    }
+    impl EventReceiver for Guard {
+        fn on_event(&mut self, ev: Event) {
+            match ev {
+                Event::Alias(_) => self.anchors = true,
+                Event::Scalar(_, _, aid, _) => {
+                    self.anchors |= aid != 0;
+                    self.nodes += 1;
+                }
+                Event::SequenceStart(aid, _) | Event::MappingStart(aid, _) => {
+                    self.anchors |= aid != 0;
+                    self.nodes += 1;
+                    self.depth += 1;
+                    self.max_depth = self.max_depth.max(self.depth);
+                }
+                Event::SequenceEnd | Event::MappingEnd => self.depth = self.depth.saturating_sub(1),
+                _ => {}
+            }
         }
-        let candidates = [t.strip_prefix("- "), t.split_once(": ").map(|(_, v)| v), Some(t)];
-        candidates.into_iter().flatten().any(|v| {
-            let v = v.trim_start();
-            let mut c = v.chars();
-            matches!(c.next(), Some('&' | '*')) && c.next().is_some_and(|n| n.is_alphanumeric() || n == '_')
-        })
-    })
+    }
+    let mut g = Guard::default();
+    Parser::new_from_str(raw).load(&mut g, false).map_err(|e| format!("YAML 오류: {e}"))?;
+    if g.anchors {
+        return Err("YAML 앵커·별칭(&, *)은 지원하지 않습니다".into());
+    }
+    // 매핑의 키·값이 각각 노드로 세어지므로 항목 한도의 2배 + 여유
+    if g.nodes > MAX_ITEMS * 2 + 2 {
+        return Err("frontmatter 항목이 500개를 넘습니다".into());
+    }
+    if g.max_depth > MAX_DEPTH + 1 {
+        return Err("frontmatter 중첩이 16단계를 넘습니다".into());
+    }
+    Ok(())
 }
 
 fn key_string(k: &Yaml) -> String {
@@ -123,6 +151,11 @@ mod tests {
     #[test]
     fn rejects_aliases_and_limits() {
         assert!(parse("a: &x [1,2]\nb: *x\n".into()).error.is_some());
+        // 휴리스틱으로는 놓치던 표기들 (Antigravity 검토에서 재현)
+        assert!(parse("a: [&x \"boom\", *x, *x]\nb: [*x, *x, *x]\n".into()).error.is_some(), "flow 시퀀스 안 앵커");
+        assert!(parse("a: !!seq &x [1]\nb: *x\n".into()).error.is_some(), "태그 뒤 앵커");
+        assert!(parse("a:\t&x 1\nb: *x\n".into()).error.is_some(), "탭 뒤 앵커");
+        assert!(parse("a: {k: &x v}\nb: *x\n".into()).error.is_some(), "flow 매핑 안 앵커");
         let deep = (0..20).fold(String::from("v"), |acc, _| format!("[{acc}]"));
         assert!(parse(format!("k: {deep}\n")).error.is_some());
         let many: String = (0..600).map(|i| format!("k{i}: v\n")).collect();
