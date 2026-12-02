@@ -14,6 +14,7 @@ mod frontmatter;
 mod open_queue;
 mod paths;
 mod protocol;
+mod remote;
 mod render;
 mod search;
 mod session;
@@ -40,10 +41,15 @@ fn main() {
         .manage(AppState::default())
         .manage(watcher::WatchState::default())
         .manage(search::SearchState::default())
-        .register_uri_scheme_protocol("mdlocal", protocol::handle)
+        // 원격 이미지 프록시(네트워크)가 화면을 막지 않도록 비동기로 등록하고 별도 스레드에서 처리한다
+        .register_asynchronous_uri_scheme_protocol("mdlocal", |ctx, req, responder| {
+            let app = ctx.app_handle().clone();
+            std::thread::spawn(move || responder.respond(protocol::handle(&app, req)));
+        })
         .invoke_handler(tauri::generate_handler![
             commands::app_ready,
             commands::open_doc,
+            commands::allow_remote_images,
             edit::render_preview,
             edit::mark_edited,
             edit::save_doc,

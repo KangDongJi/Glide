@@ -14,6 +14,9 @@ const Enhance = (() => {
   let tailFollow = false;
   let ignoringScroll = false;
   let rightTab = 'toc'; // 'toc' | 'minimap'
+  // 미니맵 노출 여부: 햄버거 메뉴에서 켜고 끈다. 기기별 저장, 기본은 표시 (SPEC §3.3)
+  let minimapEnabled = true;
+  try { minimapEnabled = localStorage.getItem('mdv.minimap') !== 'off'; } catch {}
   let rightManual = null; // 사용자가 직접 열거나 닫은 상태
   let minimapTimer = null;
   let spyRaf = 0;
@@ -551,7 +554,20 @@ const Enhance = (() => {
     setRightHidden(window.innerWidth < 900, false);
   }
 
+  function isMinimapEnabled() { return minimapEnabled; }
+  function setMinimapEnabled(on) {
+    minimapEnabled = !!on;
+    try { localStorage.setItem('mdv.minimap', minimapEnabled ? 'on' : 'off'); } catch {}
+    applyMinimapEnabled();
+  }
+  function applyMinimapEnabled() {
+    const tab = document.getElementById('tabMinimap');
+    if (tab) tab.hidden = !minimapEnabled;
+    if (!minimapEnabled && rightTab === 'minimap') setRightTab('toc');
+  }
+
   function setRightTab(tab, persist = true) {
+    if (tab === 'minimap' && !minimapEnabled) tab = 'toc';   // 숨긴 미니맵은 세션 복원으로도 열지 않음
     rightTab = tab;
     document.getElementById('tabToc')?.setAttribute('aria-selected', String(tab === 'toc'));
     document.getElementById('tabMinimap')?.setAttribute('aria-selected', String(tab === 'minimap'));
@@ -867,6 +883,7 @@ const Enhance = (() => {
     const tabLinks = document.getElementById('tabLinks');
     if (tabToc) tabToc.onclick = () => setRightTab('toc');
     if (tabMm) tabMm.onclick = () => setRightTab('minimap');
+    applyMinimapEnabled();
     if (tabLinks) tabLinks.onclick = () => setRightTab('links');
 
     const btnDiffToggle = document.getElementById('btnDiffToggle');
@@ -991,6 +1008,8 @@ const Enhance = (() => {
   }
 
   return {
+    isMinimapEnabled,
+    setMinimapEnabled,
     init,
     apply,
     onWritingChange,
