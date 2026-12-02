@@ -320,7 +320,7 @@ impl SearchIndex {
         }
         let Ok(rel) = rel_string(root, path) else { return false };
         if rel.is_empty() {
-            return false;
+            return self.prune_missing_in_dir(root, "");
         }
 
         // 폴더 삭제·이름 변경으로 하위 문서가 사라진 경우 정리
@@ -339,12 +339,12 @@ impl SearchIndex {
             return changed;
         }
 
-        // 폴더가 새로 생겼거나 이름이 바뀌어 들어온 경우 그 폴더 하위만 증분 스캔
+        // 폴더가 새로 생겼거나 이름이 바뀌어 들어온 경우 그 폴더 하위만 증분 스캔 + 삭제된 파일 정리
         if path.is_dir() {
             if crate::tree::is_excluded_with_hidden(root, path, show_hidden) {
                 return false;
             }
-            let mut changed = false;
+            let mut changed = self.prune_missing_in_dir(root, &rel);
             let walker = ignore::WalkBuilder::new(path)
                 .max_depth(Some(crate::tree::MAX_DEPTH))
                 .follow_links(false)
@@ -375,7 +375,35 @@ impl SearchIndex {
             return self.remove_rel(&rel);
         }
         self.index_file_at(&rel, path);
+        // macOS FSEvents가 rename 시 이전 파일명 이벤트를 지연·생략할 수 있으므로
+        // 같은 부모 폴더의 색인된 문서 중 디스크에서 사라진 항목을 함께 정리한다.
+        let parent_rel = rel.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+        self.prune_missing_in_dir(root, parent_rel);
         true
+    }
+
+    /// 지정 폴더(빈 문자열이면 루트 직계)에 색인된 문서 중 디스크에 더 이상 없는 항목을 제거한다.
+    fn prune_missing_in_dir(&mut self, root: &Path, dir_rel: &str) -> bool {
+        let prefix = if dir_rel.is_empty() { String::new() } else { format!("{dir_rel}/") };
+        let candidates: Vec<String> = self
+            .rel_to_id
+            .keys()
+            .filter(|k| {
+                if prefix.is_empty() {
+                    !k.contains('/')
+                } else {
+                    k.strip_prefix(&prefix).is_some_and(|rest| !rest.contains('/'))
+                }
+            })
+            .cloned()
+            .collect();
+        let mut removed = false;
+        for rel in candidates {
+            if !root.join(&rel).is_file() {
+                removed |= self.remove_rel(&rel);
+            }
+        }
+        removed
     }
 
     pub fn remove_rel(&mut self, rel: &str) -> bool {
@@ -420,6 +448,7 @@ impl SearchIndex {
         }
     }
 
+    #[cfg(test)]
     pub fn index_text(&mut self, rel: &str, text: &str) {
         self.remove_rel(rel);
         let parsed = parse_doc_entry(rel, text.to_string());
@@ -1894,9 +1923,9 @@ mod tests {
         assert!(!broken.iter().any(|x| x.raw_href.contains("missing.png")));
 
         // 3) 이름 변경(b.md → b-renamed.md) 증분 갱신 기대 목록 검증 (SPEC §10 P5 ②)
+        // macOS FSEvents처럼 새 경로 이벤트만 도착해도 같은 폴더의 사라진 이전 경로가 정리되어야 함
         let b_renamed = ws_dir.join("docs/b-renamed.md");
         fs::rename(&b, &b_renamed).unwrap();
-        idx.upsert_path(&ws_dir, 1, false, &b);
         idx.upsert_path(&ws_dir, 1, false, &b_renamed);
 
         // c.md의 백링크 출처가 docs/b.md → docs/b-renamed.md로 갱신되어야 함

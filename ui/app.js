@@ -597,6 +597,11 @@ const SelfTest = (() => {
       });
       return;
     }
+    if (d.name === 'p5-perf.md' && !window.__p5PerfDone) { await p5PerfReport(); return; }
+    if (d.name === 'p5-links-b.md' && !window.__p5LinksDone) { await p5LinksReport(); return; }
+    if (d.name === 'p5-git-tracked.md' && !window.__p5GitDone) { await p5GitReport(); return; }
+    if (d.name === 'p5-nongit.md') { await p5NonGitReport(); return; }
+    if (d.name === 'p5-export.md') { await p5ExportReport(); return; }
     await securityReport();
   }
 
@@ -929,6 +934,230 @@ const SelfTest = (() => {
         },
         quickOpen: { quickOpenedDoc },
         history: { stayedInSecondOnCmdBracket, afterBackDoc, afterForwardDoc },
+        cspViolations: state.cspViolations,
+      },
+    });
+  }
+
+  async function p5PerfReport() {
+    window.__p5PerfDone = true;
+    await lastRenderTask;
+
+    // 1) UI 응답성 측정(rAF 틱 간격)과 함께 1,000문서·100MB 초기 인덱스 구축 + 검색 시간 실측
+    let rafRunning = true;
+    let rafTicks = 0;
+    let maxFrameGapMs = 0;
+    let lastRaf = performance.now();
+    const tick = (now) => {
+      if (!rafRunning) return;
+      rafTicks++;
+      const gap = now - lastRaf;
+      if (gap > maxFrameGapMs) maxFrameGapMs = gap;
+      lastRaf = now;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+
+    const t0 = performance.now();
+    const reqId = P4.startWorkspaceSearch('P5_PERF_TARGET_999');
+    for (let i = 0; i < 400; i++) {
+      const st = P4.getSearchState();
+      if (st.done && st.done.reqId === reqId) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const buildSearchMs = Math.round(performance.now() - t0);
+    rafRunning = false;
+    const firstSearch = P4.getSearchState();
+
+    // 2) 취소 가능성 검증 (검색 취소 + 깨진 링크 검사 취소)
+    P4.startWorkspaceSearch('architecture');
+    P4.cancelWorkspaceSearch();
+    const linkCancelPromise = P5.runBrokenLinksCheck();
+    P5.cancelBrokenLinksCheck();
+    await linkCancelPromise;
+    await new Promise((r) => setTimeout(r, 120));
+    const afterCancelSearch = P4.getSearchState();
+
+    // 3) 외부 파일 증분 갱신 대기 리스너 등록
+    await listen('workspace://links-updated', async () => {
+      if (window.__p5PerfIncDone) return;
+      const tInc0 = performance.now();
+      const incReq = P4.startWorkspaceSearch('P5_INC_TOKEN_999');
+      for (let i = 0; i < 100; i++) {
+        const st = P4.getSearchState();
+        if (st.done && st.done.reqId === incReq) break;
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      const incSearch = P4.getSearchState();
+      const bl = await P5.refreshBacklinks();
+      const incSearchMs = Math.round(performance.now() - tInc0);
+      if (incSearch.hits.length > 0 && bl.items.some((x) => x.sourceRel.includes('doc-0500.md'))) {
+        window.__p5PerfIncDone = true;
+        await invoke('debug_report', {
+          report: {
+            phase: 'p5-perf-incremental',
+            incSearchMs,
+            incHitCount: incSearch.hits.length,
+            incHitRel: incSearch.hits[0]?.rel || '',
+            backlinkCount: bl.items.length,
+            backlinkFrom500: bl.items.some((x) => x.sourceRel.includes('doc-0500.md')),
+            ts: Date.now() / 1000,
+          },
+        });
+      }
+    });
+
+    await invoke('debug_report', {
+      report: {
+        phase: 'p5-perf-ready',
+        buildSearchMs,
+        rafTicks,
+        maxFrameGapMs: Math.round(maxFrameGapMs),
+        hitCount: firstSearch.hits.length,
+        hitRels: firstSearch.hits.map((h) => h.rel),
+        cancelSearchHits: afterCancelSearch.hits.length,
+        cspViolations: state.cspViolations,
+      },
+    });
+  }
+
+  async function p5LinksReport() {
+    window.__p5LinksDone = true;
+    await lastRenderTask;
+    if (!Enhance.isRightVisible()) Enhance.toggleRightPanel();
+    Enhance.setRightTab('links');
+
+    const blInit = await P5.refreshBacklinks();
+    const brokenInit = await P5.runBrokenLinksCheck();
+
+    // 깨진 링크 항목 클릭 → 해당 문서·줄로 이동 검증
+    const firstBrokenBtn = $('#brokenLinksList .p5-broken-item');
+    const firstBrokenText = firstBrokenBtn?.textContent || '';
+    if (firstBrokenBtn) {
+      firstBrokenBtn.click();
+      for (let i = 0; i < 60; i++) {
+        if (state.doc?.rel === 'docs/a.md') break;
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const jumpedDoc = state.doc?.rel || '';
+    const arrivedCount = $('#docBody .heading-arrived') ? 1 : 0;
+
+    // c.md로 이동해 이름 변경 전 백링크 확인 후 대기
+    await openInRoot('c.md');
+    await lastRenderTask;
+    const blCBefore = await P5.refreshBacklinks();
+
+    // 파일 이름 변경(b.md → b-renamed.md) 감시 이벤트 수신 시 기대 목록 재측정
+    let renameTimer = null;
+    await listen('workspace://links-updated', () => {
+      clearTimeout(renameTimer);
+      renameTimer = setTimeout(async () => {
+        if (window.__p5RenameReported) return;
+        const blCAfter = await P5.refreshBacklinks();
+        const brokenAfter = await P5.runBrokenLinksCheck();
+        if (blCAfter.items.some((x) => x.sourceRel === 'docs/p5-links-b-renamed.md')) {
+          window.__p5RenameReported = true;
+          await invoke('debug_report', {
+            report: {
+              phase: 'p5-links-renamed',
+              cBacklinksAfter: blCAfter.items,
+              brokenAfter: brokenAfter.items,
+              cspViolations: state.cspViolations,
+            },
+          });
+        }
+      }, 200);
+    });
+
+    await invoke('debug_report', {
+      report: {
+        phase: 'p5-links-ready',
+        bBacklinksInit: blInit.items,
+        brokenInit: brokenInit.items,
+        jumpedDoc,
+        arrivedCount,
+        firstBrokenText,
+        cBacklinksBefore: blCBefore.items,
+        cspViolations: state.cspViolations,
+      },
+    });
+  }
+
+  async function p5GitReport() {
+    window.__p5GitDone = true;
+    await lastRenderTask;
+    const trackedDiff = await P5.refreshGitDiff();
+    await new Promise((r) => setTimeout(r, 80));
+
+    const body = $('#docBody');
+    const trackedUi = {
+      toolsVisible: !$('#gitTools').hidden,
+      pillText: $('#btnGitDiff').textContent || '',
+      gitAddCount: body.querySelectorAll('.git-add').length,
+      gitModCount: body.querySelectorAll('.git-mod').length,
+      gitDelCount: body.querySelectorAll('.git-del-after, .git-del-top').length,
+      // P3a 좌측 하이라이트(--tip/--warning)와 Git 우측 여백(--git-add/--git-mod) 색 분리 확인
+      gitAddColor: getComputedStyle(document.documentElement).getPropertyValue('--git-add').trim(),
+      p3aTipColor: getComputedStyle(document.documentElement).getPropertyValue('--tip').trim(),
+      gitModColor: getComputedStyle(document.documentElement).getPropertyValue('--git-mod').trim(),
+      p3aWarnColor: getComputedStyle(document.documentElement).getPropertyValue('--warning').trim(),
+    };
+
+    // 미추적 파일 열기 → "Git: 새 파일" 표시 검증
+    await openInRoot('p5-git-untracked.md');
+    await lastRenderTask;
+    const untrackedDiff = await P5.refreshGitDiff();
+    await new Promise((r) => setTimeout(r, 80));
+    const untrackedUi = {
+      toolsVisible: !$('#gitTools').hidden,
+      pillText: $('#btnGitDiff').textContent || '',
+    };
+
+    await invoke('debug_report', {
+      report: {
+        phase: 'p5-git',
+        trackedDiff,
+        trackedUi,
+        untrackedDiff,
+        untrackedUi,
+        cspViolations: state.cspViolations,
+      },
+    });
+  }
+
+  async function p5NonGitReport() {
+    await lastRenderTask;
+    const nonGitDiff = await P5.refreshGitDiff();
+    await new Promise((r) => setTimeout(r, 80));
+    await invoke('debug_report', {
+      report: {
+        phase: 'p5-nongit',
+        nonGitDiff,
+        toolsHidden: $('#gitTools').hidden,
+        gitMarkers: $('#docBody').querySelectorAll('.git-add, .git-mod, .git-del-after, .git-del-top').length,
+        cspViolations: state.cspViolations,
+      },
+    });
+  }
+
+  async function p5ExportReport() {
+    await lastRenderTask;
+    // 다크 모드 상태에서 내보내더라도 라이트(인쇄용) 기본 테마·라이트 Mermaid SVG로 내보내지는지 확인
+    const prevTheme = (() => { try { return localStorage.getItem('mdv.theme') || 'system'; } catch { return 'system'; } })();
+    applyTheme('dark', false);
+    await new Promise((r) => setTimeout(r, 400));
+    const prepared = await P5.buildExportHtml();
+    applyTheme(prevTheme, false);
+
+    await invoke('debug_report', {
+      report: {
+        phase: 'p5-export',
+        html: prepared.html,
+        embeddedImages: prepared.embeddedImages,
+        skippedImages: prepared.skippedImages,
+        grant: state.doc?.grant || '',
         cspViolations: state.cspViolations,
       },
     });
