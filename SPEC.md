@@ -215,7 +215,7 @@ md-viewer/
 | `resolve_conflict` | P2 | 충돌 해결 | `docId`, `rev`, `choice`, `text`, `expected?` | `Disk{docId, diskHash, text, textInfo, diff?, version}` | `choice`: `inspect`/`showDiff`/`takeDisk`/`keepMine` (§6.1.3) |
 | `paste_image` | P2 | 편집기 붙여넣기 | `docId`, `rev`, `insertAt` | `{docId, rev, insertAt, markdown}` | §6.4 |
 | `copy_png` | P3a | 다이어그램 복사 | `pngBase64` | `()` | 디코드해 RGBA로 클립보드 쓰기 |
-| `export_file` | P3a | 다이어그램 저장 | `kind`, `suggestedName`, `dataBase64` | `{name}` | 대화상자 승인 필수, 저장된 파일명만 반환 |
+| `export_file` | P3a/P5 | 다이어그램·단일 HTML 저장 | `kind`, `suggestedName`, `dataBase64` | `{name}` | 대화상자 승인 필수(`svg`/`png`/`html`), 저장된 파일명만 반환 |
 | `ddl_to_erd` | P3b | SQL ERD 토글 | `sql`, `dialect?` | `ErdResult` | Rust ERD 모델 + `erDiagram` 원문 (§4.7) |
 | `open_external` | P1a | 외부 링크 | `url` | `()` | `http`, `https`, `mailto`만 |
 | `print_doc` | P1a | 인쇄 | — | `()` | 네이티브 인쇄 대화상자 (WKWebView `window.print()` 무시 대응) |
@@ -223,6 +223,10 @@ md-viewer/
 | `create_doc` | P4 | 트리 새 문서 | `dirRel`, `name` | `DocLoaded` | 현재 루트 안 배타 생성(`create_new`) 후 열기 |
 | `search_workspace` / `cancel_search` | P4 | 전체 검색 | `reqId`, `query` / `reqId` | `()` | 경량 역색인 + 스트리밍(`search://result`, `search://done`), 취소·교체 가능 |
 | `session_load` / `session_save` / `session_open_recent` | P4 | 시작·종료·상태 변경·최근 열기 | — / `SessionPatch` / `id` | `SessionView` / `()` / `OpenRequest` | 최근 파일·창·패널·스크롤 앵커·테마(전체 경로는 Rust만 보관) |
+| `get_backlinks` | P5 | 링크 패널·문서 열기 | `rel` | `BacklinksResult{rel, items, indexedDocs}` | 현재 문서를 가리키는 출처 문서·줄·앵커 목록(역색인 확장) |
+| `check_broken_links` / `cancel_link_check` | P5 | 링크 패널 깨진 링크 검사 | `reqId` | `BrokenLinksResult{reqId, cancelled, totalDocs, items}` / `()` | 존재하지 않는 파일·앵커(`#h-…`)·루트 밖 링크 검사, 취소 가능 |
+| `git_doc_diff` | P5 | 문서 열기·저장·외부 변경 | `docId` | `GitDiffResult{available, status, added, modified, deleted}` | 작업 트리 vs `HEAD`(시스템 `git` 고정 인자·셸 금지·타임아웃·크기 제한, 비저장소 조용히 숨김) |
+| `prepare_export_html` | P5 | 단일 HTML 내보내기 | `docId`, `title`, `bodyHtml`, `hasMath` | `PreparedHtml{html, embeddedImages, skippedImages}` | 스크립트·`mdlocal`·grant·절대 경로 제거, 로컬 이미지 data URI·KaTeX CSS/woff2 폰트 내장(라이트 기본) |
 
 **이벤트 (Rust → JS, `emit_to("main")`)**
 
@@ -237,6 +241,7 @@ md-viewer/
 | `workspace://status` | 워크스페이스 | `string` (감시 시작 실패 등) |
 | `open://request` | 앱 | `OpenRequest{requestId, name, folder}` (§8.1) |
 | `search://result` / `search://done` | 검색(P4) | `{reqId, hits}` / `{reqId, total, truncated, cancelled}` |
+| `workspace://links-updated` | 워크스페이스(P5) | `{}` (감시·저장 증분 갱신 완료 신호 → 백링크·깨진 링크 갱신) |
 
 ### 2.6 보안 모델
 
@@ -695,7 +700,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 | **P3a+ 읽기 화면 다듬기·결함 수정** | macOS 통과 / Windows 미검증 | ① `.claude/`·`.github/`·`.cursor/` 기본 표시·토글·`.git/` 항상 제외·숨김 폴더 열린 문서 외부 변경 반영, 새 루트 초기 스캔 중 1회 외부 변경 미유실 ② 하위 폴더 문서에서 복사한 `/경로#h-slug` 앵커 링크를 다른 하위 폴더 문서에서 눌러 해당 제목으로 스크롤·도착 강조, 편집 미리보기에서 줄 추가 후 섹션 원문 복사 일치 ③ `--root <dir>` 단독/파일/루트 밖 거부(§8.2 표) ④ 목차·앵커 사용자 이동 도착 강조·현재 제목 표시(한글 포함, §5.3 비충돌) ⑤ Mermaid `Ctrl/Cmd+휠` 확대 분리, 정상 렌더 상태에서 KaTeX·Mermaid 원문은 요청 시에만(오류·작성 중 예외) ⑥ 본문 폭 3단계(640/780/1080px) 화면·인쇄(`min(var(--doc-max-w), 100%)`) 공용 및 설정 유지 ⑦ `ui/app.css` `:root` 밖 하드코딩 색 0건, 라이트·다크 셸/문서 층 분리 ⑧ 아이콘 버튼 누름 영역 24×24 이상·`aria-label`·SVG만, 숨은·주요 동작의 메뉴/단축키 경로, `Cmd/Ctrl+Shift+\` 편집기 포커스 1회 동작 |
 | **P3b ERD** | macOS 통과 / Windows 미검증 | 기대값 표(§4.7): ① 일반 NOT NULL FK → `\|\|..o{` ② 일반 nullable FK → `\|o..o{` ③ NOT NULL UNIQUE 비식별 FK → `\|\|..o\|`, nullable UNIQUE 비식별 FK → `\|o..o\|`, 자식 PK 구성 식별 FK → `--`(예: PG/MySQL `\|\|--o\|`, SQLite 일반 `INT PK` `\|o--o\|`, SQLite `INTEGER PK`·`WITHOUT ROWID`·`STRICT` `\|\|--o\|`) ④ 복합 FK 1관계 및 복합 FK 진부분집합 UNIQUE(`o\|`) ⑤ 자기참조 ⑥ 두 테이블 사이 FK 2개 ⑦ 한글·인용 식별자·쉼표 SQL 타입(`NUMERIC(12, 2)`) ⑧ 미지원 구문 표시·정상 문장 보존·방언 자동 추정 ⑨ 모호 매핑 시 강조만 꺼짐, 원본 `erDiagram` 열 미지정 시 상세 안내 |
 | **P4 편의·배포** | macOS 기능·오프라인·크기 실측 통과 / 서명·공증·Windows 미검증 / 편집기 미니맵 결정 대기 | ① 네트워크 차단·빈 캐시에서 내장 기능(Mermaid, KaTeX 폰트, highlight.js, CM6) 각각 동작 ② 빠른 열기(`Cmd/Ctrl+K`), 전체 검색(요청 교체·취소 후 이전 `reqId` 결과 0건, 루트 전환 시 인덱스 폐기), 히스토리(뒤로/앞으로, 편집기 `Cmd+[`/`]` 비충돌), 세션 복원(명시 열기 우선), 복수 파일 열기 대기 목록, 상태 바 보강 ③ 편집기 미니맵 처리 확정(§12/§13 #4) ④ Windows 두 번째 실행 기존 창 열기·미저장 확인(P1a 단일 인스턴스 배포본 회귀) ⑤ 설치·제거 후 파일 연결 정리(설정·문서 확인, 실기는 Windows) ⑥ 실행 파일·설치기 크기 실측 기록 ⑦ 서명·공증 설정·안내 문서화(실제 서명·깨끗한 Mac 첫 실행은 인증서 확보 후) |
-| **P5 확장** | 미착수 | ① 1,000문서·100MB에서 인덱스 초기 구축 < 10초, 변경 반영 < 1초, 검색 중 UI 응답 유지(취소 가능) ② 시험 문서 집합의 깨진 파일·깨진 앵커·역링크·이름 변경 기대 목록 일치 ③ Git 변경 표시 기준 및 비저장소 동작(착수 전 결정) ④ 단일 HTML 내보내기: 앱 종료·오프라인 단독 열기에서 로컬 이미지·다이어그램 표시, 스크립트·`mdlocal`·grant·절대 경로 미포함 |
+| **P5 확장** | 진행 중 (Git 기본안 확인 필요) | ① 1,000문서·100MB에서 인덱스 초기 구축 < 10초, 변경 반영 < 1초, 검색·구축 중 UI 응답 유지(취소 가능) ② 시험 문서 집합의 깨진 파일·깨진 앵커(`#h-…`)·루트 밖 링크·백링크·이름 변경 기대 목록 일치 ③ Git 변경 표시(**기본안, 사용자 확인 필요**, §13 #13): 작업 트리 파일 대비 `HEAD`(시스템 `git` CLI, 셸 금지·고정 인자·루트 검증·시간/출력 제한), 추가·수정·삭제 블록을 본문 우측 여백에 표시(P3a 좌측 하이라이트와 색·위치 분리), 비저장소/`git` 미설치 시 조용히 숨김, 미추적 파일 "새 파일", 대용량(>2MB)·바이너리 생략 ④ 단일 HTML 내보내기: 앱 종료·오프라인 단독 열기에서 로컬 이미지(data URI)·Mermaid(정화 SVG)·KaTeX(렌더 HTML+CSS/woff2 폰트)·라이트 기본 테마 표시, `<script>`·`mdlocal`·grant·절대 경로 미포함 |
 
 **검색 인덱스 소유**: P4 전체 검색에서 경량 역색인(단어 → 문서·줄)을 도입하고, P5의 백링크와 깨진 링크 검사가 이를 재사용한다. 인덱스는 메모리에 두고, 감시 이벤트로 증분 갱신하며 루트 전환 시 즉시 폐기한다.
 
@@ -713,6 +718,13 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 ---
 
 ## 12. 변경 이력
+
+### P5 확장 계약·Git 변경 표시 기본안 추가 (2026-12-03)
+
+| 변경 | 근거 |
+|---|---|
+| §2.5에 P5 명령(`get_backlinks`, `check_broken_links`, `cancel_link_check`, `git_doc_diff`, `prepare_export_html`), `export_file`의 `html` 형식, `workspace://links-updated` 이벤트 추가 | P4 역색인(`search.rs`)을 확장한 링크 그래프·백링크·깨진 링크 검사, Git HEAD 변경 표시, 스크립트 없는 단일 HTML 내보내기 계약 명문화 |
+| §10 P5 ③ 및 §13 #13에 Git 변경 표시 **기본안(사용자 확인 필요)** 기록 | 새 의존성(`libgit2` 등) 없이 시스템 `git` CLI(셸 금지·고정 인자·루트 검증·타임아웃·출력 제한)로 작업 트리 대비 `HEAD`를 계산하고, 본문 우측 여백에 표시해 P3a 좌측 변경 하이라이트와 색·위치를 분리 |
 
 ### P4 편의·배포 구현 및 크기 실측 (2026-12-02)
 
@@ -844,6 +856,7 @@ CodeMirror 6.0.2의 단일 ESM 배포본을 고정했다. 미니맵 0.5.2의 번
 | 10 | Markdown UTI 인식(최소 지원 macOS) → `UTImportedTypeDeclarations` 필요 여부 | 깨끗한 Mac에서 파일 연결 | §9.2 |
 | 11 | Windows `ReplaceFileW` vs `MoveFileExW` 선택(권한·ACL·공유 위반 동작) | P2 저장 테스트 | §6.1.1 |
 | 12 | 실행 파일·설치기 크기 실측 ("초경량" 목표치 설정) | **macOS 실측 완료**(2026-12-02, Apple Silicon 릴리스 미서명): 실행 파일 `7.71 MiB`(8,088,944 B), `.app` `8.43 MiB`, `.app.tar.gz` `5.25 MiB`(5,501,719 B). Windows NSIS 설치기 실측 남음 (`docs/RELEASE.md`) | §9.3 |
+| 13 | P5 Git 변경 표시 기준·표시 방식(기본안) | **기본안 구현, 사용자 확인 필요**: 작업 트리 대비 `HEAD`(시스템 `git` CLI, 셸 금지·고정 인자·타임아웃·출력 제한), 우측 여백 바/삭제 표식(P3a 좌측 하이라이트와 분리), 비저장소·`git` 미설치 시 숨김, 미추적 파일 "새 파일", >2MB·바이너리 생략. 비교 기준(`HEAD` vs 인덱스/병합 베이스) 및 표시 위치 최종 확인 필요 | §10 P5 ③ |
 
 ---
 
