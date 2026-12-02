@@ -70,6 +70,7 @@ pub fn is_excluded_with_hidden(root: &Path, path: &Path, show_hidden: bool) -> b
 }
 
 /// 기본 숨김 정책 기준 제외 여부 (`show_hidden = false`).
+#[cfg(test)]
 pub fn is_excluded(root: &Path, path: &Path) -> bool {
     is_excluded_with_hidden(root, path, false)
 }
@@ -80,6 +81,7 @@ struct DirBuild {
     files: Vec<TreeNode>,
 }
 
+#[cfg(test)]
 pub fn scan(root: &Path) -> Tree {
     scan_with_options(root, false)
 }

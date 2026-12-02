@@ -335,9 +335,17 @@ const Editing = (() => {
     document.addEventListener('keydown',e => {
       if (!mod(e) || $('#choiceDialog').open || $('#editor').inert) return;
       const key = e.key.toLowerCase();
-      if (key === 'e') { e.preventDefault(); changeMode(); }
+      if (key === 'e' && !e.shiftKey) { e.preventDefault(); changeMode(); }
       if (key === 's') { e.preventDefault(); if (e.shiftKey) exclusive(() => save(true)); else save(); }
+      if (key === 'y' && e.shiftKey && visible) { e.preventDefault(); sync = !sync; $('#btnSync').setAttribute('aria-pressed', String(sync)); }
     },true);
+  }
+
+  function clearFindHighlights() {
+    if (typeof CSS !== 'undefined' && CSS.highlights) {
+      CSS.highlights.delete('mdv-find');
+      CSS.highlights.delete('mdv-find-current');
+    }
   }
 
   function initFind() {
@@ -345,6 +353,7 @@ const Editing = (() => {
     function find(direction) {
       const query = $('#findText').value;
       const matches = [];
+      clearFindHighlights();
       if (query && state.doc) {
         const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), 'giu');
         if (inEditor) {
@@ -374,14 +383,24 @@ const Editing = (() => {
       if (index < 0) return;
       if (inEditor) { Editor.select(...matches[index]); $('#findText').focus(); }
       else {
-        const [first, start, last, end] = matches[index], range = new Range();
-        range.setStart(first,start); range.setEnd(last,end);
-        const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
-        first.parentElement.scrollIntoView({block:'center'});
+        const ranges = matches.map(([f, s, l, en]) => {
+          const r = new Range();
+          r.setStart(f, s);
+          r.setEnd(l, en);
+          return r;
+        });
+        if (typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight !== 'undefined') {
+          const others = ranges.filter((_, i) => i !== index);
+          if (others.length) CSS.highlights.set('mdv-find', new Highlight(...others));
+          CSS.highlights.set('mdv-find-current', new Highlight(ranges[index]));
+        } else {
+          const sel = getSelection(); sel.removeAllRanges(); sel.addRange(ranges[index]);
+        }
+        matches[index][0].parentElement.scrollIntoView({block:'center'});
       }
     }
     document.addEventListener('keydown',e => {
-      if (e.key === 'Escape') $('#findBar').hidden = true;
+      if (e.key === 'Escape') { $('#findBar').hidden = true; clearFindHighlights(); }
       if (!mod(e) || e.shiftKey || e.key.toLowerCase() !== 'f' || $('#choiceDialog').open || !state.doc) return;
       inEditor = visible && $('#editor').contains(e.target);
       if (inEditor && Editor.isCM()) return;
@@ -390,7 +409,7 @@ const Editing = (() => {
     $('#findBar').onsubmit = e => { e.preventDefault(); find(1); };
     $('#findPrev').onclick = () => find(-1);
     $('#findText').oninput = () => { index = -1; find(1); };
-    $('#findClose').onclick = () => { $('#findBar').hidden = true; };
+    $('#findClose').onclick = () => { $('#findBar').hidden = true; clearFindHighlights(); };
   }
-  return {init,adopt,refresh,toggle,save,external,transition,applySaved,pasteAtCursor,value,ask,preview};
+  return {init,adopt,refresh,toggle,save,external,transition,applySaved,pasteAtCursor,value,ask,preview,isEditing:()=>visible,toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
 })();

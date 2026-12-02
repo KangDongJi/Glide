@@ -15,6 +15,11 @@ const Enhance = (() => {
   let rightManual = null; // 사용자가 직접 열거나 닫은 상태
   let minimapTimer = null;
   let spyRaf = 0;
+  let arrivedEl = null;
+  let arrivedTimer = null;
+  let spyLockUntil = 0;
+  let lockedHeading = null;
+  let activeHeading = null;
 
   async function copyText(text, okMsg) {
     try {
@@ -38,8 +43,19 @@ const Enhance = (() => {
     b.className = cls;
     b.textContent = label;
     if (title) b.title = title;
+    b.setAttribute('aria-label', title || label);
     b.onclick = onClick;
     return b;
+  }
+
+  function makeSvg(symbolId, cls) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    if (cls) svg.setAttribute('class', cls);
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', `#${symbolId}`);
+    svg.appendChild(use);
+    return svg;
   }
 
   function parseRange(el) {
@@ -210,6 +226,26 @@ const Enhance = (() => {
         strict: 'ignore',
       });
       el.classList.add('math-rendered');
+      el.classList.remove('math-show-source');
+      el.dataset.mathSourceVisible = '0';
+      el.title = '더블클릭해 수식 원문 보기';
+      // 원문 보기는 사용자가 명시적으로 요청(더블클릭)할 때만 전환한다 (SPEC §10 P3a+)
+      if (!el._mathSrcBound) {
+        el._mathSrcBound = true;
+        el.addEventListener('dblclick', (e) => {
+          e.stopPropagation();
+          const curRaw = el.dataset.mathRaw || '';
+          if (el.dataset.mathSourceVisible === '1') {
+            renderMathEl(el, curRaw);
+          } else {
+            el.dataset.mathSourceVisible = '1';
+            el.classList.remove('math-rendered');
+            el.classList.add('math-show-source');
+            el.textContent = curRaw;
+            el.title = '더블클릭해 수식 렌더링 보기';
+          }
+        });
+      }
     } catch {
       el.textContent = raw;
     }
@@ -317,6 +353,52 @@ const Enhance = (() => {
     return slice.join('\n').trimEnd();
   }
 
+  function toggleSectionFold(h) {
+    if (!h) return false;
+    const folded = h.classList.toggle('sec-folded');
+    const btn = h.querySelector('.sec-fold');
+    if (btn) btn.setAttribute('aria-expanded', String(!folded));
+    for (const sib of sectionSiblings(h)) {
+      sib.classList.toggle('sec-hidden', folded);
+      // 중첩된 접기 상태 정리
+      if (!folded && sib.classList.contains('sec-folded')) {
+        for (const nested of sectionSiblings(sib)) nested.classList.add('sec-hidden');
+      }
+    }
+    return folded;
+  }
+
+  function unfoldHeading(el) {
+    if (!el || !el.classList.contains('sec-hidden')) return;
+    let cur = el.previousElementSibling;
+    const targetLv = headingLevel(el) || 7;
+    let minLv = targetLv;
+    const toUnfold = [];
+    while (cur) {
+      const lv = headingLevel(cur);
+      if (lv > 0 && lv < minLv) {
+        if (cur.classList.contains('sec-folded')) toUnfold.push(cur);
+        minLv = lv;
+        if (lv === 1) break;
+      }
+      cur = cur.previousElementSibling;
+    }
+    for (const h of toUnfold.reverse()) toggleSectionFold(h);
+  }
+
+  function copySection(h, doc) {
+    if (!h) return;
+    const md = sectionMarkdown(h, state.doc?.text || doc?.text || '');
+    copyText(md, '섹션 원문을 복사했습니다');
+  }
+
+  function copySectionAnchor(h, doc) {
+    if (!h) return;
+    const rel = state.doc?.rel || doc?.rel || '';
+    const ref = h.id ? `${rel}#${h.id}` : rel;
+    copyText(ref, `앵커 링크 복사: ${ref}`);
+  }
+
   function enhanceSections(root, doc) {
     const headings = [...root.children].filter((el) => {
       const lv = headingLevel(el);
@@ -327,32 +409,26 @@ const Enhance = (() => {
       tools.className = 'sec-tools';
       tools.setAttribute('contenteditable', 'false');
 
-      const btnFold = makeBtn('▾', '섹션 접기/펼치기', (e) => {
-        e.stopPropagation();
-        const folded = h.classList.toggle('sec-folded');
-        btnFold.textContent = folded ? '▸' : '▾';
-        btnFold.setAttribute('aria-expanded', String(!folded));
-        for (const sib of sectionSiblings(h)) {
-          sib.classList.toggle('sec-hidden', folded);
-          // 중첩된 접기 상태 정리
-          if (!folded && sib.classList.contains('sec-folded')) {
-            for (const nested of sectionSiblings(sib)) nested.classList.add('sec-hidden');
-          }
-        }
-      }, 'sec-btn');
+      const btnFold = document.createElement('button');
+      btnFold.type = 'button';
+      btnFold.className = 'sec-btn sec-fold';
+      btnFold.title = '섹션 접기/펼치기';
+      btnFold.setAttribute('aria-label', '섹션 접기/펼치기');
       btnFold.setAttribute('aria-expanded', 'true');
+      btnFold.appendChild(makeSvg('i-chevron', 'sec-ico'));
+      btnFold.onclick = (e) => {
+        e.stopPropagation();
+        toggleSectionFold(h);
+      };
 
       const btnCopySec = makeBtn('섹션 복사', '이 섹션의 Markdown 원문 복사', (e) => {
         e.stopPropagation();
-        const md = sectionMarkdown(h, state.doc?.text || doc?.text || '');
-        copyText(md, '섹션 원문을 복사했습니다');
+        copySection(h, doc);
       }, 'sec-btn');
 
       const btnAnchor = makeBtn('앵커', '상대경로#앵커 링크 복사', (e) => {
         e.stopPropagation();
-        const rel = state.doc?.rel || doc?.rel || '';
-        const ref = h.id ? `${rel}#${h.id}` : rel;
-        copyText(ref, `앵커 링크 복사: ${ref}`);
+        copySectionAnchor(h, doc);
       }, 'sec-btn');
 
       tools.append(btnFold, btnCopySec, btnAnchor);
@@ -463,6 +539,74 @@ const Enhance = (() => {
     else clearMinimap();
   }
 
+  function setActiveTocHeading(targetHeading) {
+    activeHeading = targetHeading || null;
+    const toc = document.getElementById('tocPane');
+    if (!toc) return;
+    const links = toc.querySelectorAll('.toc-link');
+    let activeLink = null;
+    for (const l of links) {
+      const on = !!targetHeading && l._heading === targetHeading;
+      l.classList.toggle('active', on);
+      if (on) {
+        l.setAttribute('aria-current', 'location');
+        activeLink = l;
+      } else {
+        l.removeAttribute('aria-current');
+      }
+    }
+    if (activeLink && isRightVisible() && rightTab === 'toc') {
+      try { activeLink.scrollIntoView({ block: 'nearest' }); } catch {}
+    }
+  }
+
+  /** 사용자 이동(목차·앵커·상대 링크 #fragment)에만 도착 제목을 강조하고 목차 현재 제목을 갱신한다.
+   *  외부 변경 §5.3 스크롤 앵커 복원에서는 호출하지 않는다. */
+  function navigateToHeading(el, opts = {}) {
+    if (!el || !el.isConnected) return null;
+    unfoldHeading(el);
+    el.scrollIntoView({ behavior: opts.instant ? 'auto' : 'smooth', block: 'start' });
+    if (opts.highlight !== false) {
+      if (arrivedEl && arrivedEl !== el) arrivedEl.classList.remove('heading-arrived');
+      clearTimeout(arrivedTimer);
+      el.classList.remove('heading-arrived');
+      // 같은 제목으로 재이동해도 강조가 다시 보이도록 강제 리플로우 없이 다음 프레임 적용 가능하지만 즉시 클래스 부여
+      el.classList.add('heading-arrived');
+      arrivedEl = el;
+      arrivedTimer = setTimeout(() => {
+        el.classList.remove('heading-arrived');
+        if (arrivedEl === el) arrivedEl = null;
+      }, 1800);
+    }
+    if (headingLevel(el) > 0) {
+      lockedHeading = el;
+      spyLockUntil = Date.now() + 650;
+      setActiveTocHeading(el);
+    }
+    return el;
+  }
+
+  function findFragmentTarget(fragment) {
+    if (!fragment) return null;
+    let id = fragment;
+    try { id = decodeURIComponent(id); } catch { /* 잘못된 퍼센트 인코딩은 원문 그대로 */ }
+    const doc = document.getElementById('doc');
+    if (!doc) return null;
+    const direct = document.getElementById(id);
+    if (direct && doc.contains(direct)) return direct;
+    if (!id.startsWith('h-')) {
+      const prefixed = document.getElementById('h-' + id);
+      if (prefixed && doc.contains(prefixed)) return prefixed;
+    }
+    return null;
+  }
+
+  function navigateToFragment(fragment, opts = {}) {
+    const el = findFragmentTarget(fragment);
+    if (!el) return null;
+    return navigateToHeading(el, opts);
+  }
+
   function renderToc() {
     const toc = document.getElementById('tocPane');
     const body = document.getElementById('docBody');
@@ -470,6 +614,7 @@ const Enhance = (() => {
     toc.replaceChildren();
     const headings = [...body.querySelectorAll('h1, h2, h3, h4')];
     if (!headings.length) {
+      activeHeading = null;
       const p = document.createElement('p');
       p.className = 'muted side-empty';
       p.textContent = '제목이 없습니다';
@@ -490,7 +635,8 @@ const Enhance = (() => {
       clone.querySelectorAll('.sec-tools, .anchor').forEach((n) => n.remove());
       btn.textContent = (clone.textContent || '').trim();
       btn.dataset.targetId = h.id || '';
-      btn.onclick = () => h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      btn._heading = h;
+      btn.onclick = () => navigateToHeading(h);
       li.appendChild(btn);
       ul.appendChild(li);
     }
@@ -501,17 +647,30 @@ const Enhance = (() => {
   function updateTocSpy() {
     const content = document.getElementById('content');
     const body = document.getElementById('docBody');
-    const toc = document.getElementById('tocPane');
-    if (!content || !body || !toc || !isRightVisible()) return;
-    const top = content.getBoundingClientRect().top + 24;
-    const headings = [...body.querySelectorAll('h1, h2, h3, h4')];
-    let activeIdx = -1;
+    if (!content || !body) return;
+    const headings = [...body.querySelectorAll('h1, h2, h3, h4')].filter((h) => !h.classList.contains('sec-hidden'));
+    if (!headings.length) {
+      setActiveTocHeading(null);
+      return;
+    }
+    if (Date.now() < spyLockUntil && lockedHeading && lockedHeading.isConnected && !lockedHeading.classList.contains('sec-hidden')) {
+      setActiveTocHeading(lockedHeading);
+      return;
+    }
+    const top = content.getBoundingClientRect().top + 64;
+    let activeIdx = 0;
     for (let i = 0; i < headings.length; i++) {
       if (headings[i].getBoundingClientRect().top <= top) activeIdx = i;
       else break;
     }
-    const links = toc.querySelectorAll('.toc-link');
-    links.forEach((l, i) => l.classList.toggle('active', i === activeIdx));
+    setActiveTocHeading(headings[activeIdx]);
+  }
+
+  function currentSectionHeading() {
+    const body = document.getElementById('docBody');
+    if (!body) return null;
+    if (activeHeading && activeHeading.isConnected && headingLevel(activeHeading) <= 3) return activeHeading;
+    return body.querySelector('h1[data-sourcepos], h2[data-sourcepos], h3[data-sourcepos]');
   }
 
   function clearMinimap() {
@@ -696,7 +855,7 @@ const Enhance = (() => {
       }, { passive: true });
     }
 
-    // 단축키: Cmd/Ctrl+Shift+\ (우측 패널), F7 / Shift+F7 (다음/이전 변경점)
+    // 단축키: Cmd/Ctrl+Shift+\ (우측 패널), Cmd/Ctrl+Shift+B (꼬리 추적), F7 / Shift+F7 (다음/이전 변경점)
     document.addEventListener('keydown', (e) => {
       if (document.getElementById('choiceDialog')?.open) return;
       if (e.key === 'F7') {
@@ -705,6 +864,9 @@ const Enhance = (() => {
       } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === '\\') {
         e.preventDefault();
         toggleRightPanel();
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setTailFollow(!tailFollow);
       }
     });
 
@@ -723,6 +885,13 @@ const Enhance = (() => {
     toggleRightPanel,
     setRightTab,
     isRightVisible,
+    navigateToHeading,
+    navigateToFragment,
+    updateTocSpy,
+    currentSectionHeading,
+    toggleCurrentSectionFold: () => toggleSectionFold(currentSectionHeading()),
+    copyCurrentSection: () => copySection(currentSectionHeading(), state.doc),
+    copyCurrentSectionAnchor: () => copySectionAnchor(currentSectionHeading(), state.doc),
     tableToTsv,
     tableToMarkdown,
     sectionMarkdown,

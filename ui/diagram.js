@@ -53,6 +53,14 @@ const Diagram = (() => {
     }
   }
 
+  function cssVar(name, fallback) {
+    try {
+      const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      if (v) return v;
+    } catch {}
+    return fallback;
+  }
+
   function mermaidConfig(theme, htmlLabels = true) {
     const dark = theme === 'dark';
     return {
@@ -61,22 +69,14 @@ const Diagram = (() => {
       suppressErrorRendering: true,
       theme: dark ? 'dark' : 'default',
       flowchart: { htmlLabels },
-      themeVariables: dark ? {
-        background: '#181a27',
-        primaryColor: '#252842',
-        primaryTextColor: '#e8e9f3',
-        primaryBorderColor: '#8e90ff',
-        lineColor: '#7d829c',
-        secondaryColor: '#1f2235',
-        tertiaryColor: '#1b1d2b',
-      } : {
-        background: '#ffffff',
-        primaryColor: '#f1f1fd',
-        primaryTextColor: '#1a1b2b',
-        primaryBorderColor: '#5b5bd6',
-        lineColor: '#5c6078',
-        secondaryColor: '#f6f6fa',
-        tertiaryColor: '#f9f9fc',
+      themeVariables: {
+        background: cssVar('--doc-bg', ''),
+        primaryColor: cssVar('--shell-panel', ''),
+        primaryTextColor: cssVar('--doc-text', ''),
+        primaryBorderColor: cssVar('--accent', ''),
+        lineColor: cssVar('--doc-text-muted', ''),
+        secondaryColor: cssVar('--shell-sidebar', ''),
+        tertiaryColor: cssVar('--doc-code-block-bg', ''),
       },
     };
   }
@@ -146,7 +146,7 @@ const Diagram = (() => {
 
   async function renderToPngBase64(card) {
     const theme = effectiveTheme();
-    const bg = theme === 'dark' ? '#14151f' : '#ffffff';
+    const bg = cssVar('--doc-bg', theme === 'dark' ? 'Canvas' : 'Canvas');
     const tryRaster = (svgStr, box) => new Promise((resolve, reject) => {
       const scale = Math.min(2, 4096 / Math.max(box.width || 1, box.height || 1));
       const w = Math.max(1, Math.round(box.width * scale));
@@ -204,8 +204,11 @@ const Diagram = (() => {
     const svgEl = card.querySelector('.mermaid-stage > svg');
     if (!svgEl || !card.isConnected) return null;
     try {
+      // 일반 휠은 페이지 스크롤로 두고, 확대·축소는 Ctrl/Cmd+휠로만 동작한다 (SPEC §10 P3a+ ⑤)
       card._pz = window.svgPanZoom(svgEl, {
         zoomEnabled: true,
+        mouseWheelZoomEnabled: false,
+        dblClickZoomEnabled: false,
         panEnabled: true,
         controlIconsEnabled: false,
         fit: true,
@@ -248,8 +251,8 @@ const Diagram = (() => {
       title.textContent = '다이어그램 전체화면';
       const tools = document.createElement('div');
       tools.className = 'diagram-modal-tools';
-      const btnIn = makeBtn('+', '확대', () => dialog._pz?.zoomIn());
-      const btnOut = makeBtn('−', '축소', () => dialog._pz?.zoomOut());
+      const btnIn = makeIconBtn('i-plus', '확대', () => dialog._pz?.zoomIn());
+      const btnOut = makeIconBtn('i-minus', '축소', () => dialog._pz?.zoomOut());
       const btnReset = makeBtn('1:1', '리셋', () => { dialog._pz?.resetZoom(); dialog._pz?.resetPan(); dialog._pz?.fit(); dialog._pz?.center(); });
       const btnClose = makeBtn('닫기', '닫기 (Esc)', () => dialog.close());
       tools.append(btnIn, btnOut, btnReset, btnClose);
@@ -296,6 +299,23 @@ const Diagram = (() => {
     b.className = 'blk-btn';
     b.textContent = label;
     b.title = title;
+    b.setAttribute('aria-label', title || label);
+    b.onclick = onClick;
+    return b;
+  }
+
+  function makeIconBtn(symbolId, title, onClick) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'blk-btn icon-sm';
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', `#${symbolId}`);
+    svg.appendChild(use);
+    b.appendChild(svg);
     b.onclick = onClick;
     return b;
   }
@@ -388,8 +408,8 @@ const Diagram = (() => {
     svgEl.removeAttribute('style');
 
     const actions = card.querySelector('.blk-actions');
-    const btnIn = makeBtn('+', '확대', () => ensurePanZoom(card)?.zoomIn());
-    const btnOut = makeBtn('−', '축소', () => ensurePanZoom(card)?.zoomOut());
+    const btnIn = makeIconBtn('i-plus', '확대 (Ctrl/Cmd+휠)', () => ensurePanZoom(card)?.zoomIn());
+    const btnOut = makeIconBtn('i-minus', '축소 (Ctrl/Cmd+휠)', () => ensurePanZoom(card)?.zoomOut());
     const btnReset = makeBtn('1:1', '줌·팬 리셋', () => { ensurePanZoom(card); resetCardZoom(card); });
     const btnFull = makeBtn('전체화면', '전체화면 보기', () => openFullscreen(card));
     const btnSrc = makeBtn('원문', '다이어그램 원문 보기', () => {
@@ -435,11 +455,22 @@ const Diagram = (() => {
     });
     actions.replaceChildren(btnIn, btnOut, btnReset, btnFull, btnSrc, btnSvg, btnPng, btnCopyPng);
 
-    // 휠·드래그 시 즉시 svg-pan-zoom 활성화 (대량 다이어그램 초기 비용 절감)
+    // 드래그 팬 준비 + 휠 확대는 Ctrl/Cmd를 누를 때만 (일반 휠은 페이지 스크롤, SPEC §10 P3a+ ⑤)
     if (!card._pzBound) {
       card._pzBound = true;
-      stage.addEventListener('pointerenter', () => ensurePanZoom(card), { passive: true });
-      stage.addEventListener('wheel', () => ensurePanZoom(card), { passive: true });
+      stage.addEventListener('pointerdown', () => ensurePanZoom(card), { passive: true });
+      stage.addEventListener('wheel', (e) => {
+        if (!(e.ctrlKey || e.metaKey)) return;
+        e.preventDefault();
+        const pz = ensurePanZoom(card);
+        if (!pz) return;
+        const rect = stage.getBoundingClientRect();
+        const pt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+        const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+        if (typeof pz.zoomAtPointBy === 'function') pz.zoomAtPointBy(factor, pt);
+        else if (e.deltaY < 0) pz.zoomIn();
+        else pz.zoomOut();
+      }, { passive: false });
     }
     if (panObserver) panObserver.observe(card);
     activeCards.add(card);

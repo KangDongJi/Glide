@@ -4,15 +4,43 @@
 const DocTree = (() => {
   let data = null;               // { rootName, nodes, truncated }
   let activeRel = '';
+  let showHidden = false;
   let onOpen = () => {};
+  let onToggleHidden = () => {};
   const collapsed = new Set();
   const INDENT_BASE = 8, INDENT = 16;   // 행 들여쓰기(px)   // 접은 폴더 rel (기본: 모두 펼침)
 
   function init(opts) {
     onOpen = opts.onOpen;
+    if (typeof opts.onToggleHidden === 'function') onToggleHidden = opts.onToggleHidden;
     document.getElementById('treeFilter').addEventListener('input', render);
     document.getElementById('tree').addEventListener('keydown', onKey);
+    const btnHidden = document.getElementById('btnHiddenDirs');
+    if (btnHidden) btnHidden.onclick = () => toggleShowHidden();
+    let savedHidden = false;
+    try { savedHidden = localStorage.getItem('mdv.showHidden') === '1'; } catch {}
+    setShowHidden(savedHidden, savedHidden);
     initResize();
+  }
+
+  function setShowHidden(on, notify = true) {
+    showHidden = !!on;
+    const btn = document.getElementById('btnHiddenDirs');
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(showHidden));
+      btn.querySelector('use')?.setAttribute('href', showHidden ? '#i-eye' : '#i-eye-off');
+      const base = showHidden ? '숨김 폴더 숨기기' : '숨김 폴더 표시';
+      btn.setAttribute('aria-label', base);
+      btn.title = btn.dataset.shortcut && typeof shortcutLabel === 'function'
+        ? `${base} (${shortcutLabel(btn.dataset.shortcut)})`
+        : base;
+    }
+    try { localStorage.setItem('mdv.showHidden', showHidden ? '1' : '0'); } catch {}
+    if (notify) onToggleHidden(showHidden);
+  }
+
+  function toggleShowHidden() {
+    setShowHidden(!showHidden, true);
   }
 
   function setData(tree) { data = tree; render(); }
@@ -184,5 +212,5 @@ const DocTree = (() => {
     } catch {}
   }
 
-  return { init, setData, setActive };
+  return { init, setData, setActive, setShowHidden, toggleShowHidden, isShowHidden: () => showHidden };
 })();
