@@ -39,6 +39,8 @@ UI(`ui/`): `app.js`(상태·이벤트·SelfTest), `viewer.js`(앵커 캡처/복�
 
 ## 3. 다음 작업 (우선순위 순)
 
+> **진행 원칙 (2026-12-02 결정)**: MVP는 `SPEC.md` §1~§13의 **P1a~P5**까지다. 기존 스펙 기준 개발을 먼저 끝내고, 추가 개발(P6, `SPEC.md` §14)은 MVP 완료 후 착수한다. 전체 순서는 [`docs/plan-v3.2-additions.md`](plan-v3.2-additions.md) §2(1단계 MVP A1~A8 → 2단계 P6).
+
 ### 3.1 P2 편집 구현과 남은 검증 (SPEC §10 P2)
 
 - `Cmd/Ctrl+E`로 CodeMirror 6 분할 편집, 120ms 미리보기, 양방향 스크롤 연동을 사용한다. `Cmd/Ctrl+F`는 포커스에 따라 편집기 또는 본문을 검색한다. 편집기 미니맵은 별도 모듈 의존성이 있어 P4로 이관했다(§12).
@@ -55,7 +57,7 @@ UI(`ui/`): `app.js`(상태·이벤트·SelfTest), `viewer.js`(앵커 캡처/복�
 - **Windows 실기 검증**(P1a·P1b): 개발 NSIS 설치기, `.md`/`.markdown` 콜드·웜 열기, single-instance 정확히 한 번 전달, `http://mdlocal.localhost` 이미지. macOS에서는 할 수 없다.
 - P1b 연속 쓰기 시험은 20초로 돌렸다. 스펙 문구는 2분이다: `python3 -I scripts/p1b_acceptance.py --burst-seconds 120`.
 - `SPEC.md` §13의 남은 확인 항목(#2 yaml-rust2 RustSec 재확인, #3 Mermaid 패치 버전, #5 CSP, #8~#15).
-- **추가 작업 목록**: 2026-12-02 논의한 신규 기능(P3c·P3d·P4 탭 초안과 스펙 미반영 후보)은 §7에 정리했다. 그중 **rename 방식 외부 저장 시험(§7.2 첫 항목)**은 현재 기능의 검증이라 먼저 한다.
+- **MVP 이후 추가 개발**: 2026-12-02 논의한 신규 기능은 `SPEC.md` §14(P6a~P6c)와 이 문서 §7에 있다. **MVP(P5)까지 끝낸 뒤** 착수한다. 단, rename 방식 저장의 범위 보강 시험(삭제 후 재생성 등)은 기존 P1b 완료 기준의 보강이라 MVP 단계(A3)에서 한다.
 
 ## 4. 알려진 함정 (실제로 겪은 것)
 
@@ -90,27 +92,30 @@ UI(`ui/`): `app.js`(상태·이벤트·SelfTest), `viewer.js`(앵커 캡처/복�
 | ~~낮음~~ **해결** | `devtools/preview/mock-tauri.js` | `render_preview`·`save_doc` 응답 필드 누락 | `render_preview`에 `frontmatter`, `save_doc`에 증가 `version`·`textInfo` 추가 (`jsc` 검증, `86ff466`) |
 | 확인 필요 | `watcher.rs`, `tree.rs` | Windows `\\?\` 정규 경로와 notify 이벤트 경로 비교 | Windows 실기 확인 |
 
-## 7. 추가 작업 (2026-12-02 논의)
+## 7. MVP 이후 추가 개발 (2026-12-02 논의, `SPEC.md` §14)
+
+> MVP(P1a~P5) 완료 전에는 착수하지 않는다.
 
 배경: 비슷한 데스크톱 Markdown 편집기 ColaMD(`github.com/marswaveai/ColaMD`, Electron·MIT, 에이전트 편집 실시간 반영이 핵심)를 조사하고, md-viewer에 더할 기능을 정리했다. ColaMD의 외부 변경 반영·저장 안전성·복구 사본·CRLF 보존은 이미 SPEC §6.1~6.3이 더 엄격하게 다루므로 제외했다. ColaMD 저장소는 README가 보이는 페이지만 읽었고 코드는 보지 않았다.
 
-**구체화 계획**: 작업 단위·순서·시험·열린 질문은 [`docs/plan-v3.2-additions.md`](plan-v3.2-additions.md)에 있다. rename 저장은 이미 P1b ③(`os.replace`)에서 시험 중임을 확인했고, 남은 범위는 삭제 후 재생성·Windows·심볼릭 링크다.
+**계획·스펙**: 작업 단위·순서·시험은 [`docs/plan-v3.2-additions.md`](plan-v3.2-additions.md), 스펙은 `SPEC.md` §14(본문 §1~§13과 분리). Antigravity 검토(`reviews/agy-plan-v3.2-review.md`, "수정 후 확정")의 지적 사항은 §14에 반영했다. rename 저장은 이미 P1b ③(`os.replace`)에서 시험 중이며, 남은 범위(삭제 후 재생성·Windows·심볼릭 링크)는 MVP 단계에서 보강한다.
 
-**원칙**: 아래 7.2 항목은 구현 전에 `SPEC.md`에 먼저 넣고 §12에 근거를 남긴다(AGENTS.md). 7.1 항목은 이미 v3.2 초안으로 들어가 있으나 **검토 전 초안**이다.
+**원칙**: 아래 7.2 후보는 착수 전에 `SPEC.md` §14.10에서 먼저 상세화하고 §12에 근거를 남긴다(AGENTS.md).
 
-### 7.1 스펙 초안 작성 완료 → 검토·구현 대기
+### 7.1 스펙 작성 완료 (SPEC §14) → MVP 후 구현
 
-| 우선 | 항목 | SPEC | 단계 | 선행·주의 |
-|---|---|---|---|---|
-| 1 | 외부 변경 타임라인 (메모리 전용, 작성 묶음, 되돌리기는 `Dirty`로만) | §5.6 | P3c | §5.2 작성 중 감지, §5.5 Diff 하이라이트(P3a) |
-| 2 | 읽기 모드 체크박스 토글 (`toggle_task`, 1바이트 교체 + §6.1.1 저장 절차) | §5.7 | P3c | §13 #14 (`disabled` 체크박스 클릭 가로채기, WKWebView·WebView2) |
-| 3 | 외부 편집기로 해당 줄 열기 (`open_in_editor`, 고정 편집기 목록) | §8.3 | P3c | §13 #13 (VS Code·Cursor·Zed URL 스킴 실측). JS용 opener 허용 스킴은 늘리지 않음 |
-| 4 | 플로차트 도구 (검색·이동, 상류·하류 강조, 구조 점검, 방향 전환, 원문 위치) | §4.8 | P3d | P3b Mermaid 어댑터, §13 #15 (Mermaid 파싱 결과 공개 API) |
-| 5 | 문서 탭 (같은 루트 안, 최대 20개, 배경 탭, 탭 전환 시 미저장 확인 없음) | §8.4, §2.5·§2.7·§6.2·§8.1의 "탭 도입 후" | P4 | IPC 규칙·상태 모델이 바뀜. P2 수용 시험 ④ 등을 탭 기준으로 다시 작성. `state.rs`의 `docs.clear()` 제거 |
+| 단계 | 항목 | SPEC | 선행·주의 |
+|---|---|---|---|
+| P6 선행 | Diff 공통 함수, 문서별 `WritingTracker`, OS 경로 정규화, 같은 바이트 재생성 시 `Missing` 해제 | §14.6 | |
+| P6a | 읽기 모드 체크박스 토글 | §14.2 | §14.8 #2 (클릭 가로채기·키보드, WKWebView·WebView2) |
+| P6a | 외부 편집기로 해당 줄 열기 | §14.3 | §14.8 #1 (편집기 URL 스킴 실측). JS용 opener 허용 스킴은 늘리지 않음 |
+| P6a | 외부 변경 타임라인 | §14.1 | P3a Diff 하이라이트·우측 패널 |
+| P6b | 플로차트 도구 | §14.4 | P3b Mermaid 어댑터, §14.8 #3 |
+| P6c | 문서 탭 | §14.5 | P4 세션. IPC 규칙·상태 모델이 바뀜(§14.7). P2 수용 시험 ④ 등을 탭 기준으로 다시 작성 |
 
-- 새 명령(`timeline_list`, `timeline_diff`, `timeline_text`, `toggle_task`, `open_in_editor`, `close_doc`)은 `build.rs`·`main.rs`·`capabilities/main.json` 세 곳과 `devtools/preview/mock-tauri.js`에 모두 등록한다.
+- 새 명령은 §14.6 표대로 `build.rs`·`main.rs`·`capabilities/main.json`·`devtools/preview/mock-tauri.js` 네 곳에 등록한다.
 
-### 7.2 스펙 미반영 후보 (먼저 SPEC에 추가할 것)
+### 7.2 그 밖의 후보 (SPEC §14.10, 착수 전 상세화)
 
 | 우선 | 항목 | 내용 | 근거·메모 |
 |---|---|---|---|
@@ -129,5 +134,5 @@ UI(`ui/`): `app.js`(상태·이벤트·SelfTest), `viewer.js`(앵커 캡처/복�
 ### 7.3 따라 하지 않기로 한 것
 - **WYSIWYG 편집**: SPEC §0 비목표. 읽기/편집 분리로 원본 바이트를 지키는 설계를 유지한다.
 - **로컬 이미지 `file://` 직접 사용**: `mdlocal://`과 루트 제한(§2.4, §2.6)을 유지한다.
-- **탭마다 다른 루트, 여러 창**: grant·감시 모델이 복잡해져 §8.4 범위 밖.
-- **서브그래프 접기, 다른 다이어그램 유형 전용 도구**: §4.8 범위 밖.
+- **탭마다 다른 루트, 여러 창**: grant·감시 모델이 복잡해져 SPEC §14.5 범위 밖.
+- **서브그래프 접기, 다른 다이어그램 유형 전용 도구**: SPEC §14.4 범위 밖.
