@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod edit;
+mod erd;
 mod export;
 mod paste;
 mod save;
@@ -48,9 +49,11 @@ fn main() {
             edit::paste_image,
             export::copy_png,
             export::export_file,
+            erd::ddl_to_erd,
             commands::open_link,
             commands::open_folder,
             commands::open_in_root,
+            commands::set_show_hidden,
             commands::pick_folder,
             commands::pick_open,
             commands::open_external,

@@ -13,6 +13,7 @@
 <script src="vendor/mermaid/mermaid.min.js" defer></script>
 <script src="viewer.js" defer></script>
 <script src="diagram.js" defer></script>
+<script src="erd.js" defer></script>
 <script src="enhance.js" defer></script>
 <script src="tree.js" defer></script>
 <script src="editor.js" defer></script>
@@ -38,6 +39,14 @@
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.01"/></symbol>
   <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></symbol>
   <symbol id="i-tail" viewBox="0 0 24 24"><path d="M12 4v13"/><path d="M7 12l5 5 5-5"/><path d="M5 20h14"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-width" viewBox="0 0 24 24"><path d="M4 6v12M20 6v12M8 12h8"/><path d="M10 9l-2 3 2 3M14 9l2 3-2 3"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 5.1A10.5 10.5 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2"/><path d="M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7c1.6 0 3-.3 4.3-.9"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
 </svg>
 <div class="app">
   <header class="toolbar">
@@ -51,28 +60,39 @@
     <span class="status" id="status"></span>
     <div id="diffTools" class="diff-tools" hidden>
       <button id="btnDiffToggle" class="pill diff-pill" aria-pressed="true" title="변경 하이라이트 토글">변경 0곳</button>
-      <button id="btnDiffPrev" class="icon-btn" title="이전 변경점 (Shift+F7)" aria-label="이전 변경점">↑</button>
-      <button id="btnDiffNext" class="icon-btn" title="다음 변경점 (F7)" aria-label="다음 변경점">↓</button>
+      <button id="btnDiffPrev" class="icon-btn" title="이전 변경점 (Shift+F7)" aria-label="이전 변경점"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
+      <button id="btnDiffNext" class="icon-btn" title="다음 변경점 (F7)" aria-label="다음 변경점"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
     </div>
-    <button id="btnTail" class="icon-btn" aria-pressed="false" title="꼬리 추적 모드" aria-label="꼬리 추적"><svg aria-hidden="true"><use href="#i-tail"/></svg></button>
+    <button id="btnTail" class="icon-btn" data-shortcut="⇧B" aria-pressed="false" title="꼬리 추적 모드" aria-label="꼬리 추적"><svg aria-hidden="true"><use href="#i-tail"/></svg></button>
     <button id="btnConflict" class="pill warn" hidden>충돌 해결</button>
-    <button id="btnSync" class="icon-btn" aria-pressed="true" title="스크롤 연동" aria-label="스크롤 연동" hidden><svg aria-hidden="true"><use href="#i-link"/></svg></button>
+    <button id="btnSync" class="icon-btn" data-shortcut="⇧Y" aria-pressed="true" title="스크롤 연동" aria-label="스크롤 연동" hidden><svg aria-hidden="true"><use href="#i-link"/></svg></button>
     <div class="seg" role="group" aria-label="보기 모드">
       <button id="btnRead" class="seg-btn" aria-pressed="true" title="읽기 모드" disabled><svg aria-hidden="true"><use href="#i-eye"/></svg>읽기</button>
       <button id="btnEdit" class="seg-btn" aria-pressed="false" data-shortcut="E" title="편집 모드" disabled><svg aria-hidden="true"><use href="#i-pen"/></svg>편집</button>
     </div>
     <button id="btnSave" class="pill primary" data-shortcut="S" title="문서 저장" disabled>저장</button>
     <span class="tb-sep"></span>
-    <button id="btnTheme" class="icon-btn" title="테마" aria-label="테마"><svg aria-hidden="true"><use href="#i-system"/></svg></button>
+    <button id="btnWidth" class="icon-btn" data-shortcut="⇧L" title="본문 폭" aria-label="본문 폭: 보통"><svg aria-hidden="true"><use href="#i-width"/></svg></button>
+    <button id="btnTheme" class="icon-btn" data-shortcut="⇧D" title="테마" aria-label="테마"><svg aria-hidden="true"><use href="#i-system"/></svg></button>
     <button id="btnPrint" class="icon-btn" data-shortcut="P" title="인쇄 / PDF로 저장" aria-label="인쇄"><svg aria-hidden="true"><use href="#i-print"/></svg></button>
     <button id="btnFolder" class="icon-btn" data-shortcut="⇧O" title="폴더 열기" aria-label="폴더 열기"><svg aria-hidden="true"><use href="#i-folder"/></svg></button>
     <button id="btnOpen" class="icon-btn" data-shortcut="O" title="파일 열기" aria-label="파일 열기"><svg aria-hidden="true"><use href="#i-file"/></svg></button>
     <button id="btnRight" class="icon-btn" data-shortcut="⇧\" title="목차 / 미니맵" aria-label="우측 패널" aria-expanded="true" aria-controls="rightPanel"><svg aria-hidden="true"><use href="#i-panel-right"/></svg></button>
+    <div class="menu-anchor">
+      <button id="btnMenu" class="icon-btn" title="문서 메뉴" aria-label="문서 메뉴" aria-haspopup="menu" aria-expanded="false" aria-controls="appMenu"><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
+      <div id="appMenu" class="app-menu" role="menu" hidden></div>
+    </div>
   </header>
   <main class="layout" id="layout">
     <aside class="sidebar" id="sidebar">
-      <div class="side-head" id="treeRoot">문서</div>
-      <input id="treeFilter" class="tree-filter" type="search" aria-label="문서 목록 필터" placeholder="파일명·제목 필터" autocomplete="off" spellcheck="false">
+      <div class="side-head">
+        <span class="side-root" id="treeRoot">문서</span>
+        <button id="btnHiddenDirs" class="icon-btn icon-sm" data-shortcut="⇧." aria-pressed="false" title="숨김 폴더 표시" aria-label="숨김 폴더 표시"><svg aria-hidden="true"><use href="#i-eye-off"/></svg></button>
+      </div>
+      <div class="tree-filter-wrap">
+        <svg class="tree-filter-ico" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="treeFilter" class="tree-filter" type="search" aria-label="문서 목록 필터" placeholder="파일명·제목 필터" autocomplete="off" spellcheck="false">
+      </div>
       <div class="side-body" id="tree"><p class="muted side-empty">문서나 폴더를 열면 목록이 표시됩니다.</p></div>
       <div class="side-resize" id="sideResize" title="드래그해 너비 조절"></div>
     </aside>

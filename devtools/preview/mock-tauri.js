@@ -85,6 +85,22 @@
         return null;
       case 'export_file':
         return { name: args.suggestedName || `diagram.${args.kind || 'svg'}` };
+      case 'ddl_to_erd':
+        return {
+          dialect: args.dialect || 'postgresql',
+          tables: [
+            { id: 'users', name: 'users', displayName: 'users', quoted: false, columns: [{ name: 'id', type: 'BIGINT', nullable: false }], pk: ['id'], uniques: [] },
+            { id: 'orders', name: 'orders', displayName: 'orders', quoted: false, columns: [{ name: 'id', type: 'BIGINT', nullable: false }, { name: 'user_id', type: 'BIGINT', nullable: false }], pk: ['id'], uniques: [] },
+          ],
+          relations: [
+            { id: 'R1', child: 'orders', childCols: ['user_id'], parent: 'users', parentCols: ['id'], parentCard: '||', childCard: 'o{', cardinality: '||--o{' },
+          ],
+          unsupported: [],
+          mermaid: 'erDiagram\n  users {\n    BIGINT id PK\n  }\n  orders {\n    BIGINT id PK\n    BIGINT user_id FK\n  }\n  users ||--o{ orders : "user_id"',
+        };
+      case 'set_show_hidden':
+        setTimeout(() => emit('workspace://tree', tree), 0);
+        return null;
       case 'mark_edited':
       case 'print_doc':
       case 'pick_open':

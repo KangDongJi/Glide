@@ -87,39 +87,80 @@ pub fn app_ready(app: AppHandle, state: State<'_, AppState>) -> ReadyInfo {
 /// OS·대화상자가 승인한 열기 요청을 처리한다. 루트 밖 파일이면 루트를 전환한다.
 #[tauri::command]
 pub async fn open_doc(request_id: u64, app: AppHandle, state: State<'_, AppState>) -> Result<DocLoaded, CmdError> {
-    let path = take_request(&state, request_id)?;
-    load(&app, path, true, &state).await
+    let (path, explicit_root) = take_request(&state, request_id)?;
+    load_with_root(&app, path, explicit_root, true, &state).await
 }
 
 /// 폴더 열기 요청: 그 폴더를 새 워크스페이스 루트로 삼는다 (이전 grant·감시 종료).
 #[tauri::command]
 pub fn open_folder(request_id: u64, app: AppHandle, state: State<'_, AppState>) -> Result<FolderOpened, CmdError> {
-    let path = take_request(&state, request_id)?;
-    if !path.is_dir() {
+    let (path, explicit_root) = take_request(&state, request_id)?;
+    let target = explicit_root.unwrap_or(path);
+    if !target.is_dir() {
         return Err(CmdError::new("PathDenied", "폴더가 아닙니다"));
     }
     let (changed, root_gen) = {
         let mut inner = state.0.lock().unwrap();
         inner.docs.clear();
-        let changed = inner.set_root(path.clone());
+        let changed = inner.set_root(target.clone());
         (changed, inner.root_gen)
     };
     if changed {
-        crate::watcher::activate(&app, path.clone(), root_gen);
+        crate::watcher::activate(&app, target.clone(), root_gen);
     } else {
-        crate::watcher::emit_tree(&app, &path, root_gen);
+        crate::watcher::emit_tree(&app, &target, root_gen);
     }
-    Ok(FolderOpened { root_name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() })
+    Ok(FolderOpened { root_name: target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() })
 }
 
-fn take_request(state: &State<'_, AppState>, request_id: u64) -> Result<PathBuf, CmdError> {
-    let path = state
+/// 트리 숨김 폴더 표시 토글 (SPEC §3.2, §10 P3a+). `.git`은 항상 제외한다.
+#[tauri::command]
+pub fn set_show_hidden(show: bool, app: AppHandle, state: State<'_, AppState>) {
+    let target = {
+        let mut inner = state.0.lock().unwrap();
+        if inner.show_hidden == show {
+            return;
+        }
+        inner.show_hidden = show;
+        inner.root.clone().map(|r| (r, inner.root_gen))
+    };
+    if let Some((root, root_gen)) = target {
+        let app2 = app.clone();
+        std::thread::spawn(move || {
+            crate::watcher::emit_tree(&app2, &root, root_gen);
+        });
+    }
+}
+
+fn take_request(state: &State<'_, AppState>, request_id: u64) -> Result<(PathBuf, Option<PathBuf>), CmdError> {
+    let grant = state
         .0
         .lock()
         .unwrap()
         .take_open(request_id)
         .ok_or_else(|| CmdError::new("PathDenied", "알 수 없거나 이미 사용한 열기 요청"))?;
-    path.canonicalize().map_err(|e| CmdError::new("NotFound", e.to_string()))
+    let explicit_root = match grant.root {
+        Some(r) => {
+            let r = r.canonicalize().map_err(|_| CmdError::new("NotFound", "지정한 작업 폴더를 찾을 수 없습니다"))?;
+            if !r.is_dir() {
+                return Err(CmdError::new("PathDenied", "지정한 --root 경로가 폴더가 아닙니다"));
+            }
+            Some(r)
+        }
+        None => None,
+    };
+    let raw_path = if !grant.path.exists() && grant.path.is_relative() {
+        if let Some(ref r) = explicit_root {
+            let joined = r.join(&grant.path);
+            if joined.exists() { joined } else { grant.path }
+        } else {
+            grant.path
+        }
+    } else {
+        grant.path
+    };
+    let path = raw_path.canonicalize().map_err(|_| CmdError::new("NotFound", "대상 파일 또는 폴더를 찾을 수 없습니다"))?;
+    Ok((path, explicit_root))
 }
 
 /// 왼쪽 트리에서 문서 열기: 루트 기준 상대 경로, 루트 안에서만.
@@ -154,6 +195,16 @@ pub async fn open_link(doc_id: u64, href: String, app: AppHandle, state: State<'
 }
 
 pub(crate) async fn load(app: &AppHandle, path: PathBuf, may_switch_root: bool, state: &State<'_, AppState>) -> Result<DocLoaded, CmdError> {
+    load_with_root(app, path, None, may_switch_root, state).await
+}
+
+pub(crate) async fn load_with_root(
+    app: &AppHandle,
+    path: PathBuf,
+    explicit_root: Option<PathBuf>,
+    may_switch_root: bool,
+    state: &State<'_, AppState>,
+) -> Result<DocLoaded, CmdError> {
     if !paths::is_markdown(&path) {
         return Err(CmdError::new("PathDenied", "Markdown 파일(.md, .markdown)만 열 수 있습니다"));
     }
@@ -172,7 +223,14 @@ pub(crate) async fn load(app: &AppHandle, path: PathBuf, may_switch_root: bool, 
     let disk_hash = blake3::hash(&bytes).to_hex().to_string();
     let (loaded, activate_root) = {
         let mut inner = state.0.lock().unwrap();
-        let switched = may_switch_root && inner.ensure_root_for(&path);
+        let switched = if let Some(explicit) = explicit_root {
+            if !paths::is_within(&explicit, &path) {
+                return Err(CmdError::new("PathDenied", "지정한 작업 폴더 밖의 문서입니다"));
+            }
+            inner.set_root(explicit)
+        } else {
+            may_switch_root && inner.ensure_root_for(&path)
+        };
         let root = inner.root.clone().ok_or_else(|| CmdError::new("PathDenied", "활성 루트 없음"))?;
         if !paths::is_within(&root, &path) {
             return Err(CmdError::new("PathDenied", "작업 폴더 밖의 문서"));

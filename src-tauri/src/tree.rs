@@ -17,6 +17,9 @@ const MAX_TITLE_READS: usize = 3000;
 pub const DEFAULT_EXCLUDES: &[&str] =
     &["node_modules", ".git", "target", "dist", "build", ".venv", "__pycache__", ".idea", ".vscode"];
 
+/// 기본 상태(숨김 폴더 숨김)에서도 트리에 표시하는 숨김 폴더 (SPEC §3.2, §10 P3a+)
+pub const VISIBLE_HIDDEN_DIRS: &[&str] = &[".claude", ".github", ".cursor"];
+
 #[derive(Debug, Serialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TreeNode {
@@ -41,16 +44,35 @@ pub struct Tree {
     pub truncated: bool,
 }
 
-/// 감시 이벤트 경로가 제외 대상인지 (감시자에는 .gitignore가 자동 적용되지 않음)
-pub fn is_excluded(root: &Path, path: &Path) -> bool {
+/// 경로가 `.git/` 내부인지 확인한다 (`.git/`은 어떤 설정에서도 항상 제외, SPEC §3.2, §10 P3a+).
+pub fn is_in_git_dir(root: &Path, path: &Path) -> bool {
+    let Ok(rel) = path.strip_prefix(root) else { return false };
+    rel.components().any(|c| matches!(c, Component::Normal(n) if n == ".git"))
+}
+
+/// 감시·트리 이벤트 경로가 제외 대상인지 (감시자에는 .gitignore가 자동 적용되지 않음).
+/// `show_hidden`이 false여도 `.claude`·`.github`·`.cursor`는 허용하며, `.git`은 항상 제외한다.
+pub fn is_excluded_with_hidden(root: &Path, path: &Path, show_hidden: bool) -> bool {
     let Ok(rel) = path.strip_prefix(root) else { return true };
     rel.components().any(|c| match c {
         Component::Normal(n) => {
             let n = n.to_string_lossy();
-            DEFAULT_EXCLUDES.contains(&n.as_ref()) || (n.starts_with('.') && n != "." && n != "..")
+            if DEFAULT_EXCLUDES.contains(&n.as_ref()) {
+                return true;
+            }
+            if n.starts_with('.') && n != "." && n != ".." {
+                return !show_hidden && !VISIBLE_HIDDEN_DIRS.contains(&n.as_ref());
+            }
+            false
         }
         _ => false,
     })
+}
+
+/// 기본 숨김 정책 기준 제외 여부 (`show_hidden = false`).
+#[cfg(test)]
+pub fn is_excluded(root: &Path, path: &Path) -> bool {
+    is_excluded_with_hidden(root, path, false)
 }
 
 #[derive(Default)]
@@ -59,7 +81,12 @@ struct DirBuild {
     files: Vec<TreeNode>,
 }
 
+#[cfg(test)]
 pub fn scan(root: &Path) -> Tree {
+    scan_with_options(root, false)
+}
+
+pub fn scan_with_options(root: &Path, show_hidden: bool) -> Tree {
     let mut top = DirBuild::default();
     let mut entries = 0usize;
     let mut truncated = false;
@@ -68,11 +95,27 @@ pub fn scan(root: &Path) -> Tree {
     let walker = ignore::WalkBuilder::new(root)
         .max_depth(Some(MAX_DEPTH))
         .follow_links(false)
-        .hidden(true)
+        .hidden(false)
         .git_ignore(true)
         .git_exclude(true)
         .require_git(false)
-        .filter_entry(|e| !DEFAULT_EXCLUDES.contains(&e.file_name().to_string_lossy().as_ref()))
+        .filter_entry(move |e| {
+            if e.depth() == 0 {
+                return true;
+            }
+            let name = e.file_name().to_string_lossy();
+            if DEFAULT_EXCLUDES.contains(&name.as_ref()) {
+                return false;
+            }
+            if name.starts_with('.') && name != "." && name != ".." {
+                if show_hidden {
+                    return true;
+                }
+                return e.file_type().is_some_and(|t| t.is_dir())
+                    && VISIBLE_HIDDEN_DIRS.contains(&name.as_ref());
+            }
+            true
+        })
         .build();
 
     for entry in walker.flatten() {
@@ -220,5 +263,37 @@ mod tests {
         assert!(is_excluded(root, Path::new("/w/.git/index")));
         assert!(is_excluded(root, Path::new("/other/a.md")));
         assert!(!is_excluded(root, Path::new("/w/docs/a.md")));
+    }
+
+    #[test]
+    fn visible_hidden_dirs_appear_by_default_and_git_is_always_excluded() {
+        let root = std::env::temp_dir().join(format!("mdv-tree-hidden-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&root);
+        for d in [".claude/plans", ".github", ".cursor/rules", ".secret", ".git/hooks"] {
+            fs::create_dir_all(root.join(d)).unwrap();
+        }
+        fs::write(root.join(".claude/plans/p.md"), "# Plan\n").unwrap();
+        fs::write(root.join(".github/CONTRIBUTING.md"), "# Contrib\n").unwrap();
+        fs::write(root.join(".cursor/rules/r.md"), "# Rule\n").unwrap();
+        fs::write(root.join(".secret/s.md"), "# Secret\n").unwrap();
+        fs::write(root.join(".git/hooks/h.md"), "# Git\n").unwrap();
+
+        let t = scan(&root);
+        let names: Vec<_> = t.nodes.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, [".claude", ".cursor", ".github"]);
+
+        let t_all = scan_with_options(&root, true);
+        let names_all: Vec<_> = t_all.nodes.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names_all, [".claude", ".cursor", ".github", ".secret"], "숨김 폴더 표시를 켜도 .git은 항상 제외");
+
+        assert!(is_in_git_dir(&root, &root.join(".git/hooks/h.md")));
+        assert!(!is_in_git_dir(&root, &root.join(".github/CONTRIBUTING.md")));
+        assert!(!is_excluded(&root, &root.join(".claude/plans/p.md")));
+        assert!(!is_excluded(&root, &root.join(".github/CONTRIBUTING.md")));
+        assert!(!is_excluded(&root, &root.join(".cursor/rules/r.md")));
+        assert!(is_excluded(&root, &root.join(".secret/s.md")));
+        assert!(!is_excluded_with_hidden(&root, &root.join(".secret/s.md"), true));
+        assert!(is_excluded_with_hidden(&root, &root.join(".git/hooks/h.md"), true));
+        let _ = fs::remove_dir_all(&root);
     }
 }

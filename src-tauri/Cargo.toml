@@ -22,6 +22,7 @@ percent-encoding = "2.3.2"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 similar = "2.7.0"
+sqlparser = "0.64.0"
 tauri = { version = "2", features = [] }
 tokio = { version = "1", features = ["sync"] }
 tauri-plugin-dialog = "2"
