@@ -88,11 +88,11 @@ v2는 "CDN으로 시작해 나중에 내장"하는 방식이었다. 하지만 CD
 
 | 라이브러리 | 용도 | 단계 | 비고 |
 |---|---|---|---|
-| `mermaid` | 다이어그램·ERD | P3 | **보안 공지 GHSA-7rqq-prvp-x9jh가 수정된 버전으로 고정**. 프로토타입의 11.4.1은 영향 버전이므로 제품에 쓰지 않음 |
-| `svg-pan-zoom` | 줌·팬 | P3 | |
-| `highlight.js` | 구문 강조 | P1 | 필요한 언어만 포함한 빌드 |
-| `KaTeX` (JS·CSS·**폰트**) | 수식 | P3 | 폰트는 바이너리 → `ui/vendor/katex/fonts/` 그대로 내장 |
-| **CodeMirror 6** (단일 ESM 번들) | 편집기 | P2 | 아래 참고 |
+| `mermaid` | 다이어그램·ERD | P3 | **`11.17.2` 고정** (`GHSA-7rqq-prvp-x9jh`는 `11.10.0` 수정, 후속 11.x 보안 공지 9건은 `11.16.1`까지 수정). 프로토타입의 11.4.1은 영향 버전이므로 제품에 쓰지 않음 |
+| `svg-pan-zoom` | 줌·팬 | P3 | **`3.6.2` 고정** |
+| `highlight.js` | 구문 강조 | P1/P3a | **`@highlightjs/cdn-assets` `11.12.0` 고정** (common 37언어 빌드) |
+| `KaTeX` (JS·CSS·**폰트**) | 수식 | P3 | **`0.19.1` 고정**, `woff2` 폰트 20종을 `ui/vendor/katex/fonts/`에 그대로 내장 |
+| **CodeMirror 6** (단일 ESM 번들) | 편집기 | P2 | **`6.0.2` 고정**, 아래 참고 |
 
 **편집기 결정: CodeMirror 6 하나로 간다 (Monaco 제외)**
 - Monaco의 AMD 배포는 폐기 예정이고, worker와 용량 때문에 "초경량" 목표와 맞지 않는다.
@@ -353,6 +353,7 @@ DocSession {
 | `extension.front_matter_delimiter` | `Some("---")` | |
 | `extension.header_id_prefix` | `Some("h-")` | 문서 내용의 id와 앱 UI의 id 충돌 방지 |
 | `render.sourcepos` | `true` | |
+| `render.full_info_string` | `true` | 코드 펜스 `title="…"`을 `code[data-meta]`로 보존 (§4.5) |
 | `render.r#unsafe` | `false` | |
 
 필드 이름과 타입은 고정한 버전의 문서를 기준으로 컴파일 테스트로 확인한다. 위 표는 1.x 문서 기준이다.
@@ -644,6 +645,15 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 
 ## 12. 변경 이력
 
+### P3a 전 확인 항목 반영 (2026-12-02, §13 #3·#5·#8)
+
+| 변경 | 근거 |
+|---|---|
+| Mermaid를 **`11.17.2`**로 고정 (§1.2, §13 #3) | GitHub Advisory API 조회 결과 `GHSA-7rqq-prvp-x9jh`(CVE-2025-54881)은 `11.10.0`에서 수정되었고, 후속 11.x 보안 공지 9건(CSS/HTML 인젝션·프로토타입 오염·DoS)이 `11.15.0`·`11.16.1`에서 수정됨. 11.x 최신 안정판 `11.17.2` 채택 |
+| CM6 `6.0.2`·KaTeX `0.19.1`·highlight.js `11.12.0`·Mermaid `11.17.2`·svg-pan-zoom `3.6.2`의 CSP 무위반 실측 완료 (§13 #5) | 정적 검사(`eval()` 0건, Mermaid 내 미도달 `Function("return this")` 폴백 4건) 및 macOS WKWebView 실앱(`script-src 'self'`)에서 5개 라이브러리 동시 실행 시 `securitypolicyviolation` 0건 확인 (`scripts/p3a_acceptance.py` ⑧) |
+| 원격 이미지 허용 방식(§13 #8)을 **결정 필요**로 정리 | **안 A(Rust 프록시, `mdlocal` 경유)**는 §2.6.2 CSP 불변·세션별 강제·SSRF/MIME/Referer 차단을 만족하나 HTTP+TLS 크레이트 추가(바이너리 크기 증가)와 사내 SSO 인증 이미지 제약이 있음. **안 B(CSP `img-src https:` 상시 허용 + JS 차단)**는 크기 증가가 없으나 §2.6.2와 충돌하고 2차 방어선 약화. 제품 결정 후 구현 |
+| comrak `render.full_info_string = true`와 ammonia `code[data-meta]` 허용 추가 (§4.1, §4.5) | 코드 펜스 `title="…"` 파일명 표시를 위해 AST 메타 문자열을 보존하고 골든(`01-gfm.html`) 갱신 |
+
 ### v3.2 초안 (2026-12-02) — MVP 범위 명시, 추가 개발 §14 분리
 
 | 변경 | 근거 |
@@ -721,12 +731,12 @@ CodeMirror 6.0.2의 단일 ESM 배포본을 고정했다. 미니맵 0.5.2의 번
 |---|---|---|---|
 | 1 | ~~고정할 comrak 버전과 필드 이름·타입~~ | **완료**: 1.2.0, P1a 컴파일·단위 테스트 통과 | §4.1 |
 | 2 | `yaml-rust2`의 유지보수·RustSec 상태 (대안: `saphyr`) | RustSec DB, 저장소 활동 | §1.1 |
-| 3 | GHSA-7rqq-prvp-x9jh가 수정된 Mermaid 최신 패치 버전 | 공식 공지의 수정 버전 확인 | §1.2 |
+| 3 | ~~GHSA-7rqq-prvp-x9jh가 수정된 Mermaid 최신 패치 버전~~ | **완료**: `11.10.0` 수정(후속 11.x 공지 9건 `11.16.1` 수정) → **`11.17.2` 고정** (`ui/vendor/VENDOR.md`) | §1.2 |
 | 4 | CM6 + `@replit/codemirror-minimap` 단일 번들 생성 가능 여부(npm 없이) | CM6 6.0.2 내장 및 로컬 브라우저 로드 확인. 미니맵 0.5.2는 외부 import가 남아 P4로 이관 (§12) | §1.2 |
-| 5 | CM6·KaTeX·highlight.js·Mermaid가 `script-src 'self'`(eval 없음)에서 동작하는지 | CSP 위반 로그 | §2.6.2 |
+| 5 | ~~CM6·KaTeX·highlight.js·Mermaid가 `script-src 'self'`(eval 없음)에서 동작하는지~~ | **완료(macOS)**: 실제 WKWebView 앱(`tauri.conf.json` CSP)에서 5개 라이브러리(`svg-pan-zoom` 포함) 동시 실행 시 `securitypolicyviolation` 0건 (`p3a_acceptance.py` ⑧). Windows WebView2 실기 확인 남음 | §2.6.2 |
 | 6 | Windows에서 `mdlocal` 실제 URL 동작 (`useHttpsScheme=false`로 결정) | Windows 실기 P1a 셸 | §2.4 |
 | 7 | ~~앱 명령 매니페스트와 capability로 자체 명령 제한~~ | **완료(macOS)**: 허용 안 된 명령 호출 거부 확인 | §2.6.1 |
-| 8 | 원격 이미지를 허용할 때의 방식(CSP 동적 변경 대신 Rust 프록시) | P3a 전 결정 | §2.4 |
+| 8 | 원격 이미지를 허용할 때의 방식(CSP 동적 변경 대신 Rust 프록시) | **결정 필요**(§12 비교): 안 A(Rust 프록시, CSP 유지·SSRF/MIME 제어 vs HTTP+TLS 크레이트 용량·사내 인증 제약) vs 안 B(정적 `img-src https:` + JS 차단, §2.6.2 충돌). 권장: 안 A(경량 `ureq` + 사설 IP 차단) | §2.4 |
 | 9 | 열린 핸들 기준 경로 재확인 API(macOS `F_GETPATH`, Windows `GetFinalPathNameByHandleW`) 적용 범위 | P1a | §2.6.3 |
 | 10 | Markdown UTI 인식(최소 지원 macOS) → `UTImportedTypeDeclarations` 필요 여부 | 깨끗한 Mac에서 파일 연결 | §9.2 |
 | 11 | Windows `ReplaceFileW` vs `MoveFileExW` 선택(권한·ACL·공유 위반 동작) | P2 저장 테스트 | §6.1.1 |

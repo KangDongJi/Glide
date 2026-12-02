@@ -21,6 +21,8 @@ pub struct DocSession {
     pub save_gen: u64,
     pub last_save: Option<(std::time::Instant, String)>,
     pub info: crate::fileio::TextInfo,
+    /// 감시자가 파일 삭제/이름 변경을 감지한 상태인지 (같은 바이트 재생성 시 Missing 해제용)
+    pub missing: bool,
 }
 
 /// 디스크에서 읽은 새 내용을 세션에 반영할 때, 저장 형식(`info`)을 바꿀지 정한다.
@@ -44,6 +46,7 @@ impl DocSession {
         self.disk_hash = hash;
         self.text = text;
         self.last_save = None;
+        self.missing = false;
         self.version += 1;
         if policy == InfoPolicy::AdoptDisk {
             self.info = info;
@@ -126,6 +129,7 @@ impl Inner {
             save_gen: 0,
             version: 0,
             last_save: None,
+            missing: false,
         });
         id
     }
@@ -164,7 +168,7 @@ mod tests {
         DocSession {
             path: PathBuf::from("/w/a.md"), disk_hash: "h0".into(), text: d.text, info: d.info,
             gate: Default::default(), saves: Default::default(),
-            saved_rev: 0, edited_rev: 0, save_gen: 0, version: 0, last_save: None,
+            saved_rev: 0, edited_rev: 0, save_gen: 0, version: 0, last_save: None, missing: false,
         }
     }
 

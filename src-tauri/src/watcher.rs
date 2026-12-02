@@ -20,11 +20,18 @@ use tauri::{AppHandle, Emitter, Manager};
 type FsDebouncer = Debouncer<notify::RecommendedWatcher, RecommendedCache>;
 
 #[derive(Default)]
+struct RecheckSlot {
+    running: bool,
+    pending: bool,
+}
+
+#[derive(Default)]
 pub struct WatchState {
     debouncer: Mutex<Option<FsDebouncer>>,
     tree_emit: Mutex<()>,
     writing: Mutex<WritingTracker>,
     tree_pending_gen: Arc<AtomicU64>,
+    recheck: Mutex<RecheckSlot>,
 }
 
 #[derive(Default)]
@@ -67,7 +74,10 @@ struct ExternalChange {
     html: String,
     frontmatter: Option<crate::frontmatter::FrontMatter>,
     line_map: crate::anchor::LineMap,
+    changed_ranges: Vec<crate::anchor::ChangedRange>,
     text_info: fileio::TextInfo,
+    #[cfg(debug_assertions)]
+    emitted_at: f64,
 }
 
 #[derive(Serialize, Clone)]
@@ -191,7 +201,7 @@ fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResu
         Err(errors) => {
             log::warn(&format!("감시 오류 {}건 → 재스캔", errors.len()));
             schedule_tree(app, root, root_gen);
-            recheck_doc(app);
+            schedule_recheck(app);
             return;
         }
     };
@@ -216,8 +226,34 @@ fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResu
         schedule_tree(app, root, root_gen);
     }
     if doc_touched {
-        recheck_doc(app);
+        schedule_recheck(app);
     }
+}
+
+/// 디바운서 루프 스레드를 막지 않도록 문서 재검사를 별도 스레드에서 단일 대기열로 합쳐 실행한다.
+fn schedule_recheck(app: &AppHandle) {
+    let watch = app.state::<WatchState>();
+    {
+        let mut slot = watch.recheck.lock().unwrap();
+        if slot.running {
+            slot.pending = true;
+            return;
+        }
+        slot.running = true;
+        slot.pending = false;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        recheck_doc(&app);
+        let watch = app.state::<WatchState>();
+        let mut slot = watch.recheck.lock().unwrap();
+        if slot.pending {
+            slot.pending = false;
+            continue;
+        }
+        slot.running = false;
+        break;
+    });
 }
 
 fn schedule_tree(app: &AppHandle, root: &Path, root_gen: u64) {
@@ -258,23 +294,26 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
         d.gate.clone()
     };
     let _guard = gate.lock().unwrap();
-    let (old_hash, old_encoding, last_save, root) = {
+    let (old_hash, old_encoding, last_save, was_missing, root) = {
         let inner = state.0.lock().unwrap();
         let Some(d) = inner.docs.get(&doc_id) else { return RecheckOutcome::Ignored };
         let Some(root) = inner.root.clone() else { return RecheckOutcome::Ignored };
-        (d.disk_hash.clone(), d.info.encoding, d.last_save.clone(), root)
+        (d.disk_hash.clone(), d.info.encoding, d.last_save.clone(), d.missing, root)
     };
-    // 최대 3회: 읽기가 불안정하거나, UTF-8이던 문서가 갑자기 다른 인코딩으로 보이면(멀티바이트 중간 절단) 재시도
+    // 최초 1회 + 100ms 간격 최대 3회 재시도(SPEC §6.2): 불안정 읽기, 잠시 없음(삭제 후 재생성), 멀티바이트 중간 절단
     let mut decoded = None;
     let mut bytes_hash = String::new();
-    for attempt in 0..3 {
+    for attempt in 0..4 {
         if attempt > 0 {
             std::thread::sleep(Duration::from_millis(100));
         }
         match crate::paths::session_file(&root, path).and_then(|p| fileio::read_stable(&p, 1)) {
             Ok(Some(bytes)) => {
                 let h = blake3::hash(&bytes).to_hex().to_string();
-                if h == old_hash && last_save.as_ref().map_or(true, |(t, saved)| saved == &h && t.elapsed() <= Duration::from_secs(2)) {
+                if !was_missing
+                    && h == old_hash
+                    && last_save.as_ref().map_or(true, |(t, saved)| saved == &h && t.elapsed() <= Duration::from_secs(2))
+                {
                     return RecheckOutcome::Ignored; // 내용 변화 없음 또는 자기 저장
                 }
                 let d = fileio::decode(&bytes);
@@ -286,8 +325,15 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
                 }
             }
             Ok(None) => continue,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && attempt < 2 => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && attempt < 3 => continue,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let mut inner = state.0.lock().unwrap();
+                if let Some(sess) = inner.docs.get_mut(&doc_id) {
+                    if sess.missing {
+                        return RecheckOutcome::Ignored;
+                    }
+                    sess.missing = true;
+                }
                 return RecheckOutcome::Missing { doc_id };
             }
             Err(e) => {
@@ -335,8 +381,14 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
             version,
             html: rendered.html,
             frontmatter: rendered.frontmatter,
+            changed_ranges: line_map.changed_ranges.clone(),
             line_map,
             text_info: d.info,
+            #[cfg(debug_assertions)]
+            emitted_at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0),
         },
     }
 }
@@ -386,18 +438,30 @@ fn spawn_writing_idle(app: &AppHandle, doc_id: u64) {
     let _ = app.emit_to("main", "doc://writing", Writing { doc_id, active: true });
     let app = app.clone();
     std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(500));
-        let ws = app.state::<WatchState>();
-        let mut w = ws.writing.lock().unwrap();
-        if w.doc_id != Some(doc_id) || !w.active {
-            break;
-        }
-        if w.last.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)) {
-            w.active = false;
-            w.recent.clear();
-            drop(w);
+        std::thread::sleep(Duration::from_millis(250));
+        let (done, should_recheck) = {
+            let ws = app.state::<WatchState>();
+            let mut w = ws.writing.lock().unwrap();
+            if w.doc_id != Some(doc_id) || !w.active {
+                break;
+            }
+            if w.last.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)) {
+                w.active = false;
+                w.recent.clear();
+                (true, false)
+            } else {
+                // macOS FSEvents가 긴 연속 쓰기 도중 이벤트를 지연·병합해도
+                // 작성 중에는 250ms 이상 조용하면 한 번 재확인해 1초 안에 최종본으로 수렴한다 (SPEC §6.2).
+                let quiet = w.last.is_some_and(|t| t.elapsed() >= Duration::from_millis(250));
+                (false, quiet)
+            }
+        };
+        if done {
             let _ = app.emit_to("main", "doc://writing", Writing { doc_id, active: false });
             break;
+        }
+        if should_recheck {
+            schedule_recheck(&app);
         }
     });
 }
@@ -570,5 +634,101 @@ mod tests {
         assert!(!claim_tree_schedule(&pending, 2), "루트 2의 예약이 아직 유효해야 함");
         release_tree_schedule(&pending, 2);
         assert!(claim_tree_schedule(&pending, 2));
+    }
+
+    #[test]
+    fn unlink_then_recreate_within_retry_window_avoids_missing() {
+        let ws = TempRoot::new();
+        let path = ws.0.join("recreate.md");
+        fs::write(&path, b"# v0\n").unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let hash = blake3::hash(&bytes).to_hex().to_string();
+        let decoded = fileio::decode(&bytes);
+
+        let state = AppState::default();
+        {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws.0.clone());
+            inner.new_doc(path.clone(), hash, decoded.text, decoded.info);
+        }
+        let watch = WatchState::default();
+
+        // 파일 삭제 후 220ms 뒤 새 파일 생성 (SPEC §6.2: 100ms 간격 최대 3회 재시도 = 300ms 창 안)
+        fs::remove_file(&path).unwrap();
+        let path2 = path.clone();
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(220));
+            fs::write(&path2, b"# v1 recreated\n").unwrap();
+        });
+        let (outcome, _) = process_doc_event(&state, &watch, Instant::now());
+        writer.join().unwrap();
+        match outcome {
+            RecheckOutcome::Changed { conflict: false, change } => {
+                assert_eq!(change.text, "# v1 recreated\n");
+            }
+            RecheckOutcome::Missing { .. } => panic!("300ms 재시도 창 안의 재생성이 Missing으로 판정됨"),
+            _ => panic!("예상하지 못한 재검사 결과"),
+        }
+    }
+
+    #[test]
+    fn rename_from_another_directory_updates_doc() {
+        let ws = TempRoot::new();
+        let other = TempRoot::new();
+        let path = ws.0.join("moved.md");
+        fs::write(&path, b"# before\n").unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let hash = blake3::hash(&bytes).to_hex().to_string();
+        let decoded = fileio::decode(&bytes);
+
+        let state = AppState::default();
+        {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws.0.clone());
+            inner.new_doc(path.clone(), hash, decoded.text, decoded.info);
+        }
+        let watch = WatchState::default();
+
+        let staged = other.0.join("staged.tmp");
+        fs::write(&staged, b"# moved in\n").unwrap();
+        fs::rename(&staged, &path).unwrap();
+
+        let (outcome, _) = process_doc_event(&state, &watch, Instant::now());
+        match outcome {
+            RecheckOutcome::Changed { conflict: false, change } => {
+                assert_eq!(change.text, "# moved in\n");
+            }
+            _ => panic!("다른 디렉터리에서 rename으로 옮겨온 문서가 반영되지 않음"),
+        }
+    }
+
+    #[test]
+    fn recreate_with_same_bytes_after_missing_clears_missing() {
+        let ws = TempRoot::new();
+        let path = ws.0.join("same.md");
+        fs::write(&path, b"# same\n").unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let hash = blake3::hash(&bytes).to_hex().to_string();
+        let decoded = fileio::decode(&bytes);
+
+        let state = AppState::default();
+        {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws.0.clone());
+            inner.new_doc(path.clone(), hash, decoded.text, decoded.info);
+        }
+        let watch = WatchState::default();
+
+        fs::remove_file(&path).unwrap();
+        let (outcome1, _) = process_doc_event(&state, &watch, Instant::now());
+        assert!(matches!(outcome1, RecheckOutcome::Missing { .. }));
+
+        // 같은 바이트로 다시 만들어졌을 때도 Missing이 해제되어야 한다
+        fs::write(&path, b"# same\n").unwrap();
+        let (outcome2, _) = process_doc_event(&state, &watch, Instant::now());
+        assert!(
+            matches!(outcome2, RecheckOutcome::Changed { conflict: false, .. }),
+            "삭제 후 같은 바이트로 재생성 시 Ignored가 아니라 Missing 해제 이벤트가 나와야 함"
+        );
     }
 }

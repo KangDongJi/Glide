@@ -242,11 +242,19 @@ pub fn print_doc(window: tauri::WebviewWindow) -> Result<(), CmdError> {
     window.print().map_err(|e| CmdError::new("IoError", e.to_string()))
 }
 
-/// 디버그 빌드 전용: UI가 실제로 렌더링한 결과를 JSON으로 기록한다. 릴리스에서는 아무것도 하지 않는다.
+/// 디버그 빌드 전용: UI가 실제로 렌더링한 결과를 JSON으로 원자적 기록한다. 릴리스에서는 아무것도 하지 않는다.
 #[tauri::command]
 pub fn debug_report(report: serde_json::Value) {
     if let Some(p) = selftest_path() {
-        let _ = std::fs::write(p, serde_json::to_vec_pretty(&report).unwrap_or_default());
+        let dest = PathBuf::from(&p);
+        let bytes = serde_json::to_vec(&report).unwrap_or_default();
+        let tmp = dest.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
+        if std::fs::write(&tmp, &bytes).is_ok() {
+            if std::fs::rename(&tmp, &dest).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+                let _ = std::fs::write(&dest, &bytes);
+            }
+        }
     }
 }
 

@@ -28,6 +28,7 @@ fn options() -> Options<'static> {
     // 각주 등 comrak이 생성하는 #링크도 같은 접두사를 쓰도록
     o.extension.header_id_prefix_in_href = true;
     o.render.sourcepos = true;
+    o.render.full_info_string = true;
     o.render.r#unsafe = false;
     o
 }
@@ -97,7 +98,7 @@ fn sanitize(html: &str) -> String {
         .add_tag_attributes("span", ["data-math-style"])
         .add_tag_attributes("div", ["data-math-style", "class"])
         .add_tag_attributes("p", ["class"])
-        .add_tag_attributes("code", ["class"])
+        .add_tag_attributes("code", ["class", "data-meta"])
         .add_tag_attributes("sup", ["class"])
         .add_tag_attributes("section", ["class"])
         .add_tag_attributes("a", ["class", "id", "data-footnote-ref", "data-footnote-backref"])
@@ -213,5 +214,14 @@ mod tests {
         for forbidden in ["evil-ui", "evil", "btnSave", "docBody", "toolbar", "evil-id", "id=\"app\"", "class=\"chip\"", "id=\"writing\"", "class=\"\""] {
             assert!(!cleaned.contains(forbidden), "허용되지 않은 속성 `{forbidden}`이 남음: {cleaned}");
         }
+    }
+
+    #[test]
+    fn code_fence_title_meta_and_mermaid_class_are_preserved() {
+        let md = "```rust title=\"src/main.rs\"\nfn main() {}\n```\n\n```mermaid\ngraph TD\n  A --> B\n```\n";
+        let html = render(md).html;
+        assert!(html.contains("class=\"language-rust\""), "{html}");
+        assert!(html.contains("data-meta=\"title=&quot;src/main.rs&quot;\""), "{html}");
+        assert!(html.contains("class=\"language-mermaid\""), "{html}");
     }
 }

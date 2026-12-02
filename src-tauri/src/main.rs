@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod edit;
+mod export;
 mod paste;
 mod save;
 mod anchor;
@@ -45,6 +46,8 @@ fn main() {
             edit::recover_doc,
             edit::resolve_conflict,
             edit::paste_image,
+            export::copy_png,
+            export::export_file,
             commands::open_link,
             commands::open_folder,
             commands::open_in_root,
