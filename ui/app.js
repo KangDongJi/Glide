@@ -223,8 +223,9 @@ function onExternalChange(ch) {
   Object.assign(state.doc, { html: ch.html, frontmatter: ch.frontmatter, diskHash: ch.diskHash, textInfo: ch.textInfo });
   state.missing = false;
   const el = renderDoc({ anchor, lineMap: ch.lineMap });
+  const renderedAt = Date.now() / 1000;
   setStatus(`외부 변경 반영 ${new Date().toLocaleTimeString()}`);
-  if (state.selftest && !state.p2Case) SelfTest.onChange(anchor, el);
+  if (state.selftest && !state.p2Case) SelfTest.onChange(anchor, el, renderedAt);
 }
 
 /* ---------- 링크 처리: WebView 안 이동은 하지 않는다 (SPEC §6.4) ---------- */
@@ -252,6 +253,9 @@ function errText(err) { return err && err.message ? err.message : String(err); }
 /* ---------- 디버그 빌드 전용 자체 검증 (MDV_SELFTEST) ---------- */
 const SelfTest = (() => {
   let changes = 0;
+  let missingCount = 0;
+  let lastRenderedAt = null;
+  let settleTimer = null;
   let reference = null;   // 앵커 시험 기준: 화면 최상단 블록의 텍스트
 
   const topBlock = () => {
@@ -283,18 +287,27 @@ const SelfTest = (() => {
       phase: 'change', changes, reference, top: topBlock(), captured: lastCapture,
       tail: (blocks[blocks.length - 1]?.textContent || '').trim().slice(-60),
       writing: !$('#writing').hidden, status: $('#status').textContent,
+      missing: state.missing, missingCount, renderedAt: lastRenderedAt,
       encoding: state.doc.textInfo,
     };
   }
 
-  async function onChange(anchor, el) {
+  async function onChange(anchor, el, renderedAt) {
     changes++;
+    lastRenderedAt = renderedAt ?? (Date.now() / 1000);
     lastCapture = { anchor, restoredStart: el ? Viewer.startLine(el) : null, scrollTop: $('#content').scrollTop };
     const n = changes;
+    clearTimeout(settleTimer);
     // 즉시 한 번(수렴 시간 측정), 보정(rAF·300ms) 이후 한 번 더(최종 스크롤 위치)
     await invoke('debug_report', { report: changeReport() });
-    await new Promise((r) => setTimeout(r, 400));
-    if (n === changes) await invoke('debug_report', { report: changeReport() });
+    settleTimer = setTimeout(() => {
+      if (n === changes) invoke('debug_report', { report: changeReport() });
+    }, 400);
+  }
+
+  async function onMissing() {
+    missingCount++;
+    await invoke('debug_report', { report: changeReport() });
   }
 
   async function onWriting() {
@@ -355,7 +368,7 @@ const SelfTest = (() => {
     await invoke('debug_report', { report });
   }
 
-  return { onOpen, onChange, onWriting };
+  return { onOpen, onChange, onMissing, onWriting };
 })();
 
 /* ---------- 시작 ---------- */
@@ -385,6 +398,7 @@ const SelfTest = (() => {
     state.missing = true;
     const anchor = Viewer.captureAnchor();
     renderDoc({ anchor, lineMap: null });
+    if (state.selftest && !state.p2Case) SelfTest.onMissing();
   });
   await listen('doc://writing', (ev) => {
     if (state.doc && ev.payload.docId === state.doc.docId) $('#writing').hidden = !ev.payload.active;

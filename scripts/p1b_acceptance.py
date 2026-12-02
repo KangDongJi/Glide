@@ -116,38 +116,107 @@ def main():
         os.replace(tmp, doc)
     change_and_wait(3, atomic_replace, "③ 원자적 교체 → 유지", "문단 61 ")
 
+    def wait_converged(stop_t, before_changes, pred, timeout=3.0):
+        while time.time() - stop_t < timeout:
+            rep = read_report() or {}
+            if rep.get("changes", 0) > before_changes and pred(rep):
+                poll_at = time.time()
+                rendered_at = rep.get("renderedAt")
+                app_lat = (rendered_at - stop_t) if isinstance(rendered_at, (int, float)) else (poll_at - stop_t)
+                return rep, app_lat, poll_at - stop_t
+            time.sleep(0.01)
+        return read_report() or {}, None, None
+
+    # ④-b 삭제 후 새로 만들기 (unlink → 100ms → 새 파일): §6.2 재시도 창 안에 흡수
+    r_prev = read_report() or {}
+    ch_b = r_prev.get("changes", 0)
+    miss_b = r_prev.get("missingCount", 0)
+    marker_b = "삭제 후 재생성 확인 문단"
+    text_b = doc.read_text(encoding="utf-8") + f"\n{marker_b}\n"
+    doc.unlink()
+    time.sleep(0.1)
+    doc.write_text(text_b, encoding="utf-8")
+    stop_b = time.time()
+    r_b, lat_b, poll_b = wait_converged(stop_b, ch_b, lambda rep: (rep.get("tail") or "").endswith(marker_b))
+    time.sleep(0.45)  # 보정(rAF·300ms) 이후 최종 스크롤과 missing 여부 확인
+    r_b_final = read_report() or r_b
+    top_b = (r_b_final.get("top") or {}).get("text", "")
+    no_miss_b = r_b_final.get("missingCount", 0) == miss_b and not r_b_final.get("missing")
+    ok_b = "문단 61 " in top_b and lat_b is not None and lat_b <= 1.0 and no_miss_b
+    check("④-b 삭제 후 100ms 뒤 재생성 → 유지·1초 수렴·missing 미발생", ok_b,
+          f"app={lat_b:.2f}s(poll={poll_b:.2f}s) miss={r_b_final.get('missingCount', 0) - miss_b} 최상단={top_b[:18]!r}"
+          if lat_b is not None else f"미수렴 miss={r_b_final.get('missingCount', 0) - miss_b}")
+
+    # ④-c 다른 디렉터리의 임시 파일을 rename으로 옮겨오기
+    r_prev = read_report() or {}
+    ch_c = r_prev.get("changes", 0)
+    miss_c = r_prev.get("missingCount", 0)
+    marker_c = "다른 디렉터리에서 rename으로 이동된 문단"
+    other_dir = WS.parent / ".p1b-other-dir"
+    other_dir.mkdir(exist_ok=True)
+    try:
+        staged = other_dir / "staged.tmp"
+        staged.write_text(doc.read_text(encoding="utf-8") + f"\n{marker_c}\n", encoding="utf-8")
+        os.replace(staged, doc)
+        stop_c = time.time()
+        r_c, lat_c, poll_c = wait_converged(stop_c, ch_c, lambda rep: (rep.get("tail") or "").endswith(marker_c))
+        time.sleep(0.45)
+        r_c_final = read_report() or r_c
+        top_c = (r_c_final.get("top") or {}).get("text", "")
+        no_miss_c = r_c_final.get("missingCount", 0) == miss_c and not r_c_final.get("missing")
+        ok_c = "문단 61 " in top_c and lat_c is not None and lat_c <= 1.0 and no_miss_c
+        check("④-c 다른 디렉터리 임시 파일 rename → 유지·1초 수렴·missing 미발생", ok_c,
+              f"app={lat_c:.2f}s(poll={poll_c:.2f}s) miss={r_c_final.get('missingCount', 0) - miss_c} 최상단={top_c[:18]!r}"
+              if lat_c is not None else f"미수렴 miss={r_c_final.get('missingCount', 0) - miss_c}")
+    finally:
+        for child in other_dir.iterdir():
+            child.unlink(missing_ok=True)
+        other_dir.rmdir()
+
+    # ④-d 삭제 후 Missing 확정 → 같은 바이트로 재생성 시 Missing 해제
+    saved_bytes = doc.read_bytes()
+    doc.unlink()
+    r_miss = wait_report(lambda rep: rep.get("missing") is True, 5.0) or {}
+    ch_d = r_miss.get("changes", 0)
+    doc.write_bytes(saved_bytes)
+    stop_d = time.time()
+    r_d, lat_d, poll_d = wait_converged(stop_d, ch_d, lambda rep: rep.get("missing") is False)
+    time.sleep(0.45)
+    r_d_final = read_report() or r_d
+    top_d = (r_d_final.get("top") or {}).get("text", "")
+    ok_d = r_miss.get("missing") is True and r_d_final.get("missing") is False and "문단 61 " in top_d and lat_d is not None and lat_d <= 1.0
+    check("④-d 삭제 후 같은 바이트 재생성 → Missing 해제·유지·1초 수렴", ok_d,
+          f"app={lat_d:.2f}s(poll={poll_d:.2f}s) missing={r_d_final.get('missing')} 최상단={top_d[:18]!r}"
+          if lat_d is not None else f"미수렴 sawMissing={r_miss.get('missing')} finalMissing={r_d_final.get('missing')}")
+
     # ④ 연속 쓰기
-    before = read_report().get("changes", 0)
+    before = (read_report() or {}).get("changes", 0)
     saw_writing = False
     end = time.time() + args.burst_seconds
     i = 0
     with open(doc, "a", encoding="utf-8") as f:
-        while time.time() < end:
+        while True:
             f.write(f"\n스트리밍 줄 {i} — 에이전트가 쓰는 중\n")
             f.flush()
             i += 1
+            if time.time() >= end:
+                break
             time.sleep(0.1)
             r = read_report() or {}
             saw_writing = saw_writing or bool(r.get("writing"))
     stop = time.time()
     final_marker = i - 1
-    # 최종본 수렴: 마지막 줄이 반영된 변경 보고서가 1초 안에 와야 한다 → 앱이 읽은 최신 줄 수로 판정
+    # 최종본 수렴: 마지막 줄이 앱 DOM에 반영된 시각(renderedAt)이 쓰기 종료(stop) 후 1초 이내여야 한다
     final_line = f"스트리밍 줄 {final_marker} — 에이전트가 쓰는 중"
-    converged_at = None
-    while time.time() - stop < 3:
-        r = read_report() or {}
-        if r.get("changes", 0) > before and (r.get("tail") or "").endswith(final_line):
-            converged_at = time.time()
-            break
-        time.sleep(0.02)
-    r = read_report() or {}
+    r, latency, poll_latency = wait_converged(stop, before, lambda rep: (rep.get("tail") or "").endswith(final_line))
+    time.sleep(0.45)  # 보정(rAF·300ms) 이후 최종 스크롤 위치 확인
+    r_settled = read_report() or r
     check("④ 연속 쓰기 중 '작성 중' 표시", saw_writing)
-    latency = (converged_at - stop) if converged_at else None
     check("④ 쓰기 종료 후 1초 안에 최종본 수렴", latency is not None and latency <= 1.0,
-          f"{latency:.2f}s" if latency is not None else f"미수렴 (마지막 tail={r.get('tail')!r})")
-    check("④ 연속 쓰기 후에도 최상단 유지", "문단 61 " in ((r.get("top") or {}).get("text", "")),
-          ((r.get("top") or {}).get("text", ""))[:24])
-    time.sleep(2.5)
+          f"app={latency:.2f}s (poll={poll_latency:.2f}s)" if latency is not None else f"미수렴 (마지막 tail={r.get('tail')!r})")
+    check("④ 연속 쓰기 후에도 최상단 유지", "문단 61 " in ((r_settled.get("top") or {}).get("text", "")),
+          ((r_settled.get("top") or {}).get("text", ""))[:24])
+    time.sleep(2.1)
     r = read_report() or {}
     check("④ 쓰기 종료 2초 후 '작성 중' 해제", r.get("writingAfter") is False or not r.get("writing"))
 
