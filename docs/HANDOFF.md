@@ -10,9 +10,10 @@
 |---|---|---|
 | 기획·설계 | **v3.1 확정** | Codex 검증 3회(`reviews/`) 반영 |
 | P1a 셸 검증 | **macOS 완료**, Windows 미검증 | 자체 보고서: 보안 경계 전 항목 통과, 콜드·웜 스타트·한글 경로 통과, 인쇄·테마는 사용자 확인 |
-| P1b 뷰어 코어 | **macOS 완료** | `cargo test` 21/21, `scripts/p1b_acceptance.py` 11/11 (2회 연속) |
-| P2 편집 | **macOS 완료** (Windows·시스템 클립보드 미검증) | Rust 30/30, `p2_acceptance.py` 12/12, P1b 회귀 11/11 (2026-12-02, GUI 세션) |
-| P3a / P3b / P4 / P5 | 미착수 | |
+| P1b 뷰어 코어 | **macOS 완료** (2분 연속 쓰기·rename 보강 포함) | `cargo test` 45/45, `scripts/p1b_acceptance.py` 14/14 (`--burst-seconds 120` 통과) |
+| P2 편집 | **macOS 완료** (Windows·시스템 클립보드 미검증) | `p2_acceptance.py` 12/12, P1b 회귀 14/14 (GUI 세션) |
+| P3a 렌더링 확장 | **macOS 완료** (Windows·원격 이미지 방식 결정 대기) | `p3a_acceptance.py` 11/11 (CSP 위반 0건, 1MB·30다이어그램 캐시 적중 < 500ms) |
+| P3b / P4 / P5 | 미착수 | |
 
 **환경**: Rust 1.100.1, tauri-cli 2.13.0. 의존성: tauri 2.x, comrak 1.2.0, ammonia 4.2.5, notify 8.2 + debouncer-full 0.6, yaml-rust2 0.11.1.
 
@@ -29,13 +30,14 @@
 | `render.rs` | comrak(원문 전체 파싱, frontmatter AST 분리, sourcepos) → ammonia, 골든 테스트 | §2.3, §4.1 |
 | `frontmatter.rs` | yaml-rust2, 64KB·깊이16·500항목, 앵커·별칭 거부 | §4.2 |
 | `edit.rs`, `save.rs` | 편집 명령, 문서별 저장 큐, 인코딩·교체·복구 사본 | §2.7, §6.1, §6.3 |
+| `export.rs` | 다이어그램 `export_file`(SVG/PNG)·`copy_png`(PNG→RGBA 클립보드) | §2.5, §4.4 |
 | `paste.rs` | RGBA를 PNG로 변환해 문서 옆 assets에 배타 생성 | §6.4 |
 | `fileio.rs` | BOM → 엄격 UTF-8 → CP949(추정) → 읽기 전용, 개행 감지, `read_stable` | §6.3, §6.2 |
 | `tree.rs` | `ignore` 기반 스캔, 제외 목록, 제목·status | §3.2 |
-| `watcher.rs` | 루트 재귀 감시(250ms), 재읽기·재시도·마지막 정상본 유지, 작성 중 감지, 트리 재스캔 | §5.2, §6.2 |
-| `anchor.rs` | `similar` 줄 대응표 + `map_line` | §5.3 |
+| `watcher.rs` | 루트 재귀 감시(250ms), 비동기 재검사 대기열·재시도(최초+3회)·작성 중 보정·Missing 해제·트리 재스캔 | §5.2, §6.2 |
+| `anchor.rs` | `similar` 줄 대응표 + `changed_ranges`(추가/변경 구분) + `map_line` | §5.3, §5.5 |
 
-UI(`ui/`): `app.js`(상태·이벤트·SelfTest), `viewer.js`(앵커 캡처/복원, frontmatter 표), `tree.js`(트리·필터·너비 조절), `app.css`(테마·인쇄 여백 20/18mm).
+UI(`ui/`): `app.js`(상태·이벤트·SelfTest), `viewer.js`(앵커 캡처/복원, frontmatter 표), `diagram.js`(Mermaid 오류 격리·캐시·svg-pan-zoom·원본 기준 내보내기·작성 중 유예), `enhance.js`(코드 블록·KaTeX·표 복사·섹션 도구·변경 하이라이트·우측 목차/미니맵·꼬리 추적), `tree.js`(트리·필터·너비 조절), `app.css`(테마·인쇄 여백 20/18mm). 내장 라이브러리: `ui/vendor/`(`VENDOR.md`에 버전·SHA-256 기록).
 
 ## 3. 다음 작업 (우선순위 순)
 
@@ -54,10 +56,11 @@ UI(`ui/`): `app.js`(상태·이벤트·SelfTest), `viewer.js`(앵커 캡처/복�
 - P2 스크립트는 임시 문서와 복구 폴더만 사용한다. 붙여넣기 시험은 사용자의 클립보드를 보존하기 위해 디버그 RGBA 입력을 사용한다. 시스템 클립보드에서 실제 이미지를 읽는 동작과 Windows의 `ReplaceFileW`·공유 위반 재시도는 실기 확인이 남았다. Windows에서는 디버그 exe를 빌드하고 `python -I scripts/p2_acceptance.py`로 공유 위반 사례까지 실행한다.
 
 ### 3.2 그 밖의 남은 항목
-- **Windows 실기 검증**(P1a·P1b): 개발 NSIS 설치기, `.md`/`.markdown` 콜드·웜 열기, single-instance 정확히 한 번 전달, `http://mdlocal.localhost` 이미지. macOS에서는 할 수 없다.
-- P1b 연속 쓰기 시험은 20초로 돌렸다. 스펙 문구는 2분이다: `python3 -I scripts/p1b_acceptance.py --burst-seconds 120`.
-- `SPEC.md` §13의 남은 확인 항목(#2 yaml-rust2 RustSec 재확인, #3 Mermaid 패치 버전, #5 CSP, #8~#15).
-- **MVP 이후 추가 개발**: 2026-12-02 논의한 신규 기능은 `SPEC.md` §14(P6a~P6c)와 이 문서 §7에 있다. **MVP(P5)까지 끝낸 뒤** 착수한다. 단, rename 방식 저장의 범위 보강 시험(삭제 후 재생성 등)은 기존 P1b 완료 기준의 보강이라 MVP 단계(A3)에서 한다.
+- **Windows 실기 검증**(P1a·P1b·P2·P3a): 개발 NSIS 설치기, `.md`/`.markdown` 콜드·웜 열기, single-instance 정확히 한 번 전달, `http://mdlocal.localhost` 이미지, WebView2 CSP·Mermaid PNG 내보내기. macOS에서는 할 수 없다.
+- ~~P1b 연속 쓰기 2분 시험 및 rename 범위 보강(A3)~~: **완료(macOS)** — `p1b_acceptance.py --burst-seconds 120` 14/14 통과(`app=0.77s`), ④-b/④-c/④-d 추가 및 `watcher.rs` 보정 완료.
+- `SPEC.md` §13 확인 항목: #3(Mermaid `11.17.2` 고정)·#5(macOS WKWebView 5개 라이브러리 CSP 위반 0건) **완료**, #8(원격 이미지 허용 방식: Rust 프록시 vs CSP) **결정 필요**, #2(`yaml-rust2` RustSec)·#6·#9~#12 남음.
+- **P3a 렌더링 확장(A5)**: macOS 구현·검증 **완료**(`p3a_acceptance.py` 11/11). 남은 것: Windows WebView2 확인, 원격 이미지 허용 버튼(§13 #8 결정 후), 편집기 입력 지연 `< 50ms` 실측(1MB·30다이어그램 문서).
+- **MVP 이후 추가 개발**: 2026-12-02 논의한 신규 기능은 `SPEC.md` §14(P6a~P6c)와 이 문서 §7에 있다. **MVP(P5)까지 끝낸 뒤** 착수한다.
 
 ## 4. 알려진 함정 (실제로 겪은 것)
 
