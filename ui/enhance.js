@@ -447,15 +447,19 @@ const Enhance = (() => {
         toggleSectionFold(h);
       };
 
-      const btnCopySec = makeBtn('섹션 복사', '이 섹션의 Markdown 원문 복사', (e) => {
-        e.stopPropagation();
-        copySection(h, doc);
-      }, 'sec-btn');
-
-      const btnAnchor = makeBtn('앵커', '상대경로#앵커 링크 복사', (e) => {
-        e.stopPropagation();
-        copySectionAnchor(h, doc);
-      }, 'sec-btn');
+      // 글자 버튼 대신 테두리 없는 아이콘 버튼 (SPEC §5.4, §6.5)
+      const iconBtn = (icon, label, run) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'sec-btn';
+        b.title = label;
+        b.setAttribute('aria-label', label);
+        b.appendChild(makeSvg(icon, 'sec-ico'));
+        b.onclick = (e) => { e.stopPropagation(); run(); };
+        return b;
+      };
+      const btnCopySec = iconBtn('i-copy', '이 섹션의 Markdown 원문 복사', () => copySection(h, doc));
+      const btnAnchor = iconBtn('i-link', '이 제목으로 가는 링크 복사', () => copySectionAnchor(h, doc));
 
       tools.append(btnFold, btnCopySec, btnAnchor);
       h.appendChild(tools);

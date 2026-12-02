@@ -40,7 +40,8 @@
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.01"/></symbol>
   <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></symbol>
-  <symbol id="i-tail" viewBox="0 0 24 24"><path d="M12 4v13"/><path d="M7 12l5 5 5-5"/><path d="M5 20h14"/></symbol>
+  <symbol id="i-tail" viewBox="0 0 24 24"><path d="M7 6l5 5 5-5"/><path d="M7 13l5 5 5-5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
   <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></symbol>
   <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M6 13l6 6 6-6"/></symbol>
   <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></symbol>
@@ -73,7 +74,7 @@
       <button id="btnDiffPrev" class="icon-btn" title="이전 변경점 (Shift+F7)" aria-label="이전 변경점"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
       <button id="btnDiffNext" class="icon-btn" title="다음 변경점 (F7)" aria-label="다음 변경점"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
     </div>
-    <button id="btnTail" class="icon-btn" data-shortcut="⇧B" aria-pressed="false" title="꼬리 추적 모드" aria-label="꼬리 추적"><svg aria-hidden="true"><use href="#i-tail"/></svg></button>
+    <button id="btnTail" class="icon-btn" data-shortcut="⇧B" aria-pressed="false" title="새 내용 따라가기" aria-label="새 내용 따라가기"><svg aria-hidden="true"><use href="#i-tail"/></svg></button>
     <button id="btnConflict" class="pill warn" hidden>충돌 해결</button>
     <button id="btnSync" class="icon-btn" data-shortcut="⇧Y" aria-pressed="true" title="스크롤 연동" aria-label="스크롤 연동" hidden><svg aria-hidden="true"><use href="#i-link"/></svg></button>
     <div class="seg" role="group" aria-label="보기 모드">
@@ -84,11 +85,6 @@
     <span class="tb-sep"></span>
     <button id="btnQuickOpen" class="icon-btn" data-shortcut="K" title="빠른 열기" aria-label="빠른 열기"><svg aria-hidden="true"><use href="#i-bolt"/></svg></button>
     <button id="btnSearchAll" class="icon-btn" data-shortcut="⇧F" title="전체 검색" aria-label="전체 검색"><svg aria-hidden="true"><use href="#i-search"/></svg></button>
-    <button id="btnWidth" class="icon-btn" data-shortcut="⇧L" title="본문 폭" aria-label="본문 폭: 보통"><svg aria-hidden="true"><use href="#i-width"/></svg></button>
-    <button id="btnTheme" class="icon-btn" data-shortcut="⇧D" title="테마" aria-label="테마"><svg aria-hidden="true"><use href="#i-system"/></svg></button>
-    <button id="btnPrint" class="icon-btn" data-shortcut="P" title="인쇄 / PDF로 저장" aria-label="인쇄"><svg aria-hidden="true"><use href="#i-print"/></svg></button>
-    <button id="btnFolder" class="icon-btn" data-shortcut="⇧O" title="폴더 열기" aria-label="폴더 열기"><svg aria-hidden="true"><use href="#i-folder"/></svg></button>
-    <button id="btnOpen" class="icon-btn" data-shortcut="O" title="파일 열기" aria-label="파일 열기"><svg aria-hidden="true"><use href="#i-file"/></svg></button>
     <button id="btnRight" class="icon-btn" data-shortcut="⇧\" title="목차 / 미니맵" aria-label="우측 패널" aria-expanded="true" aria-controls="rightPanel"><svg aria-hidden="true"><use href="#i-panel-right"/></svg></button>
     <div class="menu-anchor">
       <button id="btnMenu" class="icon-btn" title="문서 메뉴" aria-label="문서 메뉴" aria-haspopup="menu" aria-expanded="false" aria-controls="appMenu"><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
@@ -122,8 +118,7 @@
         <div id="docMeta"></div>
         <div id="docBody">
           <div class="empty">
-            <img class="empty-logo" src="icon.png" alt="" width="72" height="72">
-            <h1>md-viewer</h1>
+            <img class="empty-logo" src="icon.png" alt="" width="48" height="48">
             <p>Markdown 파일이나 폴더를 열거나 창으로 끌어다 놓으세요.</p>
             <div class="empty-actions">
               <button id="emptyOpen" class="pill primary">파일 열기</button>
