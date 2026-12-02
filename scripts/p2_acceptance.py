@@ -52,9 +52,15 @@ def run_case(root, name, case, original, stage=None):
                 if report.exists():
                     try:
                         result = json.loads(report.read_text(encoding='utf-8'))
-                        break
                     except json.JSONDecodeError:
-                        pass
+                        result = None
+                    if result and result.get('phase') == 'checkpoint':
+                        # 앱이 편집 중임을 알림 → 외부 프로그램처럼 UTF-16(BOM)·CRLF로 다시 저장
+                        report.unlink()
+                        doc.write_bytes(b'\xff\xfe' + '# 외부 변경\r\n'.encode('utf-16-le'))
+                        continue
+                    if result is not None:
+                        break
                 if proc.poll() is not None:
                     raise RuntimeError(f'앱 종료 {proc.returncode}: {proc.stderr.read().decode(errors="replace")[-450:]}')
                 time.sleep(.05)
@@ -70,6 +76,8 @@ def run_case(root, name, case, original, stage=None):
                 ok = ok and raw == external
             if case in ('readonly', 'locked', 'conflict'):
                 ok = ok and any(p.read_text(encoding='utf-8') == result['text'] for p in (data/'recovery').rglob('*.md'))
+            if case == 'keepformat':
+                ok = ok and raw == '편집본 '.encode() + original
             if case == 'paste':
                 files = list((work/'assets').glob('*.png'))
                 ok = ok and len(files) == 2 and all(p.read_bytes().startswith(b'\x89PNG\r\n\x1a\n') for p in files)
@@ -95,7 +103,8 @@ def main():
              ('② CP949 표현 불가','encoding',cp949), ('③ 저장 중 입력','late',original),
              ('④ A 응답과 B 편집','switch',original), ('⑤ 검사 3','conflict',original,3),
              ('⑤ 검사 5','conflict',original,5), ('⑥ 읽기 전용 복구','readonly',original),
-             ('⑦ 연속 이미지','paste',original)]
+             ('⑦ 연속 이미지','paste',original),
+             ('⑧ 충돌 후 내 변경 유지 시 저장 형식 유지','keepformat',original)]
     if os.name == 'nt':
         cases.append(('⑥ 공유 위반 복구','locked',original))
     passed = 0

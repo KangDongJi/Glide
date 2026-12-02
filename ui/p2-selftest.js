@@ -45,6 +45,21 @@ const P2SelfTest = (() => {
         Editor.insertAtCursor('편집본');
         ok = !await Editing.save() && Editor.getValue().includes('편집본') && d.rev > d.savedRev;
         if (test === 'conflict') ok = ok && !!d.conflict;
+      } else if (test === 'keepformat') {
+        // 편집 중 외부 프로그램이 UTF-16·CRLF로 다시 저장 → "내 변경 유지" → 저장해도 UTF-8·LF 유지
+        Editor.insertAtCursor('편집본 ');
+        await new Promise(resolve => setTimeout(resolve,400));      // mark_edited 전달 대기
+        await report({phase:'checkpoint'});                           // 시험 스크립트가 외부 파일을 바꾼다
+        await waitFor(() => !!d.conflict);
+        $('#btnConflict').click();
+        await waitFor(() => $('#choiceDialog').open);
+        $('#choiceDialog').close('keepMine');
+        await waitFor(() => !d.conflict);
+        const kept = {...d.textInfo};
+        const saving = Editing.save();
+        await waitFor(() => $('#choiceDialog').open);                // "외부 변경을 덮어쓸까요?"
+        $('#choiceDialog').close('yes');
+        ok = await saving && kept.encoding === 'UTF-8' && kept.eol === 'LF' && !kept.readOnly;
       } else if (test === 'paste') {
         await Promise.all([Editing.pasteAtCursor(),Editing.pasteAtCursor()]);
         const links = Editor.getValue().match(/!\[이미지\]\(\.\/assets\/[^)]+\)/g) || [];

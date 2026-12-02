@@ -6,7 +6,7 @@
 //! - 감시자 오류(이벤트 유실 등) 시 트리를 다시 스캔하고 열린 문서를 다시 확인한다.
 
 use crate::fileio::{self, TextEncoding};
-use crate::state::AppState;
+use crate::state::{AppState, InfoPolicy};
 use notify::{EventKind, RecursiveMode};
 use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, RecommendedCache};
 use serde::Serialize;
@@ -219,12 +219,11 @@ pub fn recheck_doc(app: &AppHandle) {
         let mut inner = s.0.lock().unwrap();
         let Some(sess) = inner.docs.get_mut(&doc_id) else { return };
         let m = crate::anchor::line_map(&sess.text, &d.text);
-        sess.text = d.text.clone();
-        sess.last_save = None;
-        sess.version += 1;
-        sess.disk_hash = bytes_hash.clone();
-        sess.info = d.info.clone();
-        (m, sess.edited_rev > sess.saved_rev, sess.version)
+        let dirty = sess.is_dirty();
+        // 편집 중이면 충돌: 저장 형식(info)은 편집본 기준 유지, 디스크 기준 해시·텍스트만 갱신
+        let policy = if dirty { InfoPolicy::KeepSession } else { InfoPolicy::AdoptDisk };
+        sess.observe_disk(bytes_hash.clone(), d.text.clone(), d.info.clone(), policy);
+        (m, dirty, sess.version)
     };
     let _ = app.emit_to(
         "main",

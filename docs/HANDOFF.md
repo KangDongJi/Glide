@@ -11,7 +11,7 @@
 | 기획·설계 | **v3.1 확정** | Codex 검증 3회(`reviews/`) 반영 |
 | P1a 셸 검증 | **macOS 완료**, Windows 미검증 | 자체 보고서: 보안 경계 전 항목 통과, 콜드·웜 스타트·한글 경로 통과, 인쇄·테마는 사용자 확인 |
 | P1b 뷰어 코어 | **macOS 완료** | `cargo test` 21/21, `scripts/p1b_acceptance.py` 11/11 (2회 연속) |
-| P2 편집 | **macOS 완료** (Windows·시스템 클립보드 미검증) | Rust 28/28, `p2_acceptance.py` 11/11, P1b 회귀 11/11 (2026-12-02, GUI 세션) |
+| P2 편집 | **macOS 완료** (Windows·시스템 클립보드 미검증) | Rust 30/30, `p2_acceptance.py` 12/12, P1b 회귀 11/11 (2026-12-02, GUI 세션) |
 | P3a / P3b / P4 / P5 | 미착수 | |
 
 **환경**: Rust 1.100.1, tauri-cli 2.13.0. 의존성: tauri 2.x, comrak 1.2.0, ammonia 4.2.5, notify 8.2 + debouncer-full 0.6, yaml-rust2 0.11.1.
@@ -80,7 +80,7 @@ UI(`ui/`): `app.js`(상태·이벤트·SelfTest), `viewer.js`(앵커 캡처/복�
 
 | 심각도 | 위치 | 문제 | 제안 |
 |---|---|---|---|
-| 높음 | `watcher.rs` dirty 분기, `edit.rs` `resolve_conflict(keepMine)`, `ui/editing.js` | 충돌·"내 변경 유지" 시 외부 파일의 `info`(인코딩·읽기 전용)가 편집 세션을 덮어씀 → 저장 거부·인코딩 변질 | dirty일 땐 `sess.text/info` 유지, `takeDisk`에서만 채택. `keepMine`은 기준 해시만 갱신 |
+| ~~높음~~ **해결** | `watcher.rs`, `edit.rs` `resolve_conflict`, `state.rs` | 충돌·"내 변경 유지" 시 외부 파일의 `info`가 편집 세션을 덮어씀 → 저장 거부·인코딩 변질 | `DocSession::observe_disk` + `InfoPolicy`로 해결. 편집 중이거나 keepMine이면 저장 형식 유지, takeDisk·무편집이면 디스크 형식 채택. 단위 테스트 2개 + `p2_acceptance` ⑧ (수정 전 코드에서 실패 재현) |
 | 중간 | `watcher.rs` `on_events` | 자기 저장 필터 전에 `note_write` 호출 → 빠른 연속 저장 시 "외부에서 작성 중" 오표시 | 실제 외부 변경 확인 후 호출 |
 | 중간 | `watcher.rs` `activate`/`schedule_tree` | 빠른 루트 전환 시 늦게 끝난 스레드가 트리·감시자를 이전 루트로 되돌림 | 루트 세대 번호 확인 후 반영 |
 | 중간 | `save.rs` 임시·복구 파일명 | 긴 한글 파일명(약 70자+)에서 `ENAMETOOLONG` | 고정 길이 임시 이름, stem 바이트 절단 |

@@ -2,7 +2,7 @@
 use crate::{
     commands::{CmdError, DocLoaded},
     fileio, paste, render, save,
-    state::{AppState, DocSession},
+    state::{AppState, DocSession, InfoPolicy},
 };
 use serde::Serialize;
 use std::{path::PathBuf, time::Instant};
@@ -300,15 +300,16 @@ pub async fn resolve_conflict(
         let state = app.state::<AppState>();
         let mut inner = state.0.lock().unwrap();
         let d = inner.docs.get_mut(&doc_id).ok_or_else(closed)?;
+        // takeDisk: 디스크본과 그 저장 형식을 채택. keepMine: 디스크 해시만 새 기준으로 삼고
+        // 편집본의 저장 형식(인코딩·BOM·개행)은 유지한다 (외부 파일 형식으로 조용히 바뀌지 않게).
+        let mut text_info = disk.info.clone();
         if matches!(choice.as_str(), "takeDisk" | "keepMine") {
-            d.disk_hash = hash.clone();
-            d.info = disk.info.clone();
-            d.text = disk.text.clone();
-            d.last_save = None;
-            d.version += 1;
+            let policy = if choice == "takeDisk" { InfoPolicy::AdoptDisk } else { InfoPolicy::KeepSession };
+            d.observe_disk(hash.clone(), disk.text.clone(), disk.info, policy);
             if choice == "takeDisk" { d.saved_rev = rev; }
+            text_info = d.info.clone();
         }
-        Ok(Disk {doc_id,disk_hash:hash,text:disk.text,text_info:disk.info,diff,version:d.version})
+        Ok(Disk {doc_id,disk_hash:hash,text:disk.text,text_info,diff,version:d.version})
     }).await
 }
 
