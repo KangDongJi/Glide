@@ -327,6 +327,45 @@ def main():
                   stats.get("cacheHits") == 30 and dom_ms is not None and dom_ms < 500 and (wall_ms is not None and wall_ms < 1000),
                   f"size={perf_bytes//1024}KB init={r_init.get('initialMs')}ms cacheHits={stats.get('cacheHits')}/30 dom={dom_ms}ms wall={wall_ms}ms")
 
+        # --- 4. p3a-minimap.md (2단계: 미니맵 스크롤바 조작 — 클릭 가운데 정렬, 끌기, 휠, 긴 문서 가시성, 접근성) ---
+        mm_doc = ws / "p3a-minimap.md"
+        mm_sections = ["# 미니맵 긴 문서 스크롤 시험\n\n"]
+        for i in range(1, 75):
+            mm_sections.append(f"## 섹션 {i}\n\n")
+            mm_sections.append(
+                f"섹션 {i}의 본문 문단입니다. 미니맵이 패널 높이보다 훨씬 길어지도록 충분한 분량을 채워 "
+                "VS Code 방식 슬라이딩과 뷰포트 상자 가시성, 클릭 가운데 정렬, 연속 끌기, 휠 스크롤을 검증합니다.\n\n"
+            )
+            mm_sections.append(f"```text\nline {i}-1\nline {i}-2\nline {i}-3\nline {i}-4\n```\n\n")
+        mm_doc.write_text("".join(mm_sections), encoding="utf-8")
+        launch(mm_doc)
+        r_mm = wait_report(lambda x: x.get("phase") == "p3a-minimap", 25.0) or {}
+        if r_mm.get("phase") != "p3a-minimap":
+            check("⑫ 미니맵 스크롤바 조작 보고서 수신", False, f"시간 초과: {r_mm}")
+        else:
+            a11y = r_mm.get("a11y") or {}
+            ld = r_mm.get("longDoc") or {}
+            ck = r_mm.get("click") or {}
+            dg = r_mm.get("drag") or {}
+            wh = r_mm.get("wheel") or {}
+            csp_mm = r_mm.get("cspViolations") or []
+            check("⑫ 미니맵 스크롤바 조작(클릭 가운데 정렬·연속 끌기·휠·긴 문서 가시성·꼬리 추적 해제·접근성, SPEC §3.3)",
+                  a11y.get("surfaceAriaHidden") is True
+                  and a11y.get("cloneInert") is True
+                  and a11y.get("focusableInSurface") == 0
+                  and ld.get("vpVisibleAtBottom") is True
+                  and ld.get("trackShiftedAtBottom") is True
+                  and ck.get("clickCenteredOk") is True
+                  and dg.get("draggingDuringHold") is True
+                  and dg.get("draggingAfterUp") is False
+                  and dg.get("outsideDragContinuous") is True
+                  and dg.get("thumbDragContinuous") is True
+                  and dg.get("tailAutoDisabledOnDragUp") is True
+                  and wh.get("prevented") is True
+                  and (wh.get("wheelDelta") or 0) >= 200
+                  and len(csp_mm) == 0,
+                  f"click={ck} drag={dg} wheel={wh} long={ld} a11y={a11y} csp={len(csp_mm)}")
+
         stop_app()
         REPORT.unlink(missing_ok=True)
     finish()

@@ -121,9 +121,13 @@
         <button id="tabMinimap" class="rp-tab" role="tab" aria-selected="false" aria-controls="minimapPane">미니맵</button>
       </div>
       <div id="tocPane" class="rp-body" role="tabpanel"></div>
-      <div id="minimapPane" class="rp-body minimap-pane" role="tabpanel" hidden>
-        <div id="minimapViewport" class="minimap-viewport"></div>
-        <div id="minimapContent" class="minimap-content"></div>
+      <div id="minimapPane" class="rp-body minimap-pane" role="tabpanel" aria-labelledby="tabMinimap" hidden>
+        <div id="minimapSurface" class="minimap-surface" aria-hidden="true">
+          <div id="minimapViewport" class="minimap-viewport"></div>
+          <div id="minimapTrack" class="minimap-track">
+            <div id="minimapContent" class="minimap-content"></div>
+          </div>
+        </div>
       </div>
     </aside>
   </main>

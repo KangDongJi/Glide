@@ -450,8 +450,14 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .toc-link{display:block;width:100%;text-align:left;padding:4px 8px;font-size:12px;line-height:1.4;color:var(--doc-text-secondary);border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .toc-link:hover{background:var(--accent-soft);color:var(--doc-text)}
 .toc-link.active{background:var(--accent-soft);color:var(--accent);font-weight:600;box-shadow:inset 2px 0 0 var(--accent)}
-.minimap-pane{position:relative;overflow:hidden;cursor:pointer;padding:6px}
-.minimap-viewport{position:absolute;left:4px;right:4px;top:0;height:40px;background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:6px;pointer-events:none;z-index:2}
+.minimap-pane{position:relative;overflow:hidden;padding:0;user-select:none;-webkit-user-select:none}
+.minimap-surface{position:relative;width:100%;height:100%;overflow:hidden;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+.minimap-surface.dragging{cursor:grabbing}
+.minimap-track{position:relative;padding:6px;will-change:transform;pointer-events:none}
+.minimap-viewport{position:absolute;left:4px;right:4px;top:0;height:40px;background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:6px;pointer-events:auto;cursor:grab;z-index:2}
+.minimap-viewport:hover{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+.minimap-surface.dragging .minimap-viewport{cursor:grabbing;background:color-mix(in srgb,var(--accent) 28%,transparent);border-color:var(--accent)}
+body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;cursor:grabbing!important}
 .minimap-dom{transform:scale(.22);transform-origin:top left;width:454%;pointer-events:none;opacity:.75;user-select:none}
 .minimap-simple{display:flex;flex-direction:column;gap:3px;pointer-events:none}
 .mm-bar{height:4px;width:85%;border-radius:2px;background:color-mix(in srgb,var(--doc-text-muted) 30%,transparent)}

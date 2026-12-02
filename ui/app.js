@@ -454,6 +454,7 @@ const SelfTest = (() => {
       return;
     }
     if (d.name === 'p3a-core.md') { await p3aCoreReport(); return; }
+    if (d.name === 'p3a-minimap.md') { await p3aMinimapReport(); return; }
     if (d.name === 'p3a-diff.md') {
       await lastRenderTask;
       Enhance.setTailFollow(true);
@@ -880,6 +881,108 @@ const SelfTest = (() => {
       cspViolations: state.cspViolations,
       ...extra,
     };
+  }
+
+  async function p3aMinimapReport() {
+    await lastRenderTask;
+    // 우측 패널을 열고 미니맵 탭으로 전환
+    if (!Enhance.isRightVisible()) Enhance.toggleRightPanel();
+    Enhance.setRightTab('minimap');
+    await new Promise((r) => setTimeout(r, 150));
+
+    const content = $('#content');
+    const surface = $('#minimapSurface');
+    const vp = $('#minimapViewport');
+    const track = $('#minimapTrack');
+    const rect = surface.getBoundingClientRect();
+    content.scrollTop = 0;
+    await new Promise((r) => setTimeout(r, 60));
+
+    // 1. 접근성 확인: 조작 영역 aria-hidden, 복제본 inert, 포커스 가능 요소 0개
+    const surfaceAriaHidden = surface.getAttribute('aria-hidden') === 'true';
+    const cloneInert = !!$('#minimapContent').firstElementChild?.inert;
+    const focusableInSurface = surface.querySelectorAll('a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"])').length;
+
+    // 2. 긴 문서에서 뷰포트 상자 가시성 (상·중·하단)
+    const m0 = Enhance.getMinimapMetrics();
+    const maxScroll = m0.maxScroll;
+    content.scrollTop = maxScroll;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const mBot = Enhance.getMinimapMetrics();
+    const vpRectBot = vp.getBoundingClientRect();
+    const surfRect = surface.getBoundingClientRect();
+    const vpVisibleAtBottom = vpRectBot.top >= surfRect.top - 2 && vpRectBot.bottom <= surfRect.bottom + 2;
+    const trackShiftedAtBottom = mBot.overflow > 0 && mBot.mapOffset > 10 && (track.style.transform || '').includes('translateY(-');
+
+    // 3. 클릭 가운데 정렬: 상단에서 뷰포트 상자 밖(중간 지점)을 클릭 → 클릭 지점이 화면 가운데에 오도록 이동
+    content.scrollTop = 0;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const mBeforeClick = Enhance.getMinimapMetrics();
+    const clickYOffset = Math.round(mBeforeClick.paneH * 0.6);
+    const expectedDocY = ((clickYOffset + mBeforeClick.mapOffset) / mBeforeClick.mapH) * mBeforeClick.docH;
+    const expectedScroll = Math.min(mBeforeClick.maxScroll, Math.max(0, expectedDocY - mBeforeClick.viewH / 2));
+    surface.dispatchEvent(new PointerEvent('pointerdown', {
+      clientX: rect.left + 20, clientY: rect.top + clickYOffset, button: 0, pointerId: 1, bubbles: true, cancelable: true,
+    }));
+    const draggingDuringHold = document.body.classList.contains('mm-dragging');
+    const scrollAfterClick = content.scrollTop;
+    const clickCenteredOk = Math.abs(scrollAfterClick - expectedScroll) <= 25;
+
+    // 상자 밖을 누른 채 그대로 끌기 → 연속 이동
+    const dragOutsideSamples = [scrollAfterClick];
+    for (const dy of [30, 60, 90]) {
+      surface.dispatchEvent(new PointerEvent('pointermove', {
+        clientX: rect.left + 20, clientY: rect.top + Math.min(rect.height - 5, clickYOffset + dy), button: 0, pointerId: 1, bubbles: true, cancelable: true,
+      }));
+      dragOutsideSamples.push(content.scrollTop);
+    }
+    surface.dispatchEvent(new PointerEvent('pointerup', { clientX: rect.left + 20, clientY: rect.top + clickYOffset + 90, button: 0, pointerId: 1, bubbles: true }));
+    const draggingAfterUp = document.body.classList.contains('mm-dragging');
+    const outsideDragContinuous = dragOutsideSamples[3] > dragOutsideSamples[2] && dragOutsideSamples[2] > dragOutsideSamples[1];
+
+    // 4. 뷰포트 상자 자체를 잡고 위로 끌기 + 꼬리 추적 자동 해제 연동
+    Enhance.setTailFollow(true);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const mTail = Enhance.getMinimapMetrics();
+    const vpGrabY = rect.top + mTail.vpTop + mTail.vpH / 2;
+    surface.dispatchEvent(new PointerEvent('pointerdown', {
+      clientX: rect.left + 20, clientY: vpGrabY, button: 0, pointerId: 2, bubbles: true, cancelable: true,
+    }));
+    const dragUpSamples = [content.scrollTop];
+    for (const step of [40, 100, 180]) {
+      surface.dispatchEvent(new PointerEvent('pointermove', {
+        clientX: rect.left + 20, clientY: Math.max(rect.top + 5, vpGrabY - step), button: 0, pointerId: 2, bubbles: true, cancelable: true,
+      }));
+      dragUpSamples.push(content.scrollTop);
+    }
+    surface.dispatchEvent(new PointerEvent('pointerup', { clientX: rect.left + 20, clientY: Math.max(rect.top + 5, vpGrabY - 180), button: 0, pointerId: 2, bubbles: true }));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const thumbDragContinuous = dragUpSamples[3] < dragUpSamples[2] && dragUpSamples[2] < dragUpSamples[1];
+    const tailAutoDisabledOnDragUp = !Enhance.isTailFollow();
+
+    // 5. 휠 스크롤: 미니맵 위에서 휠을 굴리면 본문이 스크롤됨
+    const beforeWheel = content.scrollTop;
+    const wEv = new WheelEvent('wheel', { deltaY: 260, deltaMode: 0, cancelable: true, bubbles: true });
+    surface.dispatchEvent(wEv);
+    const afterWheel = content.scrollTop;
+    const wheelDelta = afterWheel - beforeWheel;
+
+    await invoke('debug_report', {
+      report: {
+        phase: 'p3a-minimap',
+        a11y: { surfaceAriaHidden, cloneInert, focusableInSurface },
+        longDoc: {
+          overflow: Math.round(mBot.overflow),
+          mapOffset: Math.round(mBot.mapOffset),
+          vpVisibleAtBottom,
+          trackShiftedAtBottom,
+        },
+        click: { scrollAfterClick: Math.round(scrollAfterClick), expectedScroll: Math.round(expectedScroll), clickCenteredOk },
+        drag: { draggingDuringHold, draggingAfterUp, outsideDragContinuous, thumbDragContinuous, tailAutoDisabledOnDragUp },
+        wheel: { prevented: wEv.defaultPrevented, wheelDelta: Math.round(wheelDelta) },
+        cspViolations: state.cspViolations,
+      },
+    });
   }
 
   async function p3aCoreReport() {
