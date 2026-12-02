@@ -231,6 +231,7 @@ const Editing = (() => {
           continue;
         }
         d.version = disk.version;
+        // textInfo는 Rust가 정한 저장 형식: takeDisk면 디스크본, keepMine이면 편집본 형식 그대로
         d.diskHash = disk.diskHash; d.baseText = disk.text; d.textInfo = disk.textInfo; d.conflict = null;
         d.confirmOverwrite = choice === 'keepMine';
         if (choice === 'takeDisk') {

@@ -23,6 +23,34 @@ pub struct DocSession {
     pub info: crate::fileio::TextInfo,
 }
 
+/// 디스크에서 읽은 새 내용을 세션에 반영할 때, 저장 형식(`info`)을 바꿀지 정한다.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum InfoPolicy {
+    /// 디스크본의 인코딩·BOM·개행·읽기 전용 정보를 그대로 채택 (편집본이 없거나 디스크본을 받아들일 때)
+    AdoptDisk,
+    /// 편집본의 저장 형식을 유지 (편집 중 외부 변경 = 충돌, 또는 "내 변경 유지")
+    KeepSession,
+}
+
+impl DocSession {
+    pub fn is_dirty(&self) -> bool {
+        self.edited_rev > self.saved_rev
+    }
+
+    /// 디스크의 새 내용을 기준본으로 기록한다. 해시·기준 텍스트·버전은 항상 갱신하지만,
+    /// `info`는 정책에 따른다. 외부 파일이 UTF-16·CP949·CRLF 등으로 바뀌어도
+    /// 사용자가 편집 중인 문서의 저장 형식이 조용히 바뀌지 않게 하기 위함이다 (SPEC §6.1.3, §6.3).
+    pub fn observe_disk(&mut self, hash: String, text: String, info: crate::fileio::TextInfo, policy: InfoPolicy) {
+        self.disk_hash = hash;
+        self.text = text;
+        self.last_save = None;
+        self.version += 1;
+        if policy == InfoPolicy::AdoptDisk {
+            self.info = info;
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Inner {
     /// canonicalize된 활성 루트
@@ -115,5 +143,49 @@ pub fn local_base() -> &'static str {
         "http://mdlocal.localhost"
     } else {
         "mdlocal://localhost"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fileio::{decode, Eol, TextEncoding};
+
+    fn session(bytes: &[u8]) -> DocSession {
+        let d = decode(bytes);
+        DocSession {
+            path: PathBuf::from("/w/a.md"), disk_hash: "h0".into(), text: d.text, info: d.info,
+            gate: Default::default(), saves: Default::default(),
+            saved_rev: 0, edited_rev: 0, save_gen: 0, version: 0, last_save: None,
+        }
+    }
+
+    #[test]
+    fn conflict_keeps_draft_save_format() {
+        // UTF-8·LF 문서를 편집하는 중에, 외부 프로그램이 UTF-16으로 다시 저장한 상황
+        let mut s = session(b"# a\n");
+        s.edited_rev = 3;
+        let mut utf16 = vec![0xFF, 0xFE];
+        for u in "# 외부\r\n".encode_utf16() { utf16.extend_from_slice(&u.to_le_bytes()); }
+        let disk = decode(&utf16);
+        assert!(disk.info.read_only.is_some());
+        let policy = if s.is_dirty() { InfoPolicy::KeepSession } else { InfoPolicy::AdoptDisk };
+        s.observe_disk("h1".into(), disk.text.clone(), disk.info, policy);
+        assert_eq!(s.disk_hash, "h1", "충돌 판정용 해시는 디스크 기준으로 갱신");
+        assert_eq!(s.text, disk.text);
+        assert_eq!(s.info.encoding, TextEncoding::Utf8, "편집본의 저장 인코딩 유지");
+        assert_eq!(s.info.eol, Eol::Lf);
+        assert!(s.info.read_only.is_none(), "외부 파일의 읽기 전용 상태가 편집본 저장을 막지 않음");
+        assert_eq!(s.version, 1);
+    }
+
+    #[test]
+    fn clean_document_adopts_disk_format() {
+        let mut s = session(b"# a\n");
+        let (cp, _, _) = encoding_rs::EUC_KR.encode("# 한글\r\n");
+        let disk = decode(&cp);
+        s.observe_disk("h1".into(), disk.text, disk.info, InfoPolicy::AdoptDisk);
+        assert_eq!(s.info.encoding, TextEncoding::Cp949, "편집본이 없으면 디스크 형식을 따름");
+        assert_eq!(s.info.eol, Eol::Crlf);
     }
 }
