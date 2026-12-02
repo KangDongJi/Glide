@@ -65,6 +65,19 @@ def launch(doc: Path):
     REPORT.unlink(missing_ok=True)
     env = dict(os.environ, MDV_SELFTEST=str(REPORT))
     _proc = subprocess.Popen([str(APP_BIN), str(doc)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    bring_to_front(_proc.pid)
+
+
+def bring_to_front(pid: int):
+    """직접 실행한 앱은 다른 창 뒤에 열릴 수 있고, 가려진 WKWebView는 requestAnimationFrame을 멈춘다.
+    ⑪(입력 지연)·⑫(미니맵)처럼 rAF에 기대는 시험이 환경에 따라 실패하지 않도록 띄운 프로세스만 앞으로 가져온다."""
+    if sys.platform != "darwin":
+        return
+    script = f'tell application "System Events" to set frontmost of (first process whose unix id is {pid}) to true'
+    for _ in range(20):
+        time.sleep(0.25)
+        if subprocess.run(["osascript", "-e", script], capture_output=True).returncode == 0:
+            return
 
 
 def read_report():
