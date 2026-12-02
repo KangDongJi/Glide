@@ -249,6 +249,8 @@ fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResu
         Ok(ev) => ev,
         Err(errors) => {
             log::warn(&format!("감시 오류 {}건 → 재스캔", errors.len()));
+            app.state::<crate::search::SearchState>().invalidate();
+            let _ = app.emit_to("main", "workspace://links-updated", serde_json::json!({}));
             schedule_tree(app, root, root_gen);
             schedule_recheck(app);
             return;
@@ -263,14 +265,20 @@ fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResu
         doc_touched |= d;
         tree_touched |= t;
         for p in &ev.event.paths {
-            if !crate::tree::is_in_git_dir(root, p) && crate::paths::is_markdown(p) {
+            if !crate::tree::is_in_git_dir(root, p)
+                && (crate::paths::is_markdown(p) || p.is_dir() || p.extension().is_none())
+            {
                 changed_paths.push(p.clone());
             }
         }
     }
     if !changed_paths.is_empty() {
-        app.state::<crate::search::SearchState>()
+        let updated = app
+            .state::<crate::search::SearchState>()
             .on_fs_paths(root, root_gen, show_hidden, &changed_paths);
+        if updated {
+            let _ = app.emit_to("main", "workspace://links-updated", serde_json::json!({}));
+        }
     }
     if tree_touched {
         schedule_tree(app, root, root_gen);

@@ -201,21 +201,35 @@ fn save_one(app: &AppHandle, doc_id: u64, job: &SaveJob) -> save::Result<Saved> 
             "EncodingUnrepresentable" | "MixedEol" => e,
             _ => recover_error(app, &doc, doc_id, &job.text, e),
         })?;
-    let mut inner = state.0.lock().unwrap();
-    let doc = inner.docs.get_mut(&doc_id).ok_or_else(closed)?;
-    if changed {
-        doc.save_gen += 1;
-        doc.last_save = Some((Instant::now(), disk_hash.clone()));
+    let (saved, idx_update) = {
+        let mut inner = state.0.lock().unwrap();
+        let root_gen = inner.root_gen;
+        let show_hidden = inner.show_hidden;
+        let doc = inner.docs.get_mut(&doc_id).ok_or_else(closed)?;
+        if changed {
+            doc.save_gen += 1;
+            doc.last_save = Some((Instant::now(), disk_hash.clone()));
+        }
+        doc.version += 1;
+        doc.text.clone_from(&job.text);
+        doc.disk_hash.clone_from(&disk_hash);
+        doc.info = info.clone();
+        doc.disk_info = info.clone();
+        doc.must_write = false;
+        doc.saved_rev = job.rev;
+        let doc_path = doc.path.clone();
+        let modified_at = crate::commands::file_mtime_secs(&doc_path);
+        (
+            Saved { doc_id, rev: job.rev, disk_hash, text_info: info, version: doc.version, modified_at },
+            changed.then_some((root_gen, show_hidden, doc_path)),
+        )
+    };
+    if let Some((root_gen, show_hidden, doc_path)) = idx_update {
+        if app.state::<crate::search::SearchState>().on_fs_paths(&root, root_gen, show_hidden, &[doc_path]) {
+            let _ = tauri::Emitter::emit_to(app, "main", "workspace://links-updated", serde_json::json!({}));
+        }
     }
-    doc.version += 1;
-    doc.text.clone_from(&job.text);
-    doc.disk_hash.clone_from(&disk_hash);
-    doc.info = info.clone();
-    doc.disk_info = info.clone();
-    doc.must_write = false;
-    doc.saved_rev = job.rev;
-    let modified_at = crate::commands::file_mtime_secs(&doc.path);
-    Ok(Saved { doc_id, rev: job.rev, disk_hash, text_info: info, version: doc.version, modified_at })
+    Ok(saved)
 }
 
 // 자체 시험 실행에서만 외부 쓰기와 저장 검사 시점을 동기화한다.

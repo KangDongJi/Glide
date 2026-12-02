@@ -5,7 +5,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathDenied {
     /// 상대 경로에 허용되지 않는 구성요소(절대 경로, 드라이브 접두사 등)가 있음
     BadComponent,
