@@ -91,7 +91,11 @@ fn run_git_bounded(
     max_bytes: usize,
 ) -> Result<GitOutput, GitExecError> {
     let mut cmd = Command::new(git_bin);
+    // 저장소 설정이 지정한 외부 프로그램을 실행하지 않는다 (조작된 `.git/config` 대비).
+    // core.fsmonitor: status·diff 중 임의 명령 실행. diff.external·textconv는 각 호출의
+    // --no-ext-diff·--no-textconv로, 훅은 읽기 전용 명령이라 해당 없음.
     cmd.current_dir(cwd)
+        .args(["-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"])
         .args(args)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -407,6 +411,28 @@ mod tests {
             .status()
             .expect("git 실행");
         assert!(st.success(), "git {args:?} 실패");
+    }
+
+    /// 저장소 설정(`.git/config`)의 `core.fsmonitor`는 `git status` 때 임의 명령을 실행한다.
+    /// 문서가 든 폴더가 조작된 저장소여도(압축 파일로 받은 `.git` 등) 앱이 명령을 실행하면 안 된다.
+    #[cfg(unix)]
+    #[test]
+    fn repo_config_fsmonitor_command_is_never_executed() {
+        use std::os::unix::fs::PermissionsExt;
+        let repo = TempDir::new();
+        git_ok(&repo.0, &["init", "-q"]);
+        fs::write(repo.0.join("doc.md"), "# 원본\n").unwrap();
+        git_ok(&repo.0, &["add", "doc.md"]);
+        git_ok(&repo.0, &["commit", "-q", "-m", "init"]);
+        let marker = repo.0.join("PWNED");
+        let hook = repo.0.join("hook.sh");
+        fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display())).unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        git_ok(&repo.0, &["config", "core.fsmonitor", hook.to_str().unwrap()]);
+        fs::write(repo.0.join("doc.md"), "# 원본\n추가\n").unwrap();
+
+        let _ = compute_doc_diff(&repo.0, &repo.0.join("doc.md"));
+        assert!(!marker.exists(), "저장소 설정의 core.fsmonitor 명령이 실행됨");
     }
 
     #[test]
