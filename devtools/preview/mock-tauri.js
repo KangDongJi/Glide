@@ -102,7 +102,34 @@
       case 'set_show_hidden':
         setTimeout(() => emit('workspace://tree', tree), 0);
         return null;
+      case 'search_workspace': {
+        const q = String(args.query || '').trim().toLowerCase();
+        const hits = [];
+        if (q) {
+          for (const [rel, doc] of Object.entries(byRel)) {
+            (doc.text || '').split('\n').forEach((line, idx) => {
+              const col = line.toLowerCase().indexOf(q);
+              if (col >= 0) hits.push({ rel, line: idx + 1, col, matchLen: q.length, preview: line });
+            });
+          }
+        }
+        setTimeout(() => {
+          if (hits.length) emit('search://result', { reqId: args.reqId, hits });
+          emit('search://done', { reqId: args.reqId, total: hits.length, truncated: false, cancelled: false });
+        }, 10);
+        return null;
+      }
+      case 'cancel_search':
+      case 'reveal_path':
       case 'reveal_recovery':
+      case 'session_save':
+        return null;
+      case 'create_doc':
+        return loaded(current);
+      case 'session_load':
+        return { recent: [], hasLastDoc: false, hasLastRoot: false, anchors: {} };
+      case 'session_open_recent':
+        return { requestId: 1, name: 'architecture.md', folder: false };
       case 'mark_edited':
       case 'print_doc':
       case 'pick_open':

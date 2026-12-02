@@ -53,9 +53,25 @@ document.addEventListener('keydown', (e) => {
     if (typeof Enhance !== 'undefined') Enhance.jumpChange(e.shiftKey ? -1 : 1);
     return;
   }
+  // 문서 이동 히스토리: Alt+←/→는 어디서든, macOS Cmd+[/]는 편집기 포커스 밖에서만 (CM6 들여쓰기 보존, SPEC §7)
+  if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof P4 !== 'undefined') (e.key === 'ArrowLeft' ? P4.goBack() : P4.goForward());
+    return;
+  }
   if (!mod(e)) return;
   const k = e.key.toLowerCase();
-  if (k === 'o' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); invoke('pick_folder'); }
+  const inEditor = $('#editor')?.contains(e.target);
+  if (state.platform === 'macos' && e.metaKey && !e.shiftKey && !e.altKey && !inEditor && (e.key === '[' || e.key === ']')) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof P4 !== 'undefined') (e.key === '[' ? P4.goBack() : P4.goForward());
+    return;
+  }
+  if (k === 'k' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); if (typeof P4 !== 'undefined') P4.openQuickOpen(); }
+  else if (k === 'f' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); if (typeof P4 !== 'undefined') P4.openWorkspaceSearch(); }
+  else if (k === 'o' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); invoke('pick_folder'); }
   else if (k === 'o' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); invoke('pick_open'); }
   else if (isBackslashKey(e) && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); toggleSidebar(); }
   else if (isBackslashKey(e) && e.shiftKey) { e.preventDefault(); e.stopPropagation(); if (typeof Enhance !== 'undefined') Enhance.toggleRightPanel(); }
@@ -65,15 +81,20 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'b' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); if (typeof Enhance !== 'undefined') Enhance.setTailFollow(!Enhance.isTailFollow()); }
   else if ((e.key === '.' || e.key === '>') && e.shiftKey) { e.preventDefault(); e.stopPropagation(); DocTree.toggleShowHidden(); }
 }, true);
-function toggleSidebar() {
-  const hidden = $('#layout').classList.toggle('no-side');
+function setSidebarHidden(hidden, persist = true) {
+  $('#layout').classList.toggle('no-side', !!hidden);
   $('#btnSidebar').setAttribute('aria-expanded', String(!hidden));
+  if (persist && typeof P4 !== 'undefined') P4.saveSession({ sidebarHidden: !!hidden });
+}
+function toggleSidebar() {
+  const hidden = !$('#layout').classList.contains('no-side');
+  setSidebarHidden(hidden, true);
 }
 
 /* 본문 폭 3단계: 좁게(640px) · 보통(780px) · 넓게(1080px). 화면·인쇄 같은 규칙, 기기별 저장 (SPEC §6.5, §10 P3a+ ⑥) */
 const DOC_WIDTHS = ['narrow', 'normal', 'wide'];
 const DOC_WIDTH_LABEL = { narrow: '본문 폭: 좁게 (640px)', normal: '본문 폭: 보통 (780px)', wide: '본문 폭: 넓게 (1080px)' };
-function applyDocWidth(w) {
+function applyDocWidth(w, persist = true) {
   const next = DOC_WIDTHS.includes(w) ? w : 'normal';
   document.documentElement.dataset.docWidth = next;
   const btn = $('#btnWidth');
@@ -82,7 +103,10 @@ function applyDocWidth(w) {
     btn.title = btn.dataset.shortcut ? `${DOC_WIDTH_LABEL[next]} (${shortcutLabel(btn.dataset.shortcut)})` : DOC_WIDTH_LABEL[next];
     btn.setAttribute('aria-label', DOC_WIDTH_LABEL[next]);
   }
-  try { localStorage.setItem('mdv.docWidth', next); } catch {}
+  if (persist) {
+    try { localStorage.setItem('mdv.docWidth', next); } catch {}
+    if (typeof P4 !== 'undefined') P4.saveSession({ docWidth: next });
+  }
 }
 function cycleDocWidth() {
   const cur = document.documentElement.dataset.docWidth || 'normal';
@@ -99,7 +123,7 @@ function printDoc() {
 const THEMES = ['system', 'light', 'dark'];
 const THEME_LABEL = { system: '테마: 시스템 설정 따름', light: '테마: 라이트', dark: '테마: 다크' };
 const THEME_ICON = { system: '#i-system', light: '#i-sun', dark: '#i-moon' };
-function applyTheme(t) {
+function applyTheme(t, persist = true) {
   if (t === 'system') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.dataset.theme = t;
   const btn = $('#btnTheme');
@@ -107,7 +131,10 @@ function applyTheme(t) {
   btn.dataset.baseTitle = THEME_LABEL[t];
   btn.title = btn.dataset.shortcut ? `${THEME_LABEL[t]} (${shortcutLabel(btn.dataset.shortcut)})` : THEME_LABEL[t];
   btn.setAttribute('aria-label', THEME_LABEL[t]);
-  try { localStorage.setItem('mdv.theme', t); } catch {}
+  if (persist) {
+    try { localStorage.setItem('mdv.theme', t); } catch {}
+    if (typeof P4 !== 'undefined') P4.saveSession({ theme: t });
+  }
   if (typeof Diagram !== 'undefined') Diagram.onThemeChange();
 }
 function cycleTheme() {
@@ -130,6 +157,11 @@ function renderAppMenu() {
   const curWidth = document.documentElement.dataset.docWidth || 'normal';
   const curTheme = document.documentElement.dataset.theme || 'system';
   const items = [
+    { label: '빠른 열기', kbd: shortcutLabel('K'), action: () => P4.openQuickOpen() },
+    { label: '워크스페이스 전체 검색', kbd: shortcutLabel('⇧F'), action: () => P4.openWorkspaceSearch() },
+    { label: '뒤로', kbd: state.platform === 'macos' ? '⌘[' : 'Alt+←', action: () => P4.goBack(), disabled: !P4.canGoBack() },
+    { label: '앞으로', kbd: state.platform === 'macos' ? '⌘]' : 'Alt+→', action: () => P4.goForward(), disabled: !P4.canGoForward() },
+    { sep: true },
     { label: '파일 열기', kbd: shortcutLabel('O'), action: () => invoke('pick_open') },
     { label: '폴더 열기', kbd: shortcutLabel('⇧O'), action: () => invoke('pick_folder') },
     { label: '인쇄 / PDF 저장', kbd: shortcutLabel('P'), action: printDoc, disabled: !hasDoc },
@@ -202,7 +234,7 @@ function openLink(href, fragment = '') {
   return Editing.transition(() => loadDoc('open_link', { docId: id, href }, fragment ? `${href}#${fragment}` : href, { fragment }));
 }
 /** 트리에서 선택 */
-function openInRoot(rel) { return Editing.transition(() => loadDoc('open_in_root', { rel }, rel)); }
+function openInRoot(rel, opts = {}) { return Editing.transition(() => loadDoc('open_in_root', { rel }, rel, opts)); }
 
 async function openFolder(req) {
   const seq = ++openSeq;
@@ -241,9 +273,23 @@ async function loadDoc(cmd, args, label, opts = {}) {
           Enhance.navigateToFragment(opts.fragment, { instant: true, highlight: false });
         }
       });
+    } else if (opts.jumpLine) {
+      const blk = Viewer.blockAtOrAfter(opts.jumpLine);
+      if (blk) {
+        Viewer.scrollToBlock(blk, 0.15);
+        blk.classList.add('heading-arrived');
+        setTimeout(() => blk.classList.remove('heading-arrived'), 1600);
+      } else {
+        $('#content').scrollTop = 0;
+      }
+    } else if (opts.restoreAnchor) {
+      Viewer.restoreAnchor(opts.restoreAnchor, null);
+    } else if (!state.selftest && typeof P4 !== 'undefined' && P4.savedAnchorFor(d.rel)) {
+      Viewer.restoreAnchor(P4.savedAnchorFor(d.rel), null);
     } else {
       $('#content').scrollTop = 0;
     }
+    if (typeof P4 !== 'undefined') P4.recordDocVisit(d, opts);
     DocTree.setActive(d.rel);
     setStatus('');
     if (state.p2Case) P2SelfTest.run(state.p2Case);
@@ -327,12 +373,20 @@ function renderStatusbar() {
   const bar = $('#statusbar');
   bar.replaceChildren();
   if (!d) return;
-  const add = (text, cls) => { const s = document.createElement('span'); s.textContent = text; if (cls) s.className = cls; bar.appendChild(s); };
+  const add = (text, cls) => { if (!text) return; const s = document.createElement('span'); s.textContent = text; if (cls) s.className = cls; bar.appendChild(s); };
   const ti = d.textInfo;
   const enc = ti.encoding === 'CP949' ? 'CP949 (추정)' : ti.encoding === 'unknown' ? '인코딩 알 수 없음' : ti.encoding;
   add(`${enc}${ti.bom ? ' BOM' : ''}`, ti.encoding === 'UTF-8' ? '' : 'warn');
   add(ti.eol === 'mixed' ? '개행 혼합' : ti.eol === 'none' ? '개행 없음' : ti.eol, ti.eol === 'mixed' ? 'warn' : '');
   if (ti.readOnly) add('읽기 전용', 'warn');
+  if (typeof P4 !== 'undefined') {
+    const words = P4.countWords(d.previewText ?? d.text ?? '');
+    add(`${words.toLocaleString()}단어`);
+    add(P4.formatReadTime(words));
+    if (d.modifiedAt) add(P4.formatModifiedAt(d.modifiedAt));
+  }
+  const watchLabel = state.missing ? '파일 없음' : state.writing ? '작성 중' : '감시 중';
+  add(watchLabel, state.missing || state.writing ? 'warn' : 'sb-watch');
   add(d.rel);
 }
 
@@ -396,7 +450,7 @@ function onExternalChange(ch) {
   if (!Editing.external(ch)) return;
   const receivedAt = Date.now() / 1000;
   const anchor = Viewer.captureAnchor();
-  Object.assign(state.doc, { html: ch.html, frontmatter: ch.frontmatter, diskHash: ch.diskHash, textInfo: ch.textInfo, previewText: ch.text });
+  Object.assign(state.doc, { html: ch.html, frontmatter: ch.frontmatter, diskHash: ch.diskHash, textInfo: ch.textInfo, previewText: ch.text, modifiedAt: ch.modifiedAt ?? state.doc.modifiedAt });
   state.missing = false;
   const el = renderDoc({ anchor, lineMap: ch.lineMap }, { changedRanges: ch.changedRanges || ch.lineMap?.changedRanges || null, isExternal: true });
   const renderedAt = Date.now() / 1000;
@@ -421,6 +475,12 @@ document.addEventListener('click', (e) => {
   const relPath = hashIdx >= 0 ? href.slice(0, hashIdx) : href;
   const fragment = hashIdx >= 0 ? href.slice(hashIdx + 1) : '';
   if (/\.(md|markdown)$/i.test(relPath) && state.doc) openLink(relPath, fragment);
+  else if (relPath && state.doc) {
+    // 그 밖의 로컬 파일은 WebView에서 열지 않고 OS 파일 탐색기에서 표시 (SPEC §6.4)
+    const base = relPath.startsWith('/') ? '' : (state.doc.dirRel ? `${state.doc.dirRel}/` : '');
+    const joined = relPath.startsWith('/') ? relPath.slice(1) : `${base}${relPath}`;
+    invoke('reveal_path', { rel: joined }).catch((err) => setStatus(errText(err)));
+  }
 });
 
 function setStatus(t) { $('#status').textContent = t; }
@@ -506,6 +566,31 @@ const SelfTest = (() => {
     if (d.name === 'p3a-plus-ui.md') { await p3aPlusUiReport(); return; }
     if (d.name === 'p3a-plus-target.md') { await p3aPlusTargetReport(); return; }
     if (d.name === 'p3b-erd.md') { await p3bErdReport(); return; }
+    if (d.name === 'p4-main.md' && !window.__p4MainDone) { await p4MainReport(); return; }
+    if (d.name === 'p4-second.md' && !window.__p4MainRunning) {
+      await new Promise((r) => setTimeout(r, 150));
+      await invoke('debug_report', {
+        report: {
+          phase: 'p4-session-restore',
+          docName: d.name,
+          sidebarHidden: $('#layout').classList.contains('no-side'),
+          cspViolations: state.cspViolations,
+        },
+      });
+      return;
+    }
+    if (d.name === 'p4-third.md' && !window.__p4MainRunning) {
+      await new Promise((r) => setTimeout(r, 150));
+      await invoke('debug_report', {
+        report: {
+          phase: 'p4-explicit-priority',
+          docName: d.name,
+          sidebarHidden: $('#layout').classList.contains('no-side'),
+          cspViolations: state.cspViolations,
+        },
+      });
+      return;
+    }
     await securityReport();
   }
 
@@ -718,6 +803,126 @@ const SelfTest = (() => {
           arrivedClass: !!target?.classList.contains('heading-arrived'),
           tocActiveText: $('#tocPane .toc-link.active')?.textContent || '',
         },
+        cspViolations: state.cspViolations,
+      },
+    });
+  }
+
+  async function p4MainReport() {
+    window.__p4MainRunning = true;
+    window.__p4MainDone = true;
+    await lastRenderTask;
+    // 트리 초기 스캔 도착 대기
+    for (let i = 0; i < 60; i++) {
+      if (DocTree.allFiles().length >= 3) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    await new Promise((r) => setTimeout(r, 150));
+
+    // 1. 오프라인(빈 캐시) 내장 기능: Mermaid, KaTeX(+폰트), highlight.js, CM6
+    const body = $('#docBody');
+    const mermaidOk = body.querySelectorAll('.mermaid-card.mermaid-ok svg').length >= 1;
+    const katexOk = body.querySelectorAll('[data-math-style] .katex').length >= 1;
+    let katexFontLoaded = false;
+    try {
+      await document.fonts.ready;
+      for (const f of document.fonts) {
+        if (/katex/i.test(f.family) && f.status === 'loaded') { katexFontLoaded = true; break; }
+      }
+    } catch {}
+    const hljsOk = body.querySelectorAll('.code-card .hljs-keyword').length >= 1;
+
+    // 2. 복수 파일 열기 대기 목록
+    const queueNames = P4.getOpenQueue().map((q) => q.name);
+    const queueVisible = !$('#openQueueBox').hidden;
+
+    // 3. 상태 바 보강 확인
+    const statusbarText = $('#statusbar').textContent || '';
+
+    // 4. 전체 검색 + 요청 교체·취소 (이전 reqId 결과 0건, 2MB 초과 제외)
+    P4.openWorkspaceSearch();
+    const staleReqId = P4.startWorkspaceSearch('검색대상_이전');
+    const activeReqId = P4.startWorkspaceSearch('멱등키_고유토큰');
+    for (let i = 0; i < 80; i++) {
+      const st = P4.getSearchState();
+      if (st.done && st.done.reqId === activeReqId) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const searchAfterReplace = P4.getSearchState();
+    const searchHitsRels = searchAfterReplace.hits.map((h) => h.rel).sort();
+    const hugeExcluded = !searchHitsRels.some((r) => r.includes('huge'));
+
+    // 취소 시험
+    P4.startWorkspaceSearch('멱등키_고유토큰');
+    P4.cancelWorkspaceSearch();
+    await new Promise((r) => setTimeout(r, 150));
+    const searchAfterCancel = P4.getSearchState();
+    P4.closeWorkspaceSearch();
+
+    // 5. 빠른 열기 (Cmd/Ctrl+K) → 필터 → Enter로 p4-second.md 열기
+    P4.openQuickOpen();
+    const qoInput = $('#quickOpenInput');
+    qoInput.value = 'p4-second';
+    qoInput.dispatchEvent(new Event('input'));
+    await new Promise((r) => setTimeout(r, 60));
+    qoInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    for (let i = 0; i < 60; i++) {
+      if (state.doc?.name === 'p4-second.md') break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    await lastRenderTask;
+    const quickOpenedDoc = state.doc?.name || '';
+
+    // 6. CM6 로드 + 편집기 포커스 중 Cmd+[ 비충돌(뒤로 가지 않음) + Alt+←/→ 히스토리 이동
+    await Editing.toggle();
+    await new Promise((r) => setTimeout(r, 180));
+    const cmLoaded = Editor.isCM();
+    const cmContent = $('#editor .cm-content') || $('#editor');
+    cmContent.dispatchEvent(new KeyboardEvent('keydown', {
+      key: '[', metaKey: state.platform === 'macos', ctrlKey: state.platform !== 'macos', bubbles: true, cancelable: true,
+    }));
+    await new Promise((r) => setTimeout(r, 120));
+    const stayedInSecondOnCmdBracket = state.doc?.name === 'p4-second.md';
+    await Editing.toggle();
+
+    // Alt+← 뒤로 → p4-main.md
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true }));
+    for (let i = 0; i < 60; i++) {
+      if (state.doc?.name === 'p4-main.md') break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const afterBackDoc = state.doc?.name || '';
+
+    // Alt+→ 앞으로 → p4-second.md
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true, cancelable: true }));
+    for (let i = 0; i < 60; i++) {
+      if (state.doc?.name === 'p4-second.md') break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const afterForwardDoc = state.doc?.name || '';
+
+    // 7. 세션 저장 검증 준비: 사이드바 숨김 저장 + 현재 문서 p4-second.md 기록 유지
+    setSidebarHidden(true, true);
+    await new Promise((r) => setTimeout(r, 200));
+
+    window.__p4MainRunning = false;
+    await invoke('debug_report', {
+      report: {
+        phase: 'p4-main',
+        offline: { mermaidOk, katexOk, katexFontLoaded, hljsOk, cmLoaded },
+        queue: { queueVisible, queueNames },
+        statusbarText,
+        search: {
+          staleReqId,
+          activeReqId,
+          hitCount: searchAfterReplace.hits.length,
+          hitsRels: searchHitsRels,
+          hugeExcluded,
+          doneReqId: searchAfterReplace.done?.reqId ?? null,
+          cancelHitCount: searchAfterCancel.hits.length,
+        },
+        quickOpen: { quickOpenedDoc },
+        history: { stayedInSecondOnCmdBracket, afterBackDoc, afterForwardDoc },
         cspViolations: state.cspViolations,
       },
     });
@@ -1236,14 +1441,27 @@ const SelfTest = (() => {
   applyDocWidth(DOC_WIDTHS.includes(savedWidth) ? savedWidth : 'normal');
   await Editing.init();
   if (typeof Enhance !== 'undefined') Enhance.init();
+  if (typeof P4 !== 'undefined') {
+    await P4.init({
+      openRequest,
+      openInRoot,
+      applySidebarHidden: setSidebarHidden,
+    });
+  }
   DocTree.init({
     onOpen: openInRoot,
-    onToggleHidden: (show) => invoke('set_show_hidden', { show }),
+    onToggleHidden: (show) => {
+      invoke('set_show_hidden', { show });
+      if (typeof P4 !== 'undefined') P4.saveSession({ showHidden: show });
+    },
   });
 
   // 리스너를 먼저 등록한 뒤 app_ready를 부른다: 준비 전 요청은 응답으로, 이후 요청은 이벤트로 정확히 한 번 (SPEC §8.1)
   await listen('open://request', (ev) => openRequest(ev.payload));
-  await listen('workspace://tree', (ev) => DocTree.setData(ev.payload));
+  await listen('workspace://tree', (ev) => {
+    DocTree.setData(ev.payload);
+    if (typeof P4 !== 'undefined') P4.onTreeRoot(ev.payload?.rootName || '');
+  });
   await listen('workspace://status', (ev) => setStatus(ev.payload));
   await listen('doc://conflict', (ev) => onExternalChange(ev.payload));
   await listen('doc://external-change', (ev) => onExternalChange(ev.payload));
@@ -1260,6 +1478,7 @@ const SelfTest = (() => {
       state.writing = !!ev.payload.active;
       $('#writing').hidden = !state.writing;
       if (typeof Enhance !== 'undefined') Enhance.onWritingChange(state.writing);
+      renderStatusbar();
     }
     if (state.selftest && !state.p2Case) SelfTest.onWriting();
   });
@@ -1276,6 +1495,15 @@ const SelfTest = (() => {
     });
   }
   applyTooltips();
-  $('#emptyHint').textContent = `${shortcutLabel('O')} 파일 열기 · ${shortcutLabel('⇧O')} 폴더 열기`;
-  if (info.pending.length) openRequest(info.pending[0]);   // 나머지 대기 목록 표시는 P4
+  $('#emptyHint').textContent = `${shortcutLabel('O')} 파일 열기 · ${shortcutLabel('⇧O')} 폴더 열기 · ${shortcutLabel('K')} 빠른 열기`;
+  const hasExplicit = info.pending.length > 0;
+  if (typeof P4 !== 'undefined' && !state.p2Case) {
+    await P4.initSession(hasExplicit);
+  }
+  if (hasExplicit) {
+    if (info.pending.length > 1 && typeof P4 !== 'undefined') {
+      P4.enqueuePending(info.pending.slice(1));
+    }
+    openRequest(info.pending[0]);
+  }
 })();

@@ -23,10 +23,17 @@
     "allow-open-folder",
     "allow-open-in-root",
     "allow-set-show-hidden",
+    "allow-reveal-path",
+    "allow-create-doc",
     "allow-pick-folder",
     "allow-pick-open",
     "allow-open-external",
     "allow-print-doc",
+    "allow-search-workspace",
+    "allow-cancel-search",
+    "allow-session-load",
+    "allow-session-save",
+    "allow-session-open-recent",
     "allow-debug-report"
   ]
 }

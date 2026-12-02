@@ -121,6 +121,7 @@ const Editing = (() => {
       d.version = result.version;
       d.diskHash = result.diskHash;
       d.textInfo = result.textInfo;
+      if (result.modifiedAt !== undefined) d.modifiedAt = result.modifiedAt;
       d.baseText = text;
       d.text = text;
       d.previewText = text;

@@ -63,6 +63,7 @@ pub struct Saved {
     disk_hash: String,
     text_info: fileio::TextInfo,
     version: u64,
+    modified_at: Option<u64>,
 }
 
 fn data_dir(app: &AppHandle) -> save::Result<PathBuf> {
@@ -213,7 +214,8 @@ fn save_one(app: &AppHandle, doc_id: u64, job: &SaveJob) -> save::Result<Saved> 
     doc.disk_info = info.clone();
     doc.must_write = false;
     doc.saved_rev = job.rev;
-    Ok(Saved { doc_id, rev: job.rev, disk_hash, text_info: info, version: doc.version })
+    let modified_at = crate::commands::file_mtime_secs(&doc.path);
+    Ok(Saved { doc_id, rev: job.rev, disk_hash, text_info: info, version: doc.version, modified_at })
 }
 
 // 자체 시험 실행에서만 외부 쓰기와 저장 검사 시점을 동기화한다.

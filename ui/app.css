@@ -540,6 +540,36 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 #choiceButtons button{border-color:var(--doc-border-strong);height:30px;padding:0 14px;color:var(--doc-text)}
 #choiceButtons button:first-child{order:99;border:0;color:var(--on-accent);background:linear-gradient(135deg,var(--accent),var(--accent-2))}
 
+/* ---------- P4 빠른 열기 · 전체 검색 · 대기 목록 · 트리 메뉴 (테마 변수만 사용) ---------- */
+.open-queue{border-bottom:1px solid var(--doc-border);padding:6px 8px;background:var(--shell-panel)}
+.open-queue-head{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:600;color:var(--doc-text-muted);margin-bottom:4px}
+.open-queue-list{display:flex;flex-direction:column;gap:2px;max-height:110px;overflow-y:auto}
+.queue-item{text-align:left;padding:3px 6px;border-radius:5px;font-size:12px;color:var(--doc-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.queue-item:hover{background:var(--accent-soft);color:var(--accent)}
+
+.p4-modal{width:min(620px,calc(100vw - 32px));max-height:min(74vh,640px);padding:0;overflow:hidden;background:var(--shell-elev);color:var(--doc-text);border:1px solid var(--doc-border);border-radius:12px;box-shadow:var(--shadow)}
+.p4-modal::backdrop{background:var(--backdrop);backdrop-filter:blur(2px)}
+.p4-modal[open]{display:flex;flex-direction:column}
+.p4-search-modal{width:min(760px,calc(100vw - 32px))}
+.p4-modal-head{display:flex;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid var(--doc-border);background:var(--shell-panel)}
+.p4-modal-input{flex:1;min-width:0;padding:7px 10px;font-size:13px;border:1px solid var(--doc-border);border-radius:6px;background:var(--doc-bg);color:var(--doc-text);outline:none}
+.p4-modal-input:focus{border-color:var(--accent)}
+.p4-modal-status{padding:6px 12px;font-size:12px;border-bottom:1px solid var(--doc-border);background:var(--shell-bg)}
+.p4-modal-list{flex:1;overflow-y:auto;padding:6px}
+.modal-empty{padding:18px 12px;text-align:center;font-size:13px}
+.qo-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:7px 10px;border-radius:6px;text-align:left;color:var(--doc-text)}
+.qo-row:hover,.qo-row.active{background:var(--accent-soft);color:var(--accent)}
+.qo-title{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qo-sub{font-size:11.5px;color:var(--doc-text-muted);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52%}
+.ws-hit{display:flex;flex-direction:column;gap:2px;width:100%;padding:7px 10px;border-radius:6px;text-align:left;color:var(--doc-text);border-bottom:1px solid var(--doc-border)}
+.ws-hit:hover{background:var(--accent-soft)}
+.ws-hit-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--doc-text-muted);font-family:var(--mono)}
+.ws-hit-rel{color:var(--accent);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-hit-prev{font-size:12.5px;font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--doc-text-secondary)}
+.ws-hit-prev mark{background:var(--doc-find-match);color:var(--doc-text);border-radius:2px;padding:0 1px}
+.tree-ctx-menu{position:fixed;z-index:60}
+.statusbar .sb-watch{color:var(--ok)}
+
 /* ---------- 인쇄: 용지 여백 상하 20mm, 좌우 18mm. 다크여도 흰 배경, 본문 폭 규칙 공유 (SPEC §6.5, §10 P3a+ ⑥) ---------- */
 @page{ margin:20mm 18mm; }
 @media print{

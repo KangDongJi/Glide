@@ -76,6 +76,7 @@ struct ExternalChange {
     line_map: crate::anchor::LineMap,
     changed_ranges: Vec<crate::anchor::ChangedRange>,
     text_info: fileio::TextInfo,
+    modified_at: Option<u64>,
     #[cfg(debug_assertions)]
     emitted_at: f64,
 }
@@ -256,10 +257,20 @@ fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResu
     let doc_path = current_doc(app).map(|(_, p)| p);
     let mut doc_touched = false;
     let mut tree_touched = false;
+    let mut changed_paths: Vec<PathBuf> = Vec::new();
     for ev in &events {
         let (d, t) = classify_event_paths(root, doc_path.as_deref(), show_hidden, &ev.event.paths, &ev.event.kind);
         doc_touched |= d;
         tree_touched |= t;
+        for p in &ev.event.paths {
+            if !crate::tree::is_in_git_dir(root, p) && crate::paths::is_markdown(p) {
+                changed_paths.push(p.clone());
+            }
+        }
+    }
+    if !changed_paths.is_empty() {
+        app.state::<crate::search::SearchState>()
+            .on_fs_paths(root, root_gen, show_hidden, &changed_paths);
     }
     if tree_touched {
         schedule_tree(app, root, root_gen);
@@ -432,6 +443,7 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
         sess.observe_disk(bytes_hash.clone(), d.text.clone(), d.info.clone(), policy);
         (m, dirty, sess.version)
     };
+    let modified_at = crate::commands::file_mtime_secs(path);
     RecheckOutcome::Changed {
         conflict: dirty,
         change: ExternalChange {
@@ -444,6 +456,7 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
             changed_ranges: line_map.changed_ranges.clone(),
             line_map,
             text_info: d.info,
+            modified_at,
             #[cfg(debug_assertions)]
             emitted_at: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

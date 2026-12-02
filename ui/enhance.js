@@ -526,7 +526,7 @@ const Enhance = (() => {
     return !layout.classList.contains('no-right') && !layout.classList.contains('editing');
   }
 
-  function setRightHidden(hidden, isManual = false) {
+  function setRightHidden(hidden, isManual = false, persist = true) {
     const layout = document.getElementById('layout');
     const btn = document.getElementById('btnRight');
     if (!layout) return;
@@ -535,6 +535,7 @@ const Enhance = (() => {
     if (btn) btn.setAttribute('aria-expanded', String(!hidden));
     if (!hidden) scheduleRightRefresh();
     else clearMinimap();
+    if (isManual && persist && typeof P4 !== 'undefined') P4.saveSession({ rightHidden: hidden });
   }
 
   function toggleRightPanel() {
@@ -550,7 +551,7 @@ const Enhance = (() => {
     setRightHidden(window.innerWidth < 900, false);
   }
 
-  function setRightTab(tab) {
+  function setRightTab(tab, persist = true) {
     rightTab = tab;
     document.getElementById('tabToc')?.setAttribute('aria-selected', String(tab === 'toc'));
     document.getElementById('tabMinimap')?.setAttribute('aria-selected', String(tab === 'minimap'));
@@ -560,6 +561,7 @@ const Enhance = (() => {
     if (mmEl) mmEl.hidden = tab !== 'minimap';
     if (tab === 'minimap') renderMinimap();
     else clearMinimap();
+    if (persist && typeof P4 !== 'undefined') P4.saveSession({ rightTab: tab });
   }
 
   function setActiveTocHeading(targetHeading) {
@@ -991,6 +993,7 @@ const Enhance = (() => {
     setTailFollow,
     isTailFollow: () => tailFollow,
     toggleRightPanel,
+    setRightHidden,
     setRightTab,
     isRightVisible,
     navigateToHeading,

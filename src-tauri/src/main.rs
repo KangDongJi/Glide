@@ -14,6 +14,8 @@ mod open_queue;
 mod paths;
 mod protocol;
 mod render;
+mod search;
+mod session;
 mod state;
 mod tree;
 mod watcher;
@@ -36,6 +38,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .manage(watcher::WatchState::default())
+        .manage(search::SearchState::default())
         .register_uri_scheme_protocol("mdlocal", protocol::handle)
         .invoke_handler(tauri::generate_handler![
             commands::app_ready,
@@ -55,33 +58,68 @@ fn main() {
             commands::open_folder,
             commands::open_in_root,
             commands::set_show_hidden,
+            commands::reveal_path,
+            commands::create_doc,
             commands::pick_folder,
             commands::pick_open,
             commands::open_external,
             commands::print_doc,
+            search::search_workspace,
+            search::cancel_search,
+            session::session_load,
+            session::session_save,
+            session::session_open_recent,
             commands::debug_report,
             commands::debug_unpermitted,
         ])
         .setup(|app| {
             // 창을 코드로 만들어 탐색 제한을 건다 (SPEC §2.6.4): 실제 앱 진입 origin과 `/`·`/index.html`만 허용.
             let dev_url = app.config().build.dev_url.clone();
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            let saved_bounds = session::load_window_bounds(app.handle());
+            let mut wb = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("md-viewer")
-                .inner_size(1200.0, 800.0)
+                .inner_size(
+                    saved_bounds.as_ref().map_or(1200.0, |b| b.width as f64),
+                    saved_bounds.as_ref().map_or(800.0, |b| b.height as f64),
+                )
                 .min_inner_size(640.0, 400.0)
                 .on_navigation(move |url| is_app_origin(url, dev_url.as_ref(), tauri::is_dev()))
                 // 새 창(window.open, target=_blank)은 모두 차단 (SPEC §2.6.4)
-                .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
-                .build()?;
+                .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny);
+            if let Some(ref b) = saved_bounds {
+                wb = wb.position(b.x as f64, b.y as f64);
+            }
+            wb.build()?;
             open_queue::push_args(app.handle(), std::env::args(), None);
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
-                // 폴더면 루트 전환, 아니면 첫 번째 Markdown 파일만 연다 (나머지 대기 목록은 P4)
-                if let Some(p) = paths.iter().find(|p| p.is_dir() || paths::is_markdown(p)) {
-                    open_queue::push(window.app_handle(), p.clone());
+            match event {
+                WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+                    // 폴더가 있으면 첫 폴더로 루트 전환, 아니면 드롭된 모든 Markdown 파일을 열기 대기열에 등록 (SPEC §8.1)
+                    if let Some(dir) = paths.iter().find(|p| p.is_dir()) {
+                        open_queue::push(window.app_handle(), dir.clone());
+                    } else {
+                        for p in paths.iter().filter(|p| paths::is_markdown(p)) {
+                            open_queue::push(window.app_handle(), p.clone());
+                        }
+                    }
                 }
+                WindowEvent::CloseRequested { .. } => {
+                    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) {
+                        let scale = window.scale_factor().unwrap_or(1.0);
+                        session::save_window_bounds(
+                            window.app_handle(),
+                            session::WindowBounds {
+                                x: (pos.x as f64 / scale).round() as i32,
+                                y: (pos.y as f64 / scale).round() as i32,
+                                width: (size.width as f64 / scale).round() as u32,
+                                height: (size.height as f64 / scale).round() as u32,
+                            },
+                        );
+                    }
+                }
+                _ => {}
             }
         })
         .build(tauri::generate_context!())
