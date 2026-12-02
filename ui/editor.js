@@ -40,7 +40,7 @@ const Editor = (() => {
       };
       view.setState(State.create({
         doc:text,
-        extensions: [State.phrases.of(phrases), basicSetup, EditorView.contentAttributes.of({'aria-label':'Markdown 편집기'}),
+        extensions: [State.phrases.of(phrases), basicSetup, EditorView.lineWrapping, EditorView.contentAttributes.of({'aria-label':'Markdown 편집기'}),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
             for (const mark of pending) mark.pos = u.changes.mapPos(mark.pos, 1);

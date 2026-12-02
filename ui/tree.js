@@ -59,7 +59,6 @@ const DocTree = (() => {
       const row = document.createElement('div');
       row.className = 'tree-row' + (n.dir ? ' dir' : '') + (n.rel === activeRel ? ' active' : '');
       row.style.paddingLeft = `${8 + depth * 14}px`;
-      row.title = n.rel;
       const open = n.dir && (q || !collapsed.has(n.rel));
       const twisty = document.createElement('span');
       twisty.className = 'twisty';
@@ -67,12 +66,14 @@ const DocTree = (() => {
       const label = document.createElement('span');
       label.className = 'label';
       label.textContent = n.dir ? n.name : (n.title || n.name);
-      row.append(twisty, label);
+      row.title = n.dir ? n.rel : `${n.title ? `${n.title}\n` : ''}${n.rel}${n.status ? `\n상태: ${n.status}` : ''}`;
+      row.append(twisty, icon(n.dir ? 'i-folder' : 'i-file'), label);
       if (!n.dir && n.status) {
-        const b = document.createElement('span');
-        b.className = `badge status-${n.status.toLowerCase().replace(/[^a-z0-9-]/g, '')}`;
-        b.textContent = n.status;
-        row.appendChild(b);
+        // 상태는 작은 점으로 (제목이 잘리지 않도록). 값은 툴팁에
+        const dot = document.createElement('span');
+        dot.className = `status-dot status-${n.status.toLowerCase().replace(/[^a-z0-9-]/g, '')}`;
+        dot.setAttribute('aria-label', `상태: ${n.status}`);
+        row.appendChild(dot);
       }
       row.addEventListener('click', () => {
         if (n.dir) {
@@ -85,6 +86,16 @@ const DocTree = (() => {
       ul.appendChild(li);
     }
     return ul;
+  }
+
+  function icon(id) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'ico');
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', `#${id}`);
+    svg.appendChild(use);
+    return svg;
   }
 
   function initResize() {

@@ -44,11 +44,15 @@ function printDoc() {
 
 /* 테마: 시스템(기본) → 라이트 → 다크. 선택은 이 기기에만 저장 */
 const THEMES = ['system', 'light', 'dark'];
-const THEME_LABEL = { system: '◐ 시스템', light: '☀ 라이트', dark: '☾ 다크' };
+const THEME_LABEL = { system: '테마: 시스템 설정 따름', light: '테마: 라이트', dark: '테마: 다크' };
+const THEME_ICON = { system: '#i-system', light: '#i-sun', dark: '#i-moon' };
 function applyTheme(t) {
   if (t === 'system') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.dataset.theme = t;
-  $('#btnTheme').textContent = THEME_LABEL[t];
+  const btn = $('#btnTheme');
+  btn.querySelector('use').setAttribute('href', THEME_ICON[t]);
+  btn.title = `${THEME_LABEL[t]} (클릭해 전환)`;
+  btn.setAttribute('aria-label', THEME_LABEL[t]);
   try { localStorage.setItem('mdv.theme', t); } catch {}
 }
 function cycleTheme() {
@@ -130,6 +134,7 @@ function renderDoc(anchorInfo) {
 
 function showEmpty(msg) {
   $('#docTitle').textContent = 'md-viewer';
+  $('#docCrumb').textContent = '';
   document.title = 'md-viewer';
   $('#docBanners').replaceChildren();
   $('#docMeta').replaceChildren();
@@ -319,7 +324,7 @@ const SelfTest = (() => {
       textInfo: d.textInfo,
       treeRows: document.querySelectorAll('.tree-row').length,
       treeActive: $('.tree-row.active')?.title ?? null,
-      frontmatterTable: [...doc.querySelectorAll('.frontmatter th')].map((th) => th.textContent),
+      frontmatterTable: [...doc.querySelectorAll('.frontmatter dt')].map((dt) => dt.textContent),
       security: {
         unpermittedCommand: unpermitted,
         newWindow,
@@ -350,6 +355,8 @@ const SelfTest = (() => {
 (async function init() {
   $('#btnOpen').onclick = () => invoke('pick_open');
   $('#btnFolder').onclick = () => invoke('pick_folder');
+  $('#emptyOpen')?.addEventListener('click', () => invoke('pick_open'));
+  $('#emptyFolder')?.addEventListener('click', () => invoke('pick_folder'));
   $('#btnSidebar').onclick = toggleSidebar;
   $('#btnPrint').onclick = printDoc;
   $('#btnTheme').onclick = cycleTheme;
