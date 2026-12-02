@@ -171,6 +171,14 @@ const Enhance = (() => {
       pre.replaceWith(card);
       card.append(bar, pre);
       if (expandFooter) card.appendChild(expandFooter);
+
+      // SPEC §4.7: ```sql 블록에 CREATE TABLE이 있으면 "ERD로 보기" 토글 제공
+      if (
+        typeof Erd !== 'undefined' &&
+        ['sql', 'postgresql', 'postgres', 'mysql', 'sqlite', 'ddl'].includes(lang)
+      ) {
+        Erd.enhanceSqlCodeCard(card, pre, raw, actions);
+      }
     }
   }
 

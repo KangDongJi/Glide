@@ -13,6 +13,182 @@ const Diagram = (() => {
   const activeCards = new Set(); // 현재 본문에 연결된 .mermaid-card
   let panObserver = null;
 
+  /* ---------- Mermaid 버전별 SVG 어댑터 (Mermaid 11.x 격리, SPEC §4.7 · §10 P3b ⑨) ---------- */
+  const MermaidAdapter = (() => {
+    const VERSION = '11.17.x';
+    const norm = (s) => String(s || '').replace(/[^0-9A-Za-z\uAC00-\uD7A3]/g, '').toUpperCase();
+
+    function entityGroups(svgEl) {
+      if (!svgEl) return [];
+      // Mermaid 11.17+ 통합 렌더러: `<g class="node ..." id="<diagramId>-entity-<name>-<idx>">`
+      // Mermaid 11.4.x 레거시 렌더러: `<g id="entity-<name>-<uuid>">`
+      const all = [...svgEl.querySelectorAll('g.node[id*="-entity-"], g[id^="entity-"]')].filter(
+        (g) => !g.id.endsWith('-background'),
+      );
+      return all.filter((g) => !all.some((other) => other !== g && other.contains(g)));
+    }
+
+    function rawEntityKey(g) {
+      const id = g.id || '';
+      const idx = id.indexOf('entity-');
+      const tail = idx >= 0 ? id.slice(idx + 'entity-'.length) : id;
+      return tail
+        .replace(/-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, '')
+        .replace(/-\d+$/, '');
+    }
+
+    function parseEdgeDataId(dataId, entityIdByFullKey) {
+      // Mermaid 11.17+ 통합 ER 간선 data-id: `id_entity-USERS-0_entity-ORDERS-1_0`
+      if (!dataId || !dataId.startsWith('id_')) return null;
+      const body = dataId.slice(3).replace(/_\d+$/, '');
+      const fullKeys = [...entityIdByFullKey.keys()];
+      for (const ka of fullKeys) {
+        if (body.startsWith(ka + '_')) {
+          const rest = body.slice(ka.length + 1);
+          if (entityIdByFullKey.has(rest)) {
+            return { a: entityIdByFullKey.get(ka), b: entityIdByFullKey.get(rest) };
+          }
+        }
+      }
+      return null;
+    }
+
+    function screenPt(path, len) {
+      const p = path.getPointAtLength(len);
+      const m = path.getScreenCTM();
+      if (!m) return { x: p.x, y: p.y };
+      return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
+    }
+
+    function boxDistance(pt, rect) {
+      const dx = Math.max(rect.left - pt.x, 0, pt.x - rect.right);
+      const dy = Math.max(rect.top - pt.y, 0, pt.y - rect.bottom);
+      return Math.hypot(dx, dy);
+    }
+
+    function nearestEntity(pt, boxes) {
+      let best = null, bestDist = Infinity, secondDist = Infinity;
+      for (const b of boxes) {
+        const d = boxDistance(pt, b.rect);
+        if (d < bestDist) {
+          secondDist = bestDist;
+          bestDist = d;
+          best = b.id;
+        } else if (d < secondDist) {
+          secondDist = d;
+        }
+      }
+      // 끝점이 어느 상자에도 가깝지 않거나 두 상자에 거의 같은 거리로 모호하면 실패 판정
+      if (!best || bestDist > 96) return { id: null, ambiguous: true };
+      if (boxes.length > 1 && bestDist > 4 && (secondDist - bestDist) < 4) return { id: null, ambiguous: true };
+      return { id: best, ambiguous: false };
+    }
+
+    /**
+     * 모델의 테이블 ID와 Mermaid 11.x ER SVG 요소를 대응시킨다.
+     * 매핑이 모호하면(동일 정규화 이름 충돌, 중복 매칭, 선 끝점 모호) ok:false를 돌려 강조만 끄게 한다.
+     */
+    function mapErSvg(svgEl, model) {
+      const tables = model?.tables || [];
+      const entityMap = new Map();
+      const groupToId = new Map();
+      const entityIdByFullKey = new Map();
+      if (!svgEl || !tables.length) {
+        return { version: VERSION, ok: false, reason: '테이블 정보가 없습니다', entityMap, groupToId, edges: [], labels: [] };
+      }
+
+      // 1. 모델 테이블 간 정규화 키 충돌 검사 (예: USER_ID vs USERID는 Mermaid SVG id에서 모호)
+      const normCounts = new Map();
+      for (const t of tables) {
+        const k = norm(t.id);
+        if (!k) return { version: VERSION, ok: false, reason: '비어 있는 엔티티 ID가 있습니다', entityMap, groupToId, edges: [], labels: [] };
+        normCounts.set(k, (normCounts.get(k) || 0) + 1);
+      }
+      for (const [k, cnt] of normCounts) {
+        if (cnt > 1) {
+          return { version: VERSION, ok: false, reason: `엔티티 ID 정규화 충돌(${k})로 매핑이 모호합니다`, entityMap, groupToId, edges: [], labels: [] };
+        }
+      }
+
+      // 2. SVG 엔티티 그룹 ↔ 모델 테이블 1:1 매칭
+      const groups = entityGroups(svgEl);
+      for (const g of groups) {
+        const raw = rawEntityKey(g);
+        let hits = tables.filter((t) => t.id === raw);
+        if (!hits.length) hits = tables.filter((t) => t.id.toLowerCase() === raw.toLowerCase());
+        if (!hits.length) {
+          const nk = norm(raw);
+          hits = tables.filter((t) => norm(t.id) === nk);
+        }
+        if (hits.length !== 1) {
+          return { version: VERSION, ok: false, reason: `SVG 엔티티(${raw}) 대응이 모호합니다`, entityMap, groupToId, edges: [], labels: [] };
+        }
+        const tid = hits[0].id;
+        if (entityMap.has(tid)) {
+          return { version: VERSION, ok: false, reason: `엔티티(${tid})에 SVG 요소가 중복 대응됩니다`, entityMap, groupToId, edges: [], labels: [] };
+        }
+        entityMap.set(tid, g);
+        groupToId.set(g, tid);
+        const eIdx = (g.id || '').indexOf('entity-');
+        if (eIdx >= 0) entityIdByFullKey.set(g.id.slice(eIdx), tid);
+      }
+      if (entityMap.size !== tables.length) {
+        return { version: VERSION, ok: false, reason: '일부 테이블의 SVG 요소를 찾지 못했습니다', entityMap, groupToId, edges: [], labels: [] };
+      }
+
+      // 3. 관계선 매칭: data-id 우선(Mermaid 11.17+ 통합 렌더러), 없으면 끝점 기하 판정
+      const boxes = [...entityMap.entries()].map(([id, g]) => ({ id, rect: g.getBoundingClientRect() }));
+      const hasLayout = boxes.every((b) => b.rect.width > 0 && b.rect.height > 0);
+      const lineEls = [...svgEl.querySelectorAll('path.relationshipLine, g.edgePaths path')];
+      const edges = [];
+      for (const p of lineEls) {
+        const byId = parseEdgeDataId(p.getAttribute('data-id') || p.id || '', entityIdByFullKey);
+        let L = 0;
+        try { L = p.getTotalLength(); } catch {}
+        const mid = L > 0 ? screenPt(p, L / 2) : { x: 0, y: 0 };
+        if (byId) {
+          edges.push({ el: p, a: byId.a, b: byId.b, mid });
+          continue;
+        }
+        if (!hasLayout || !(L > 0)) continue;
+        const a = nearestEntity(screenPt(p, 0), boxes);
+        const b = nearestEntity(screenPt(p, L), boxes);
+        if (a.ambiguous || b.ambiguous) {
+          return { version: VERSION, ok: false, reason: '관계선 끝점 판정이 모호합니다', entityMap, groupToId, edges: [], labels: [] };
+        }
+        edges.push({ el: p, a: a.id, b: b.id, mid });
+      }
+
+      // 4. 관계 라벨 매칭
+      const labelEls = [...svgEl.querySelectorAll('g.edgeLabel, g.relationshipLabel, text.relationshipLabel')];
+      const labels = labelEls.map((el) => {
+        const r = el.getBoundingClientRect();
+        const c = { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+        let bestIdx = -1, bestD = Infinity;
+        edges.forEach((e, idx) => {
+          const d = Math.hypot(e.mid.x - c.x, e.mid.y - c.y);
+          if (d < bestD) { bestD = d; bestIdx = idx; }
+        });
+        return { el, edgeIdx: bestD < 80 ? bestIdx : -1 };
+      });
+
+      return { version: VERSION, ok: true, entityMap, groupToId, edges, labels };
+    }
+
+    return { VERSION, mapErSvg, entityGroups, rawEntityKey };
+  })();
+
+  /** 첫 유효 줄이 erDiagram인지 확인 (SPEC §2.6.4, §4.7) */
+  function isErDiagramSource(src) {
+    const lines = String(src || '').split('\n');
+    for (const raw of lines) {
+      const l = raw.trim();
+      if (!l) continue;
+      return /^erDiagram\b/.test(l);
+    }
+    return false;
+  }
+
   function effectiveTheme() {
     const t = document.documentElement.dataset.theme;
     if (t === 'dark') return 'dark';
@@ -453,7 +629,8 @@ const Diagram = (() => {
         if (typeof setStatus === 'function') setStatus(`PNG 복사 실패: ${errText(e)}`);
       }
     });
-    actions.replaceChildren(btnIn, btnOut, btnReset, btnFull, btnSrc, btnSvg, btnPng, btnCopyPng);
+    const baseActions = [btnIn, btnOut, btnReset, btnFull, btnSrc, btnSvg, btnPng, btnCopyPng];
+    actions.replaceChildren(...baseActions);
 
     // 드래그 팬 준비 + 휠 확대는 Ctrl/Cmd를 누를 때만 (일반 휠은 페이지 스크롤, SPEC §10 P3a+ ⑤)
     if (!card._pzBound) {
@@ -474,6 +651,15 @@ const Diagram = (() => {
     }
     if (panObserver) panObserver.observe(card);
     activeCards.add(card);
+
+    // 첫 줄이 erDiagram이면 ERD 도구 연결 (SPEC §2.6.4, §4.7)
+    if (typeof Erd !== 'undefined' && (card._erdModel || isErDiagramSource(card.dataset.src || ''))) {
+      Erd.attach(card, {
+        mermaidSrc: card.dataset.src || '',
+        model: card._erdModel || null,
+        isDdl: !!card._isDdlErd,
+      });
+    }
   }
 
   function mountWriting(card, label = '작성 중') {
@@ -512,6 +698,8 @@ const Diagram = (() => {
     msgEl.textContent = message;
     stage.replaceChildren(msgEl);
     card.querySelector('.mermaid-source').hidden = false;
+    // SPEC §4.7: 오류가 나면 ERD 모델·선택·목록·상세를 모두 초기화한다
+    if (typeof Erd !== 'undefined') Erd.resetOnError(card);
   }
 
   async function renderOne(card, theme, gen, isWriting) {
@@ -690,13 +878,65 @@ const Diagram = (() => {
     if (!document.documentElement.dataset.theme) onThemeChange();
   });
 
+  /** SQL DDL → ERD 변환 결과를 기존 Mermaid 렌더링·캐시·내보내기 파이프라인으로 표시한다 */
+  async function renderErdCard(card, mermaidSrc, erdModel) {
+    card.dataset.src = mermaidSrc;
+    card._erdModel = erdModel;
+    card._isDdlErd = true;
+    const srcCode = card.querySelector('.mermaid-source code');
+    if (srcCode) srcCode.textContent = mermaidSrc;
+    const gen = renderGen;
+    const theme = effectiveTheme();
+    await renderOne(card, theme, gen, false);
+  }
+
+  /** 빈 Mermaid 카드 DOM을 생성한다 (SQL DDL 토글에서 사용) */
+  function createStandaloneCard(src = '') {
+    const card = document.createElement('div');
+    card.className = 'mermaid-card';
+    card.dataset.src = src;
+
+    const bar = document.createElement('div');
+    bar.className = 'blk-bar';
+    const tag = document.createElement('span');
+    tag.className = 'blk-lang';
+    tag.textContent = 'erd';
+    const badge = document.createElement('span');
+    badge.className = 'mermaid-badge';
+    badge.hidden = true;
+    const actions = document.createElement('div');
+    actions.className = 'blk-actions';
+    bar.append(tag, badge, actions);
+
+    const stage = document.createElement('div');
+    stage.className = 'mermaid-stage';
+
+    const srcBox = document.createElement('pre');
+    srcBox.className = 'mermaid-source';
+    srcBox.hidden = true;
+    const srcCode = document.createElement('code');
+    srcCode.textContent = src;
+    srcBox.appendChild(srcCode);
+
+    card.append(bar, stage, srcBox);
+    return card;
+  }
+
   return {
     renderAll,
     flushDeferred,
     onThemeChange,
     resetAllZoom,
+    resetCardZoom,
     ensurePanZoom,
     exportSnapshot,
+    renderErdCard,
+    createStandaloneCard,
+    mountError,
+    isErDiagramSource,
+    MermaidAdapter,
+    makeBtn,
+    copyText,
     cacheSize: () => cache.size,
   };
 })();

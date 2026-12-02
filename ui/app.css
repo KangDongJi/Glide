@@ -362,6 +362,53 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .diagram-modal-stage{flex:1;min-height:0;background:var(--doc-bg);overflow:hidden}
 .diagram-modal-stage > svg{width:100%;height:100%;display:block}
 
+/* P3b ERD 뷰어 도구 (SPEC §4.7, P3a 디자인 토큰 재사용, 하드코딩 색 0건) */
+.erd-body{display:grid;grid-template-columns:minmax(0,1fr) 256px;min-height:320px;background:var(--doc-bg)}
+.erd-body.erd-side-hidden{grid-template-columns:minmax(0,1fr)}
+.erd-body.erd-side-hidden .erd-side{display:none}
+.erd-card .mermaid-stage{min-height:320px}
+.erd-side{display:flex;flex-direction:column;min-height:0;max-height:640px;border-left:var(--doc-rule-width) solid var(--doc-border);background:var(--shell-sidebar);font-size:12.5px}
+.erd-side-head{padding:8px 8px 6px;border-bottom:var(--doc-rule-width) solid var(--doc-border);display:flex;flex-direction:column;gap:5px}
+.erd-filter{width:100%;padding:5px 8px;border:1px solid var(--doc-border);border-radius:7px;background:var(--shell-elev);color:var(--doc-text);font:inherit;font-size:12px;outline:none}
+.erd-filter:focus{border-color:var(--accent-line)}
+.erd-summary{font-size:11px;color:var(--doc-text-muted);padding:0 2px}
+.erd-tables{flex:1;min-height:96px;overflow:auto;padding:4px 6px}
+.erd-t{width:100%;min-height:26px;padding:4px 8px;border-radius:6px;display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;color:var(--doc-text-secondary);font-size:12px}
+.erd-t:hover{background:var(--accent-soft);color:var(--doc-text)}
+.erd-t.sel{background:var(--accent);color:var(--on-accent)}
+.erd-t.sel .erd-t-meta{color:var(--on-accent);opacity:.85}
+.erd-t-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.erd-t-meta{flex:none;font-size:11px;color:var(--doc-text-muted);max-width:44%;overflow:hidden;text-overflow:ellipsis}
+.erd-empty{padding:8px;font-size:12px}
+.erd-detail{border-top:var(--doc-rule-width) solid var(--doc-border);padding:8px 10px;max-height:52%;overflow:auto;background:var(--shell-elev);font-size:12px;color:var(--doc-text-secondary)}
+.erd-detail-title{margin:0 0 6px;font-size:13px;font-weight:650;color:var(--doc-text);word-break:break-word}
+.doc .erd-col-table{display:table;width:100%;border:0;border-radius:0;margin:0;font-size:11.5px;border-collapse:collapse}
+.doc .erd-col-table td{padding:3px 4px;border-bottom:var(--doc-rule-width) solid var(--doc-border);vertical-align:top}
+.doc .erd-col-table tr:last-child td{border-bottom:0}
+.erd-col-name{font-family:var(--mono);color:var(--doc-text);white-space:nowrap}
+.erd-col-type{color:var(--doc-text-secondary);word-break:break-word}
+.erd-col-note{font-size:11px;color:var(--doc-text-muted);margin-top:1px}
+.erd-k{display:inline-block;font-size:10px;font-weight:700;padding:0 4px;border-radius:4px;margin-left:4px;line-height:15px}
+.erd-k-pk{color:var(--warning);border:1px solid var(--warning)}
+.erd-k-fk{color:var(--tip);border:1px solid var(--tip)}
+.erd-k-uk{color:var(--accent);border:1px solid var(--accent)}
+.erd-k-nn{color:var(--doc-text-muted);border:1px solid var(--doc-border-strong)}
+.erd-subhead{font-size:11px;font-weight:650;color:var(--doc-text-muted);margin:8px 0 4px}
+.erd-rel-row{font-family:var(--mono);font-size:11px;color:var(--doc-text);padding:2px 0;word-break:break-word}
+.erd-warn-note{font-size:11.5px;color:var(--warning);background:color-mix(in srgb,var(--warning) 10%,transparent);border:1px solid color-mix(in srgb,var(--warning) 35%,transparent);border-radius:6px;padding:5px 7px;margin-bottom:6px}
+.erd-unsupported{margin-top:8px;padding-top:6px;border-top:var(--doc-rule-width) solid var(--doc-border)}
+.erd-unsup-item{padding:4px 6px;margin-bottom:4px;border-radius:6px;background:color-mix(in srgb,var(--warning) 8%,transparent);border:1px solid color-mix(in srgb,var(--warning) 28%,transparent)}
+.erd-unsup-span{font-family:var(--mono);font-size:11px;color:var(--doc-text);word-break:break-word}
+.erd-unsup-reason{font-size:11px;color:var(--warning);margin-top:1px}
+.erd-dialect{height:24px;padding:0 6px;border-radius:6px;border:1px solid var(--doc-border);background:var(--shell-elev);color:var(--doc-text-secondary);font:inherit;font-size:11.5px;cursor:pointer}
+.sql-erd-host .mermaid-card{margin:0;border:0;border-radius:0;border-top:var(--doc-rule-width) solid var(--doc-border)}
+/* ERD 연관 강조 상태 */
+.erd-card svg .erd-entity-node{cursor:pointer}
+.erd-card svg.erd-focus .erd-dim{opacity:.16}
+.erd-card svg.erd-focus path.erd-dim{opacity:.1}
+.erd-card svg g.erd-hit > rect:first-of-type,.erd-card svg g.erd-hit > path.basic,.erd-card svg g.erd-hit rect.er.entityBox{stroke:var(--accent)!important;stroke-width:2.5px!important}
+@media (max-width:760px){ .erd-body{grid-template-columns:minmax(0,1fr)} .erd-side{border-left:0;border-top:var(--doc-rule-width) solid var(--doc-border);max-height:280px} }
+
 /* 표 복사 (SPEC §4.6) */
 .table-wrap{margin:1.15em 0;border:var(--doc-rule-width) solid var(--doc-border);border-radius:10px;overflow:hidden}
 .table-bar{display:flex;justify-content:flex-end;gap:4px;padding:4px 8px;background:var(--shell-panel);border-bottom:var(--doc-rule-width) solid var(--doc-border)}
@@ -501,7 +548,8 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
   }
   html{font-size:10.5pt}
   body{font-size:10.5pt;line-height:1.6}
-  .toolbar,.sidebar,.right-panel,.banner,.statusbar,#editor,#findBar,dialog,.app-menu,.blk-bar,.table-bar,.sec-tools,.code-more{display:none!important}
+  .toolbar,.sidebar,.right-panel,.banner,.statusbar,#editor,#findBar,dialog,.app-menu,.blk-bar,.table-bar,.sec-tools,.code-more,.erd-side,.erd-dialect{display:none!important}
+  .erd-body{display:block;min-height:auto}
   .code-card.is-folded pre{max-height:none!important;overflow:visible!important}
   .sec-hidden{display:block!important}
   .code-card,.mermaid-card,.table-wrap{break-inside:avoid}

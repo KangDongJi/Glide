@@ -439,6 +439,7 @@ const SelfTest = (() => {
     if (d.name === 'p3a-plus-hidden.md') { await p3aPlusHiddenReport(); return; }
     if (d.name === 'p3a-plus-ui.md') { await p3aPlusUiReport(); return; }
     if (d.name === 'p3a-plus-target.md') { await p3aPlusTargetReport(); return; }
+    if (d.name === 'p3b-erd.md') { await p3bErdReport(); return; }
     await securityReport();
   }
 
@@ -619,6 +620,131 @@ const SelfTest = (() => {
           arrivedClass: !!target?.classList.contains('heading-arrived'),
           tocActiveText: $('#tocPane .toc-link.active')?.textContent || '',
         },
+        cspViolations: state.cspViolations,
+      },
+    });
+  }
+
+  async function p3bErdReport() {
+    await lastRenderTask;
+    await new Promise((r) => setTimeout(r, 200));
+    const body = $('#docBody');
+
+    // 1. 직접 ```mermaid erDiagram 블록 검증 (검색·선택·연관 강조·컬럼 상세)
+    const directErdCards = [...body.querySelectorAll('.mermaid-card.erd-card')];
+    const normalErd = directErdCards[0];
+    let direct = null;
+    if (normalErd && normalErd._erd) {
+      const filter = normalErd.querySelector('.erd-filter');
+      filter.value = 'email';
+      filter.dispatchEvent(new Event('input'));
+      const searchHits = [...normalErd.querySelectorAll('.erd-t')].map((el) => el.dataset.tableId);
+      filter.value = '';
+      filter.dispatchEvent(new Event('input'));
+
+      normalErd._erdSelect('USERS');
+      await new Promise((r) => setTimeout(r, 80));
+      const svg = normalErd.querySelector('.mermaid-stage svg');
+      const dimNodes = svg ? svg.querySelectorAll('g.erd-dim').length : -1;
+      const hitNodes = svg ? svg.querySelectorAll('g.erd-hit').length : -1;
+      const detailTitle = normalErd.querySelector('.erd-detail-title')?.textContent || '';
+      const pkBadges = normalErd.querySelectorAll('.erd-k-pk').length;
+      const ukBadges = normalErd.querySelectorAll('.erd-k-uk').length;
+      const relRows = normalErd.querySelectorAll('.erd-rel-row').length;
+      const hasCopyMermaidBtn = [...normalErd.querySelectorAll('.blk-btn')].some((b) => b.textContent === 'erDiagram 복사');
+      direct = {
+        tableCount: normalErd._erd.model.tables.length,
+        relCount: normalErd._erd.model.relations.length,
+        highlightEnabled: normalErd._erd.highlightEnabled,
+        searchHits,
+        dimNodes,
+        hitNodes,
+        detailTitle,
+        pkBadges,
+        ukBadges,
+        relRows,
+        hasCopyMermaidBtn,
+      };
+    }
+
+    // 2. 완료 기준 ⑨: 모호한 매핑(USER_ID vs USERID 정규화 충돌) → 그림은 유지, 강조만 꺼짐
+    const ambigCard = directErdCards[1];
+    let ambiguous = null;
+    if (ambigCard && ambigCard._erd) {
+      ambigCard._erdSelect(ambigCard._erd.model.tables[0]?.id || null);
+      await new Promise((r) => setTimeout(r, 80));
+      const svg = ambigCard.querySelector('.mermaid-stage svg');
+      ambiguous = {
+        svgRendered: !!svg && Diagram.MermaidAdapter.entityGroups(svg).length >= 2,
+        highlightEnabled: ambigCard._erd.highlightEnabled,
+        hasWarnNote: !!ambigCard.querySelector('.erd-warn-note'),
+        focusClassApplied: !!svg?.classList.contains('erd-focus'),
+        detailTitle: ambigCard.querySelector('.erd-detail-title')?.textContent || '',
+      };
+    }
+
+    // 3. ```sql CREATE TABLE 블록 → "ERD로 보기" 토글 + Rust ddl_to_erd 검증
+    const sqlCards = [...body.querySelectorAll('.code-card')];
+    const toggleCards = sqlCards.filter((c) => c.querySelector('.erd-sql-toggle'));
+    const ddlCard = toggleCards[0];
+    const plainSqlCard = sqlCards.find((c) => c.querySelector('.blk-lang')?.textContent === 'sql' && !c.querySelector('.erd-sql-toggle'));
+    let sqlDdl = null;
+    if (ddlCard) {
+      const toggleBtn = ddlCard.querySelector('.erd-sql-toggle');
+      toggleBtn.click();
+      for (let i = 0; i < 60; i++) {
+        if (ddlCard.querySelector('.sql-erd-host .mermaid-card.erd-card')) break;
+        await new Promise((r) => setTimeout(r, 60));
+      }
+      await new Promise((r) => setTimeout(r, 120));
+      const hostCard = ddlCard.querySelector('.sql-erd-host .mermaid-card');
+      const m = hostCard?._erd?.model;
+      const svg = hostCard?.querySelector('.mermaid-stage svg');
+      const unsupCount = hostCard ? hostCard.querySelectorAll('.erd-unsup-item').length : 0;
+      const tableNames = (m?.tables || []).map((t) => t.displayName);
+      const relCards = (m?.relations || []).map((r) => r.cardinality);
+      const compositeRel = (m?.relations || []).find((r) => r.childCols.length === 2);
+
+      const sqliteCard = toggleCards[1];
+      let sqliteCardi = null, pgCardi = null;
+      if (sqliteCard) {
+        const sToggle = sqliteCard.querySelector('.erd-sql-toggle');
+        const sSel = sqliteCard.querySelector('.erd-dialect');
+        sToggle.click();
+        for (let i = 0; i < 60; i++) {
+          if (sqliteCard.querySelector('.sql-erd-host .mermaid-card.erd-card')) break;
+          await new Promise((r) => setTimeout(r, 60));
+        }
+        sSel.value = 'postgresql';
+        sSel.dispatchEvent(new Event('change'));
+        await new Promise((r) => setTimeout(r, 300));
+        pgCardi = sqliteCard.querySelector('.sql-erd-host .mermaid-card')?._erd?.model?.relations?.[0]?.cardinality || null;
+
+        sSel.value = 'sqlite';
+        sSel.dispatchEvent(new Event('change'));
+        await new Promise((r) => setTimeout(r, 300));
+        sqliteCardi = sqliteCard.querySelector('.sql-erd-host .mermaid-card')?._erd?.model?.relations?.[0]?.cardinality || null;
+      }
+
+      sqlDdl = {
+        hasPlainSqlToggle: !!plainSqlCard?.querySelector('.erd-sql-toggle'),
+        plainSqlPresent: !!plainSqlCard,
+        svgRendered: !!svg,
+        tableNames,
+        relCards,
+        compositeRelCols: compositeRel ? compositeRel.childCols : null,
+        unsupCount,
+        pgCardi,
+        sqliteCardi,
+      };
+    }
+
+    await invoke('debug_report', {
+      report: {
+        phase: 'p3b-erd',
+        direct,
+        ambiguous,
+        sqlDdl,
         cspViolations: state.cspViolations,
       },
     });
