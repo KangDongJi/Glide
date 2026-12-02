@@ -196,4 +196,14 @@ mod tests {
         assert_eq!(s.info.encoding, TextEncoding::Cp949, "편집본이 없으면 디스크 형식을 따름");
         assert_eq!(s.info.eol, Eol::Crlf);
     }
+
+    #[test]
+    fn csp_allows_non_https_mdlocal_only() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let img_src = conf["app"]["security"]["csp"]["img-src"].as_str().unwrap();
+        let tokens: Vec<&str> = img_src.split_whitespace().collect();
+        assert!(tokens.contains(&"mdlocal:"), "macOS용 mdlocal 스킴 필요: {img_src}");
+        assert!(tokens.contains(&"http://mdlocal.localhost"), "Windows용 http://mdlocal.localhost 필요: {img_src}");
+        assert!(!tokens.contains(&"https://mdlocal.localhost"), "useHttpsScheme=false 고정이라 https://mdlocal.localhost는 불필요: {img_src}");
+    }
 }
