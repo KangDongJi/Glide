@@ -28,9 +28,32 @@ pub struct WatchState {
 
 #[derive(Default)]
 struct WritingTracker {
+    doc_id: Option<u64>,
     recent: VecDeque<Instant>,
     active: bool,
     last: Option<Instant>,
+}
+
+impl WritingTracker {
+    /// 외부 변경 1건을 기록한다. 3초 안에 2회를 넘으면 작성 중 상태가 시작된다 (SPEC §5.2).
+    fn record(&mut self, doc_id: u64, now: Instant) -> bool {
+        if self.doc_id != Some(doc_id) {
+            self.doc_id = Some(doc_id);
+            self.recent.clear();
+            self.active = false;
+            self.last = None;
+        }
+        self.recent.push_back(now);
+        while self.recent.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(3)) {
+            self.recent.pop_front();
+        }
+        self.last = Some(now);
+        let activate = !self.active && self.recent.len() > 2;
+        if activate {
+            self.active = true;
+        }
+        activate
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -127,7 +150,6 @@ fn on_events(app: &AppHandle, root: &Path, res: DebounceEventResult) {
         schedule_tree(app, root);
     }
     if doc_touched {
-        note_write(app);
         recheck_doc(app);
     }
 }
@@ -146,26 +168,35 @@ fn schedule_tree(app: &AppHandle, root: &Path) {
     });
 }
 
-fn current_doc(app: &AppHandle) -> Option<(u64, PathBuf)> {
-    let inner = app.state::<AppState>();
-    let inner = inner.0.lock().unwrap();
+fn current_doc_in(state: &AppState) -> Option<(u64, PathBuf)> {
+    let inner = state.0.lock().unwrap();
     inner.docs.iter().next().map(|(id, d)| (*id, d.path.clone()))
 }
 
-/// 열린 문서를 다시 읽어, 실제로 바뀌었으면 렌더링 결과와 줄 대응표를 보낸다.
-pub fn recheck_doc(app: &AppHandle) {
-    let Some((doc_id, path)) = current_doc(app) else { return };
-    let state = app.state::<AppState>();
+fn current_doc(app: &AppHandle) -> Option<(u64, PathBuf)> {
+    current_doc_in(&app.state::<AppState>())
+}
+
+enum RecheckOutcome {
+    Ignored,
+    Missing { doc_id: u64 },
+    ReadError { doc_id: u64, message: String },
+    WritingInProgress { doc_id: u64, message: String },
+    Changed { conflict: bool, change: ExternalChange },
+}
+
+fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcome {
     let gate = {
         let inner = state.0.lock().unwrap();
-        let Some(d) = inner.docs.get(&doc_id) else { return };
+        let Some(d) = inner.docs.get(&doc_id) else { return RecheckOutcome::Ignored };
         d.gate.clone()
     };
     let _guard = gate.lock().unwrap();
     let (old_hash, old_encoding, last_save, root) = {
         let inner = state.0.lock().unwrap();
-        let Some(d) = inner.docs.get(&doc_id) else { return };
-        (d.disk_hash.clone(), d.info.encoding, d.last_save.clone(), inner.root.clone().unwrap())
+        let Some(d) = inner.docs.get(&doc_id) else { return RecheckOutcome::Ignored };
+        let Some(root) = inner.root.clone() else { return RecheckOutcome::Ignored };
+        (d.disk_hash.clone(), d.info.encoding, d.last_save.clone(), root)
     };
     // 최대 3회: 읽기가 불안정하거나, UTF-8이던 문서가 갑자기 다른 인코딩으로 보이면(멀티바이트 중간 절단) 재시도
     let mut decoded = None;
@@ -174,11 +205,11 @@ pub fn recheck_doc(app: &AppHandle) {
         if attempt > 0 {
             std::thread::sleep(Duration::from_millis(100));
         }
-        match crate::paths::session_file(&root, &path).and_then(|p| fileio::read_stable(&p, 1)) {
+        match crate::paths::session_file(&root, path).and_then(|p| fileio::read_stable(&p, 1)) {
             Ok(Some(bytes)) => {
                 let h = blake3::hash(&bytes).to_hex().to_string();
                 if h == old_hash && last_save.as_ref().map_or(true, |(t, saved)| saved == &h && t.elapsed() <= Duration::from_secs(2)) {
-                    return; // 내용 변화 없음
+                    return RecheckOutcome::Ignored; // 내용 변화 없음 또는 자기 저장
                 }
                 let d = fileio::decode(&bytes);
                 let suspicious = old_encoding == TextEncoding::Utf8 && d.info.encoding != TextEncoding::Utf8;
@@ -191,33 +222,37 @@ pub fn recheck_doc(app: &AppHandle) {
             Ok(None) => continue,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && attempt < 2 => continue,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let _ = app.emit_to("main", "doc://missing", DocStatus { doc_id, message: "파일이 삭제되었거나 이름이 바뀌었습니다".into() });
-                return;
+                return RecheckOutcome::Missing { doc_id };
             }
             Err(e) => {
-                status(app, doc_id, format!("다시 읽기 실패: {e} (마지막 정상본 표시 중)"));
-                return;
+                return RecheckOutcome::ReadError {
+                    doc_id,
+                    message: format!("다시 읽기 실패: {e} (마지막 정상본 표시 중)"),
+                };
             }
         }
     }
     let Some(d) = decoded else {
-        status(app, doc_id, "파일이 계속 바뀌는 중입니다 (마지막 정상본 표시 중)".into());
-        return;
+        return RecheckOutcome::WritingInProgress {
+            doc_id,
+            message: "파일이 계속 바뀌는 중입니다 (마지막 정상본 표시 중)".into(),
+        };
     };
     if old_encoding == TextEncoding::Utf8 && d.info.encoding != TextEncoding::Utf8 {
         let dirty = state.0.lock().unwrap().docs.get(&doc_id)
             .is_some_and(|doc| doc.edited_rev > doc.saved_rev);
         if !dirty {
-            status(app, doc_id, "작성 중인 파일을 읽는 중입니다 (마지막 정상본 표시 중)".into());
-            return;
+            return RecheckOutcome::WritingInProgress {
+                doc_id,
+                message: "작성 중인 파일을 읽는 중입니다 (마지막 정상본 표시 중)".into(),
+            };
         }
     }
 
     let rendered = crate::render::render(&d.text);
     let (line_map, dirty, version) = {
-        let s = app.state::<AppState>();
-        let mut inner = s.0.lock().unwrap();
-        let Some(sess) = inner.docs.get_mut(&doc_id) else { return };
+        let mut inner = state.0.lock().unwrap();
+        let Some(sess) = inner.docs.get_mut(&doc_id) else { return RecheckOutcome::Ignored };
         let m = crate::anchor::line_map(&sess.text, &d.text);
         let dirty = sess.is_dirty();
         // 편집 중이면 충돌: 저장 형식(info)은 편집본 기준 유지, 디스크 기준 해시·텍스트만 갱신
@@ -225,10 +260,9 @@ pub fn recheck_doc(app: &AppHandle) {
         sess.observe_disk(bytes_hash.clone(), d.text.clone(), d.info.clone(), policy);
         (m, dirty, sess.version)
     };
-    let _ = app.emit_to(
-        "main",
-        if dirty { "doc://conflict" } else { "doc://external-change" },
-        ExternalChange {
+    RecheckOutcome::Changed {
+        conflict: dirty,
+        change: ExternalChange {
             doc_id,
             disk_hash: bytes_hash,
             text: d.text,
@@ -238,50 +272,162 @@ pub fn recheck_doc(app: &AppHandle) {
             line_map,
             text_info: d.info,
         },
-    );
+    }
+}
+
+fn process_doc_event(state: &AppState, watch: &WatchState, now: Instant) -> (RecheckOutcome, Option<u64>) {
+    let Some((doc_id, path)) = current_doc_in(state) else {
+        return (RecheckOutcome::Ignored, None);
+    };
+    let outcome = recheck_doc_core(state, doc_id, &path);
+    // 실제 외부 변경(또는 외부 연속 쓰기 중)으로 확인된 뒤에만 작성 중 카운터에 기록한다.
+    let started = match &outcome {
+        RecheckOutcome::Changed { .. } | RecheckOutcome::WritingInProgress { .. } => {
+            watch.writing.lock().unwrap().record(doc_id, now).then_some(doc_id)
+        }
+        _ => None,
+    };
+    (outcome, started)
+}
+
+/// 열린 문서를 다시 읽어, 실제로 바뀌었으면 렌더링 결과와 줄 대응표를 보낸다.
+pub fn recheck_doc(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let watch = app.state::<WatchState>();
+    let (outcome, writing_started) = process_doc_event(&state, &watch, Instant::now());
+    if let Some(doc_id) = writing_started {
+        spawn_writing_idle(app, doc_id);
+    }
+    match outcome {
+        RecheckOutcome::Ignored => {}
+        RecheckOutcome::Missing { doc_id } => {
+            let _ = app.emit_to("main", "doc://missing", DocStatus { doc_id, message: "파일이 삭제되었거나 이름이 바뀌었습니다".into() });
+        }
+        RecheckOutcome::ReadError { doc_id, message } | RecheckOutcome::WritingInProgress { doc_id, message } => {
+            status(app, doc_id, message);
+        }
+        RecheckOutcome::Changed { conflict, change } => {
+            let _ = app.emit_to("main", if conflict { "doc://conflict" } else { "doc://external-change" }, change);
+        }
+    }
 }
 
 fn status(app: &AppHandle, doc_id: u64, message: String) {
     let _ = app.emit_to("main", "doc://status", DocStatus { doc_id, message });
 }
 
-fn note_write(app: &AppHandle) {
-    let Some((doc_id, _)) = current_doc(app) else { return };
-    let ws = app.state::<WatchState>();
-    let now = Instant::now();
-    let became_active = {
+fn spawn_writing_idle(app: &AppHandle, doc_id: u64) {
+    let _ = app.emit_to("main", "doc://writing", Writing { doc_id, active: true });
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let ws = app.state::<WatchState>();
         let mut w = ws.writing.lock().unwrap();
-        w.recent.push_back(now);
-        while w.recent.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(3)) {
-            w.recent.pop_front();
+        if w.doc_id != Some(doc_id) || !w.active {
+            break;
         }
-        w.last = Some(now);
-        let activate = !w.active && w.recent.len() > 2;
-        if activate {
-            w.active = true;
+        if w.last.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)) {
+            w.active = false;
+            w.recent.clear();
+            drop(w);
+            let _ = app.emit_to("main", "doc://writing", Writing { doc_id, active: false });
+            break;
         }
-        activate
-    };
-    if became_active {
-        let _ = app.emit_to("main", "doc://writing", Writing { doc_id, active: true });
-        let app = app.clone();
-        std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_millis(500));
-            let ws = app.state::<WatchState>();
-            let mut w = ws.writing.lock().unwrap();
-            if w.last.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)) {
-                w.active = false;
-                w.recent.clear();
-                drop(w);
-                let _ = app.emit_to("main", "doc://writing", Writing { doc_id, active: false });
-                break;
-            }
-        });
-    }
+    });
 }
 
 mod log {
     pub fn warn(msg: &str) {
         eprintln!("[md-viewer] {msg}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    struct TempRoot(PathBuf);
+    impl TempRoot {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("mdv-watch-{}", uuid::Uuid::new_v4()));
+            fs::create_dir(&dir).unwrap();
+            Self(dir.canonicalize().unwrap())
+        }
+    }
+    impl Drop for TempRoot {
+        fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+    }
+
+    #[test]
+    fn rapid_self_saves_do_not_trigger_external_writing_badge() {
+        let ws = TempRoot::new();
+        let path = ws.0.join("note.md");
+        fs::write(&path, b"# v0\n").unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let hash = blake3::hash(&bytes).to_hex().to_string();
+        let decoded = fileio::decode(&bytes);
+
+        let state = AppState::default();
+        let doc_id = {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws.0.clone());
+            inner.new_doc(path.clone(), hash, decoded.text, decoded.info)
+        };
+        let watch = WatchState::default();
+
+        // 사용자가 3초 안에 4번 빠르게 저장하고, 각 저장마다 감시 이벤트가 도착하는 상황
+        let t0 = Instant::now();
+        for i in 1..=4 {
+            let body = format!("# v{i}\n");
+            fs::write(&path, body.as_bytes()).unwrap();
+            let h = blake3::hash(body.as_bytes()).to_hex().to_string();
+            {
+                let mut inner = state.0.lock().unwrap();
+                let doc = inner.docs.get_mut(&doc_id).unwrap();
+                doc.save_gen += 1;
+                doc.disk_hash = h.clone();
+                doc.text = body;
+                doc.last_save = Some((Instant::now(), h));
+            }
+            let (outcome, started) = process_doc_event(&state, &watch, t0 + Duration::from_millis(i * 100));
+            assert!(matches!(outcome, RecheckOutcome::Ignored), "자기 저장은 무시되어야 함");
+            assert!(started.is_none(), "자기 저장 {i}회차에 '외부에서 작성 중'이 켜지면 안 됨");
+        }
+        let w = watch.writing.lock().unwrap();
+        assert!(!w.active);
+        assert!(w.recent.is_empty(), "자기 저장은 작성 중 이력에 쌓이면 안 됨");
+    }
+
+    #[test]
+    fn rapid_external_writes_activate_writing_badge() {
+        let ws = TempRoot::new();
+        let path = ws.0.join("stream.md");
+        fs::write(&path, b"# v0\n").unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let hash = blake3::hash(&bytes).to_hex().to_string();
+        let decoded = fileio::decode(&bytes);
+
+        let state = AppState::default();
+        let doc_id = {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws.0.clone());
+            inner.new_doc(path.clone(), hash, decoded.text, decoded.info)
+        };
+        let watch = WatchState::default();
+
+        let t0 = Instant::now();
+        let mut activated = false;
+        for i in 1..=3 {
+            let body = format!("# ext {i}\n");
+            fs::write(&path, body.as_bytes()).unwrap();
+            let (outcome, started) = process_doc_event(&state, &watch, t0 + Duration::from_millis(i * 200));
+            assert!(matches!(outcome, RecheckOutcome::Changed { conflict: false, .. }));
+            if started == Some(doc_id) {
+                activated = true;
+            }
+        }
+        assert!(activated, "3초 안에 3회 외부 변경 시 '외부에서 작성 중'이 켜져야 함");
+        assert!(watch.writing.lock().unwrap().active);
     }
 }
