@@ -28,14 +28,17 @@ function applyTooltips() {
   }
 }
 document.addEventListener('keydown', (e) => {
-  if (!mod(e)) return;
+  if (!mod(e) || $('#choiceDialog').open) return;   // 확인 대화상자가 열려 있으면 전역 단축키 무시
   const k = e.key.toLowerCase();
   if (k === 'o' && e.shiftKey) { e.preventDefault(); invoke('pick_folder'); }
   else if (k === 'o') { e.preventDefault(); invoke('pick_open'); }
   else if (k === '\\') { e.preventDefault(); toggleSidebar(); }
   else if (k === 'p') { e.preventDefault(); printDoc(); }
 });
-function toggleSidebar() { $('#layout').classList.toggle('no-side'); }
+function toggleSidebar() {
+  const hidden = $('#layout').classList.toggle('no-side');
+  $('#btnSidebar').setAttribute('aria-expanded', String(!hidden));
+}
 
 /* 인쇄: WKWebView는 window.print()를 무시하므로 네이티브 명령 사용 */
 function printDoc() {
@@ -79,6 +82,7 @@ async function openFolder(req) {
     await invoke('open_folder', { requestId: req.requestId });
     if (seq !== openSeq) return;
     Editing.adopt(null);
+    $('#writing').hidden = true;
     showEmpty('왼쪽 목록에서 문서를 선택하세요.');
     setStatus('');
   } catch (err) {
@@ -93,6 +97,7 @@ async function loadDoc(cmd, args, label) {
     const d = await invoke(cmd, args);
     if (seq !== openSeq) return;           // 더 최근 열기 요청이 있음
     Editing.adopt(d);
+    $('#writing').hidden = true;   // 이전 문서의 '작성 중' 표시가 남지 않게
     state.missing = false;
     state.remoteImagesAllowed = false;
     Viewer.resetAnchor();
@@ -229,7 +234,9 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   const href = a.getAttribute('href');
   if (href.startsWith('#')) {
-    const el = document.getElementById(decodeURIComponent(href.slice(1)));
+    let id = href.slice(1);
+    try { id = decodeURIComponent(id); } catch { /* 잘못된 퍼센트 인코딩은 원문 그대로 */ }
+    const el = document.getElementById(id);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return;
   }

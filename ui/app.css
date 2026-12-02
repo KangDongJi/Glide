@@ -5,19 +5,19 @@
   --border:#e7e7f0; --border-strong:#d5d6e3;
   --text:#1a1b2b; --text-2:#3d4057; --muted:#7a7d94;
   --accent:#5b5bd6; --accent-2:#9b5de5; --accent-soft:rgba(91,91,214,.10); --accent-line:rgba(91,91,214,.35);
-  --pink:#e0418c; --code-bg:#f4f4f9; --link:#4b4bd1; --shadow:0 10px 30px rgba(26,27,43,.12);
+  --folder:#c98a1b; --pink:#e0418c; --code-bg:#f4f4f9; --link:#4b4bd1; --shadow:0 10px 30px rgba(26,27,43,.12);
   --note:#3b72e0; --tip:#22966a; --important:#8a55e0; --warning:#b7791f; --caution:#d0443a;
   --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
   --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Apple SD Gothic Neo","Malgun Gothic","Segoe UI",sans-serif;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark){
+@media screen and (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
     --bg:#14151f; --sidebar:#101119; --panel:#181a27; --elev:#1c1e2d;
     --border:#252738; --border-strong:#34374c;
     --text:#e8e9f3; --text-2:#b9bcd2; --muted:#7d829c;
     --accent:#8e90ff; --accent-2:#c77dff; --accent-soft:rgba(142,144,255,.13); --accent-line:rgba(142,144,255,.45);
-    --pink:#ff5fa8; --code-bg:#1b1d2b; --link:#a7abff; --shadow:0 14px 40px rgba(0,0,0,.45);
+    --folder:#e6ae4a; --pink:#ff5fa8; --code-bg:#1b1d2b; --link:#a7abff; --shadow:0 14px 40px rgba(0,0,0,.45);
     --note:#6ea8ff; --tip:#4fd19a; --important:#b48cff; --warning:#f0b14a; --caution:#ff7a6b;
     color-scheme: dark; }
 }
@@ -26,7 +26,7 @@
   --border:#252738; --border-strong:#34374c;
   --text:#e8e9f3; --text-2:#b9bcd2; --muted:#7d829c;
   --accent:#8e90ff; --accent-2:#c77dff; --accent-soft:rgba(142,144,255,.13); --accent-line:rgba(142,144,255,.45);
-  --pink:#ff5fa8; --code-bg:#1b1d2b; --link:#a7abff; --shadow:0 14px 40px rgba(0,0,0,.45);
+  --folder:#e6ae4a; --pink:#ff5fa8; --code-bg:#1b1d2b; --link:#a7abff; --shadow:0 14px 40px rgba(0,0,0,.45);
   --note:#6ea8ff; --tip:#4fd19a; --important:#b48cff; --warning:#f0b14a; --caution:#ff7a6b;
   color-scheme: dark; }
 
@@ -39,7 +39,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/
 [hidden]{display:none!important}
 
 /* ---------- 버튼 ---------- */
-button{font:inherit;font-size:13px;color:var(--text-2);background:transparent;border:1px solid transparent;border-radius:8px;padding:4px 10px;cursor:pointer;transition:background .12s,color .12s,border-color .12s}
+button{white-space:nowrap;font:inherit;font-size:13px;color:var(--text-2);background:transparent;border:1px solid transparent;border-radius:8px;padding:4px 10px;cursor:pointer;transition:background .12s,color .12s,border-color .12s}
 button:hover:not(:disabled){background:var(--accent-soft);color:var(--text)}
 button:disabled{opacity:.4;cursor:default}
 button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
@@ -71,7 +71,7 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .seg-btn:hover:not(:disabled):not([aria-pressed="true"]){background:transparent;color:var(--text)}
 /* 저장 버튼은 편집 모드에서만 */
 #btnSave{display:none}
-.app:has(.layout.editing) #btnSave{display:inline-block}
+.app:has(.layout.editing) #btnSave,body.has-unsaved #btnSave{display:inline-block}
 
 /* ---------- 레이아웃 (영역 이름으로 고정, SPEC §3.1) ---------- */
 .layout{--side-w:264px;display:grid;grid-template-columns:var(--side-w) 1fr;grid-template-areas:"side content";min-height:0}
@@ -89,14 +89,28 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .side-resize{position:absolute;top:0;right:-3px;width:6px;height:100%;cursor:col-resize;z-index:2}
 .side-resize:hover{background:var(--accent-line)}
 .tree-list{list-style:none;margin:0;padding:0}
-.tree-row{display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;margin:0 8px;border-radius:7px;cursor:pointer;white-space:nowrap;color:var(--text-2)}
+.tree-list.nested{position:relative}
+/* 들여쓰기 안내선 */
+.tree-list.nested::before{content:"";position:absolute;left:calc(8px + var(--guide));top:0;bottom:6px;width:1px;background:color-mix(in srgb,var(--muted) 45%,transparent)}
+.tree-row{position:relative;display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;margin:0 8px;border-radius:7px;cursor:pointer;white-space:nowrap;color:var(--text-2)}
 .tree-row:hover{background:var(--accent-soft);color:var(--text)}
+.tree-row:focus-visible{outline:2px solid var(--accent-line);outline-offset:-2px}
 .tree-row.active{background:var(--accent-soft);color:var(--text);font-weight:600;box-shadow:inset 2px 0 0 var(--accent)}
-.tree-row .twisty{width:12px;flex:none;color:var(--muted);font-size:9px;text-align:center}
-.tree-row .ico{width:15px;height:15px;flex:none;color:var(--muted);fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.tree-row.active .ico{color:var(--accent)}
+.tree-row .twisty{width:12px;height:12px;flex:none;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
+.tree-row .chev{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;transition:transform .12s}
+.tree-row .twisty.open .chev{transform:rotate(90deg)}
+.tree-row .ico{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+/* 파일: 회색 윤곽 아이콘, 보통 굵기 */
+.tree-row.file .ico{color:var(--muted)}
+.tree-row.file .label{font-weight:400}
+.tree-row.file.active .ico{color:var(--accent)}
+.tree-row.file.active .label{font-weight:600}
+/* 폴더: 채운 호박색 아이콘, 굵은 글씨, 문서 수 */
+.tree-row.dir{color:var(--text)}
+.tree-row.dir .ico{color:var(--folder);fill:color-mix(in srgb,var(--folder) 28%,transparent)}
+.tree-row.dir .label{font-weight:600}
+.tree-row .count{flex:none;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .tree-row .label{overflow:hidden;text-overflow:ellipsis;flex:1}
-.tree-row.dir .label{font-weight:500}
 .status-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--muted)}
 .status-dot.status-draft{background:var(--warning)}
 .status-dot.status-review{background:var(--note)}
@@ -215,7 +229,7 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 #choiceDetail:empty{display:none}
 #choiceButtons{display:flex;gap:8px;justify-content:flex-end}
 #choiceButtons button{border-color:var(--border-strong);height:30px;padding:0 14px;color:var(--text)}
-#choiceButtons button:last-child{border:0;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+#choiceButtons button:first-child{order:99;border:0;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent-2))}
 
 /* ---------- 인쇄: 용지 여백 상하 20mm, 좌우 18mm. 다크여도 흰 배경 ---------- */
 @page{ margin:20mm 18mm; }

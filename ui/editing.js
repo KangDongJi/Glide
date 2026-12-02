@@ -43,11 +43,14 @@ const Editing = (() => {
     $('#btnRead').setAttribute('aria-pressed', String(!visible));
     $('#btnEdit').setAttribute('aria-pressed', String(visible));
     $('#btnRead').disabled = !d;
-    $('#btnEdit').disabled = !d || !!d.textInfo?.readOnly;
+    // UTF-16은 "UTF-8로 변환해 편집"으로 들어갈 수 있으므로 비활성화하지 않는다 (SPEC §6.3)
+    const utf16 = ['UTF-16LE','UTF-16BE'].includes(d?.textInfo?.encoding);
+    const locked = !!d?.textInfo?.readOnly && !utf16;
+    $('#btnEdit').disabled = !d || locked;
     const editBtn = $('#btnEdit');
     if (d?.textInfo?.readOnly) {
       editBtn.dataset.baseTitle ??= editBtn.title;   // 단축키가 붙은 원래 툴팁 보관
-      editBtn.title = `읽기 전용 문서라 편집할 수 없습니다: ${d.textInfo.readOnly}`;
+      editBtn.title = utf16 ? 'UTF-16 문서: UTF-8로 변환한 뒤 편집합니다' : `읽기 전용 문서라 편집할 수 없습니다: ${d.textInfo.readOnly}`;
     } else if (editBtn.dataset.baseTitle) editBtn.title = editBtn.dataset.baseTitle;
     $('#btnSave').disabled = !d;
     $('#btnSync').hidden = !visible;
@@ -59,6 +62,8 @@ const Editing = (() => {
   function refresh() {
     const d = state.doc;
     $('#btnConflict').hidden = !d?.conflict;
+    // 저장할 내용이 있으면 읽기 모드에서도 저장 버튼을 보인다
+    document.body.classList.toggle('has-unsaved', !!d && (dirty(d) || !!d.conflict || !!d.confirmOverwrite));
     if (d) {
       const title = (dirty(d) || d.conflict ? '● ' : '') + d.name;
       $('#docTitle').textContent = title;
@@ -344,7 +349,7 @@ const Editing = (() => {
         if (inEditor) {
           for (const m of value(state.doc).matchAll(pattern)) matches.push([m.index, m.index + m[0].length]);
         } else {
-          for (const block of document.querySelectorAll('#docBody > *, #docMeta th, #docMeta td')) {
+          for (const block of document.querySelectorAll('#docBody > *, #docMeta dt, #docMeta dd, #docMeta pre')) {
             const walker = document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
             const nodes = [];
             let text = '';

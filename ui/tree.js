@@ -5,11 +5,13 @@ const DocTree = (() => {
   let data = null;               // { rootName, nodes, truncated }
   let activeRel = '';
   let onOpen = () => {};
-  const collapsed = new Set();   // 접은 폴더 rel (기본: 모두 펼침)
+  const collapsed = new Set();
+  const INDENT_BASE = 8, INDENT = 16;   // 행 들여쓰기(px)   // 접은 폴더 rel (기본: 모두 펼침)
 
   function init(opts) {
     onOpen = opts.onOpen;
     document.getElementById('treeFilter').addEventListener('input', render);
+    document.getElementById('tree').addEventListener('keydown', onKey);
     initResize();
   }
 
@@ -28,8 +30,11 @@ const DocTree = (() => {
     return node.children.some((c) => matches(c, q));
   }
 
+  let focusRel = null;   // 키보드 포커스가 있던 항목 (다시 그려도 유지)
+
   function render() {
     const box = document.getElementById('tree');
+    const had = box.contains(document.activeElement);
     const head = document.getElementById('treeRoot');
     box.replaceChildren();
     if (!data) { head.textContent = '문서'; return; }
@@ -48,39 +53,94 @@ const DocTree = (() => {
       p.textContent = '항목이 많아 일부만 표시합니다';
       box.appendChild(p);
     }
+    // 한 항목만 Tab으로 들어올 수 있게 (현재 문서 → 마지막 포커스 → 첫 항목)
+    const rows = visibleRows();
+    const target = rows.find((r) => r.dataset.rel === focusRel) || rows.find((r) => r.dataset.rel === activeRel) || rows[0];
+    if (target) {
+      target.tabIndex = 0;
+      if (had) target.focus();
+    }
+  }
+
+  function visibleRows() { return [...document.querySelectorAll('#tree .tree-row')]; }
+
+  function activate(rel, dir) {
+    if (dir) {
+      if (collapsed.has(rel)) collapsed.delete(rel); else collapsed.add(rel);
+      render();
+    } else onOpen(rel);
+  }
+
+  /** WAI-ARIA 트리 키보드 조작: ↑↓ 이동, → 펼치기/첫 자식, ← 접기/부모, Enter·Space 열기, Home·End */
+  function onKey(e) {
+    const row = e.target.closest('.tree-row');
+    if (!row) return;
+    const rows = visibleRows();
+    const i = rows.indexOf(row);
+    const rel = row.dataset.rel, dir = !!row.dataset.dir;
+    const move = (r) => { if (!r) return; rows.forEach((x) => { x.tabIndex = -1; }); r.tabIndex = 0; r.focus(); focusRel = r.dataset.rel; };
+    const parentRel = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : null;
+    switch (e.key) {
+      case 'ArrowDown': move(rows[i + 1]); break;
+      case 'ArrowUp': move(rows[i - 1]); break;
+      case 'Home': move(rows[0]); break;
+      case 'End': move(rows[rows.length - 1]); break;
+      case 'ArrowRight':
+        if (dir && collapsed.has(rel)) { focusRel = rel; activate(rel, true); }
+        else if (dir) move(rows[i + 1]);
+        break;
+      case 'ArrowLeft':
+        if (dir && !collapsed.has(rel)) { focusRel = rel; activate(rel, true); }
+        else if (parentRel) move(rows.find((r) => r.dataset.rel === parentRel));
+        break;
+      case 'Enter': case ' ': focusRel = rel; activate(rel, dir); break;
+      default: return;
+    }
+    e.preventDefault();
   }
 
   function list(nodes, q, depth) {
     const ul = document.createElement('ul');
-    ul.className = 'tree-list';
+    ul.className = 'tree-list' + (depth > 0 ? ' nested' : '');
+    ul.setAttribute('role', depth > 0 ? 'group' : 'tree');
+    // 들여쓰기 안내선: 부모 폴더의 펼침 화살표 아래에 세로선
+    if (depth > 0) ul.style.setProperty('--guide', `${INDENT_BASE + (depth - 1) * INDENT + 6}px`);
     for (const n of nodes) {
       if (!matches(n, q)) continue;
       const li = document.createElement('li');
       const row = document.createElement('div');
-      row.className = 'tree-row' + (n.dir ? ' dir' : '') + (n.rel === activeRel ? ' active' : '');
-      row.style.paddingLeft = `${8 + depth * 14}px`;
+      row.className = 'tree-row' + (n.dir ? ' dir' : ' file') + (n.rel === activeRel ? ' active' : '');
+      row.style.paddingLeft = `${INDENT_BASE + depth * INDENT}px`;
+      row.setAttribute('role', 'treeitem');
+      row.dataset.rel = n.rel;
+      row.dataset.dir = n.dir ? '1' : '';
+      row.tabIndex = -1;
       const open = n.dir && (q || !collapsed.has(n.rel));
+      if (n.dir) row.setAttribute('aria-expanded', String(!!open));
+      if (n.rel === activeRel) row.setAttribute('aria-current', 'page');
       const twisty = document.createElement('span');
-      twisty.className = 'twisty';
-      twisty.textContent = n.dir ? (open ? '▾' : '▸') : '';
+      twisty.className = 'twisty' + (open ? ' open' : '');
+      if (n.dir) twisty.appendChild(icon('i-chevron', 'chev'));
       const label = document.createElement('span');
       label.className = 'label';
       label.textContent = n.dir ? n.name : (n.title || n.name);
       row.title = n.dir ? n.rel : `${n.title ? `${n.title}\n` : ''}${n.rel}${n.status ? `\n상태: ${n.status}` : ''}`;
-      row.append(twisty, icon(n.dir ? 'i-folder' : 'i-file'), label);
-      if (!n.dir && n.status) {
+      row.append(twisty, icon(n.dir ? (open ? 'i-folder-open' : 'i-folder') : 'i-file'), label);
+      if (n.dir) {
+        // 폴더 안 문서 수
+        const count = document.createElement('span');
+        count.className = 'count';
+        count.textContent = String(countFiles(n));
+        row.appendChild(count);
+      } else if (n.status) {
         // 상태는 작은 점으로 (제목이 잘리지 않도록). 값은 툴팁에
         const dot = document.createElement('span');
         dot.className = `status-dot status-${n.status.toLowerCase().replace(/[^a-z0-9-]/g, '')}`;
+        dot.setAttribute('role', 'img');
         dot.setAttribute('aria-label', `상태: ${n.status}`);
         row.appendChild(dot);
       }
-      row.addEventListener('click', () => {
-        if (n.dir) {
-          if (collapsed.has(n.rel)) collapsed.delete(n.rel); else collapsed.add(n.rel);
-          render();
-        } else onOpen(n.rel);
-      });
+      row.addEventListener('click', () => { focusRel = n.rel; activate(n.rel, !!n.dir); });
       li.appendChild(row);
       if (n.dir && open) li.appendChild(list(n.children, q, depth + 1));
       ul.appendChild(li);
@@ -88,9 +148,13 @@ const DocTree = (() => {
     return ul;
   }
 
-  function icon(id) {
+  function countFiles(n) {
+    return n.children.reduce((sum, c) => sum + (c.dir ? countFiles(c) : 1), 0);
+  }
+
+  function icon(id, cls = 'ico') {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('class', 'ico');
+    svg.setAttribute('class', cls);
     svg.setAttribute('aria-hidden', 'true');
     const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
     use.setAttribute('href', `#${id}`);

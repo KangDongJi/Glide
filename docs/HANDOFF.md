@@ -73,3 +73,18 @@ UI(`ui/`): `app.js`(상태·이벤트·SelfTest), `viewer.js`(앵커 캡처/복�
 - `on_new_window(... NewWindowResponse::Deny)`는 Tauri 2.13에 있다. `window.open`은 `null`을 반환한다.
 - `open -a <app> <file>`(Finder 열기와 같은 경로)로 콜드 스타트는 `RunEvent::Opened` → 대기열 → `app_ready` 응답, 웜 스타트는 `open://request` 이벤트로 정확히 한 번 전달된다.
 - 연속 쓰기 종료 후 최종본 수렴 시간 실측: 0.34~0.45초 (macOS, 디버그 빌드).
+
+## 6. Antigravity 검토(2026-12-02) 후속 과제
+
+`reviews/agy-review.md` (Gemini 4 Neon High). 이번 브랜치 회귀 4건, frontmatter 별칭 우회, 트리 키보드 조작, 소소한 접근성 항목은 수정했다. 아래는 **이전부터 있던 문제로 아직 수정하지 않은 것**이다(우선순위 순).
+
+| 심각도 | 위치 | 문제 | 제안 |
+|---|---|---|---|
+| 높음 | `watcher.rs` dirty 분기, `edit.rs` `resolve_conflict(keepMine)`, `ui/editing.js` | 충돌·"내 변경 유지" 시 외부 파일의 `info`(인코딩·읽기 전용)가 편집 세션을 덮어씀 → 저장 거부·인코딩 변질 | dirty일 땐 `sess.text/info` 유지, `takeDisk`에서만 채택. `keepMine`은 기준 해시만 갱신 |
+| 중간 | `watcher.rs` `on_events` | 자기 저장 필터 전에 `note_write` 호출 → 빠른 연속 저장 시 "외부에서 작성 중" 오표시 | 실제 외부 변경 확인 후 호출 |
+| 중간 | `watcher.rs` `activate`/`schedule_tree` | 빠른 루트 전환 시 늦게 끝난 스레드가 트리·감시자를 이전 루트로 되돌림 | 루트 세대 번호 확인 후 반영 |
+| 중간 | `save.rs` 임시·복구 파일명 | 긴 한글 파일명(약 70자+)에서 `ENAMETOOLONG` | 고정 길이 임시 이름, stem 바이트 절단 |
+| 낮음 | `render.rs` ammonia | `class`/`id` 무제한 허용 (SPEC §2.6.4는 접두사 제한) | 허용 클래스·id 접두사 명시 |
+| 낮음 | `tauri.conf.json` CSP | `useHttpsScheme=false`인데 `https://mdlocal.localhost` 포함 | 제거 |
+| 낮음 | `devtools/preview/mock-tauri.js` | `render_preview`·`save_doc` 응답 필드 누락 | `frontmatter`·`version`·`textInfo` 추가 |
+| 확인 필요 | `watcher.rs`, `tree.rs` | Windows `\\?\` 정규 경로와 notify 이벤트 경로 비교 | Windows 실기 확인 |
