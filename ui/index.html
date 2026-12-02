@@ -18,6 +18,8 @@
 <script src="tree.js" defer></script>
 <script src="editor.js" defer></script>
 <script src="editing.js" defer></script>
+<script src="p4.js" defer></script>
+<script src="p5.js" defer></script>
 <script src="p2-selftest.js" defer></script>
 <script src="app.js" defer></script>
 </head>
@@ -41,6 +43,9 @@
   <symbol id="i-tail" viewBox="0 0 24 24"><path d="M12 4v13"/><path d="M7 12l5 5 5-5"/><path d="M5 20h14"/></symbol>
   <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></symbol>
   <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 9-11h-6z"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-width" viewBox="0 0 24 24"><path d="M4 6v12M20 6v12M8 12h8"/><path d="M10 9l-2 3 2 3M14 9l2 3-2 3"/></symbol>
@@ -51,6 +56,8 @@
 <div class="app">
   <header class="toolbar">
     <button id="btnSidebar" class="icon-btn" data-shortcut="\" title="사이드바" aria-label="사이드바" aria-expanded="true" aria-controls="sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
+    <button id="btnBack" class="icon-btn" title="뒤로 (Alt+←)" aria-label="뒤로" disabled><svg aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
+    <button id="btnForward" class="icon-btn" title="앞으로 (Alt+→)" aria-label="앞으로" disabled><svg aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
     <div class="tb-title">
       <span class="crumb" id="docCrumb"></span>
       <span class="title" id="docTitle">md-viewer</span>
@@ -58,6 +65,9 @@
     </div>
     <span class="spacer"></span>
     <span class="status" id="status"></span>
+    <div id="gitTools" class="git-tools" hidden>
+      <button id="btnGitDiff" class="pill git-pill" aria-pressed="true" title="Git HEAD 대비 변경 여백 표시 토글">Git</button>
+    </div>
     <div id="diffTools" class="diff-tools" hidden>
       <button id="btnDiffToggle" class="pill diff-pill" aria-pressed="true" title="변경 하이라이트 토글">변경 0곳</button>
       <button id="btnDiffPrev" class="icon-btn" title="이전 변경점 (Shift+F7)" aria-label="이전 변경점"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
@@ -72,6 +82,8 @@
     </div>
     <button id="btnSave" class="pill primary" data-shortcut="S" title="문서 저장" disabled>저장</button>
     <span class="tb-sep"></span>
+    <button id="btnQuickOpen" class="icon-btn" data-shortcut="K" title="빠른 열기" aria-label="빠른 열기"><svg aria-hidden="true"><use href="#i-bolt"/></svg></button>
+    <button id="btnSearchAll" class="icon-btn" data-shortcut="⇧F" title="전체 검색" aria-label="전체 검색"><svg aria-hidden="true"><use href="#i-search"/></svg></button>
     <button id="btnWidth" class="icon-btn" data-shortcut="⇧L" title="본문 폭" aria-label="본문 폭: 보통"><svg aria-hidden="true"><use href="#i-width"/></svg></button>
     <button id="btnTheme" class="icon-btn" data-shortcut="⇧D" title="테마" aria-label="테마"><svg aria-hidden="true"><use href="#i-system"/></svg></button>
     <button id="btnPrint" class="icon-btn" data-shortcut="P" title="인쇄 / PDF로 저장" aria-label="인쇄"><svg aria-hidden="true"><use href="#i-print"/></svg></button>
@@ -92,6 +104,13 @@
       <div class="tree-filter-wrap">
         <svg class="tree-filter-ico" aria-hidden="true"><use href="#i-search"/></svg>
         <input id="treeFilter" class="tree-filter" type="search" aria-label="문서 목록 필터" placeholder="파일명·제목 필터" autocomplete="off" spellcheck="false">
+      </div>
+      <div id="openQueueBox" class="open-queue" hidden>
+        <div class="open-queue-head">
+          <span>열기 대기 목록</span>
+          <button type="button" id="btnClearQueue" class="blk-btn">지우기</button>
+        </div>
+        <div id="openQueueList" class="open-queue-list"></div>
       </div>
       <div class="side-body" id="tree"><p class="muted side-empty">문서나 폴더를 열면 목록이 표시됩니다.</p></div>
       <div class="side-resize" id="sideResize" title="드래그해 너비 조절"></div>
@@ -119,16 +138,57 @@
       <div class="rp-tabs" role="tablist">
         <button id="tabToc" class="rp-tab" role="tab" aria-selected="true" aria-controls="tocPane">목차</button>
         <button id="tabMinimap" class="rp-tab" role="tab" aria-selected="false" aria-controls="minimapPane">미니맵</button>
+        <button id="tabLinks" class="rp-tab" role="tab" aria-selected="false" aria-controls="linksPane">링크</button>
       </div>
       <div id="tocPane" class="rp-body" role="tabpanel"></div>
-      <div id="minimapPane" class="rp-body minimap-pane" role="tabpanel" hidden>
-        <div id="minimapViewport" class="minimap-viewport"></div>
-        <div id="minimapContent" class="minimap-content"></div>
+      <div id="minimapPane" class="rp-body minimap-pane" role="tabpanel" aria-labelledby="tabMinimap" hidden>
+        <div id="minimapSurface" class="minimap-surface" aria-hidden="true">
+          <div id="minimapViewport" class="minimap-viewport"></div>
+          <div id="minimapTrack" class="minimap-track">
+            <div id="minimapContent" class="minimap-content"></div>
+          </div>
+        </div>
+      </div>
+      <div id="linksPane" class="rp-body p5-links-pane" role="tabpanel" aria-labelledby="tabLinks" hidden>
+        <section class="p5-section" aria-label="백링크">
+          <div class="p5-head">
+            <span class="p5-title">백링크</span>
+            <span id="backlinksCount" class="p5-count">0</span>
+          </div>
+          <div id="backlinksList" class="p5-list"></div>
+        </section>
+        <section class="p5-section" aria-label="깨진 링크 검사">
+          <div class="p5-head">
+            <span class="p5-title">깨진 링크</span>
+            <span id="brokenLinksCount" class="p5-count">-</span>
+            <button type="button" id="btnCheckLinks" class="blk-btn p5-head-btn">검사</button>
+            <button type="button" id="btnCancelLinks" class="blk-btn p5-head-btn" hidden>취소</button>
+          </div>
+          <div id="brokenLinksList" class="p5-list"></div>
+        </section>
       </div>
     </aside>
   </main>
   <form id="findBar" hidden role="search"><input id="findText" type="search" aria-label="문서 검색" placeholder="문서에서 찾기"><span id="findCount"></span><button type="button" id="findPrev">이전</button><button>다음</button><button type="button" id="findClose">닫기</button></form>
   <dialog id="choiceDialog" aria-labelledby="choiceTitle"><h2 id="choiceTitle"></h2><pre id="choiceDetail"></pre><div id="choiceButtons"></div></dialog>
+  <dialog id="quickOpenDialog" class="p4-modal" aria-label="빠른 열기">
+    <div class="p4-modal-head">
+      <input id="quickOpenInput" class="p4-modal-input" type="search" aria-label="파일명·제목으로 빠른 열기" placeholder="파일명 또는 제목 입력…" autocomplete="off" spellcheck="false">
+      <button type="button" id="quickOpenClose" class="blk-btn">닫기</button>
+    </div>
+    <div id="quickOpenList" class="p4-modal-list" role="listbox" aria-label="빠른 열기 목록"></div>
+  </dialog>
+  <dialog id="workspaceSearchDialog" class="p4-modal p4-search-modal" aria-label="워크스페이스 전체 검색">
+    <form id="wsSearchForm" class="p4-modal-head">
+      <input id="wsSearchInput" class="p4-modal-input" type="search" aria-label="워크스페이스 전체 검색어" placeholder="워크스페이스 전체 검색…" autocomplete="off" spellcheck="false">
+      <button type="button" id="wsSearchCancel" class="blk-btn" hidden>취소</button>
+      <button type="submit" class="blk-btn">검색</button>
+      <button type="button" id="wsSearchClose" class="blk-btn">닫기</button>
+    </form>
+    <div id="wsSearchStatus" class="p4-modal-status muted">검색어를 입력하세요</div>
+    <div id="wsSearchList" class="p4-modal-list" aria-label="검색 결과"></div>
+  </dialog>
+  <div id="treeCtxMenu" class="app-menu tree-ctx-menu" role="menu" hidden></div>
   <footer class="statusbar" id="statusbar"></footer>
 </div>
 </body>

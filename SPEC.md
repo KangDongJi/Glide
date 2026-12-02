@@ -1,7 +1,7 @@
 ---
 title: md-viewer 스펙
-version: 3.2 (draft)
-status: draft (구현 착수 기준안)
+version: 3.2
+status: active (MVP P1a~P5 기준안, P6은 §14)
 updated: 2026-12-02
 ---
 
@@ -20,7 +20,7 @@ updated: 2026-12-02
 >   - 배포 정책
 >   - 완료 기준 재작성
 > - **v3.1**: Codex v3 재검증(`reviews/codex-review-v3.md`)과 P1a 구현에서 확인한 사실을 반영했습니다. 열기 요청 ID와 정확히 한 번 전달, 링크와 루트 전환 권한 분리, 실제 URL·탐색 정책, 인쇄 API, 테마 전환, 저장 보장 범위 정정, UTF-16 정책이 바뀌었습니다.
-> - **v3.2 초안**: MVP 범위를 **P1a~P5**로 명시하고, MVP 이후의 추가 개발(P6a 에이전트 문서 도구, P6b 플로차트 도구, P6c 문서 탭)을 **§14**에 따로 모았습니다. §1~§13의 내용과 완료 기준은 바뀌지 않았습니다.
+> - **v3.2**: MVP 범위를 **P1a~P5**로 명시하고, MVP 이후의 추가 개발(P6a 에이전트 문서 도구, P6b 플로차트 도구, P6c 문서 탭)을 **§14**에 따로 모았습니다. P3a+ 읽기 화면 다듬기·결함 수정과 Codex 기획서 검토(A6+, `reviews/codex-review-v3.2.md`)의 정합성·보안·ERD·문서 구조 보완을 §2~§13에 반영했습니다.
 > - 변경 이력과 근거는 §12에, 구현 시 실측으로 확정할 사항은 §13에 정리했습니다. 이전 판은 `docs/history/`에 보관했습니다.
 
 ---
@@ -143,7 +143,7 @@ md-viewer/
 ### 2.2 실행 모델
 - Tauri 런타임이 이벤트 루프를 소유한다. 명령은 `async fn`으로 작성하고, 무거운 작업은 `tauri::async_runtime::spawn_blocking`으로 넘긴다. 무거운 작업: 렌더링, 스캔, 검색, 파일 I/O, DDL 파싱.
 - 상태는 `app.manage()`로 등록한다. 워크스페이스는 `RwLock`, 문서 세션은 `docId`별 `Mutex`로 보호한다. **같은 문서의 저장·리로드는 문서별 작업 큐 하나로 직렬화**한다 (§6.1).
-- Rust → UI 통지는 `main` 창 대상 이벤트(`emit_to`)로 보낸다. 모든 이벤트 페이로드에 `docId`를 넣는다.
+- Rust → UI 통지는 `main` 창 대상 이벤트(`emit_to`)로 보낸다. 문서 범위 이벤트(`doc://*`) 페이로드에 `docId`를 넣는다. 앱·워크스페이스·검색 범위 이벤트(`open://request`, `workspace://*`, `search://*`)에는 `docId`가 없다.
 - **렌더링 대기열**: 문서마다 "최신 요청 1개"만 남긴다. 실행 중에 새 요청이 오면 기존 대기 요청을 교체한다(합치기).
 
 ### 2.3 렌더링 파이프라인
@@ -185,44 +185,63 @@ md-viewer/
 
 ### 2.5 IPC 계약
 
-**공통 규칙 (범위별)**
-- **앱 범위**(`app_ready`, `open://request`, `workspace://tree`): `docId` 없음.
-- **새 문서 채택**(`open_doc`, `open_link`): JS가 열기 요청마다 증가하는 번호를 매기고 **가장 마지막 요청의 응답만 채택**한다. 채택한 응답의 `docId`가 새 활성 문서가 된다.
-- **기존 문서 갱신**(`render_preview`, `save_doc`, `paste_image`, `doc://*` 이벤트): `docId`와 `rev`가 들어가며, JS는 **활성 `docId`와 다른 것을 버린다.** 취소 가능한 목록 작업(`list_tree`, `search_workspace`)에는 `reqId`를 쓴다.
-- `DocLoaded` = `{docId, name, dirRel, grant, html, frontmatter, diskHash}`. 전체 경로는 UI에 주지 않는다.
-- 오류는 `{ code, message, docId?, detail? }` 형식이다. `code` 예: `ConflictDisk`, `EncodingUnrepresentable`, `PathDenied`, `NotFound`, `TooLarge`, `IoError`.
+**공통 규칙 (범위별·순서 판정)**
+- **앱·워크스페이스 범위**(`app_ready`, `open://request`, `workspace://tree`, `workspace://status`, `search://*`): `docId` 없음.
+- **새 문서 채택**(`open_doc`, `open_in_root`, `open_link`, `save_doc_as`): JS가 열기 요청마다 증가하는 순번(`openSeq`)을 매기고 **가장 마지막 요청의 응답만 채택**한다. 채택한 응답의 `docId`가 새 활성 문서가 된다.
+- **기존 문서 갱신**(`render_preview`, `save_doc`, `resolve_conflict`, `paste_image`, `doc://*` 이벤트): `docId`가 들어가며, JS는 **활성 `docId`와 다른 것을 버린다.** 편집 미리보기·저장은 JS 편집 순번 `rev`, 디스크 상태 갱신은 Rust 단조 순번 `version`으로 늦은 응답을 걸러낸다(§2.7).
+- **취소 가능한 검색 작업**(`search_workspace`, `cancel_search`): JS가 `reqId`를 부여하며, 새 요청이 시작되거나 취소되면 이전 `reqId`의 결과는 버린다.
+- `DocLoaded` = `{docId, name, rel, dirRel, grant, html, frontmatter, diskHash, text, textInfo, lineCount}`. 전체 경로는 UI에 주지 않는다.
+- `RecoveryItem` = `{id, name, date}`. 복구 목록과 오류 응답에는 전체 파일 경로를 넣지 않는다.
+- `dialog`·`opener` 플러그인은 JS에서 직접 부르지 않고 **Rust 명령 내부에서만** 호출한다.
+- 오류는 `{ code, message }` 형식이다. `code` 예: `ConflictDisk`, `EncodingUnrepresentable`, `MixedEol`, `ReadOnly`, `Superseded`, `PathDenied`, `NotFound`, `TooLarge`, `AlreadyExists`, `Cancelled`, `ClipboardUnavailable`, `InvalidInput`, `InvalidChoice`, `InvalidDialect`, `NoTables`, `ReplacePartial`, `IoError`.
 
 **명령 (JS → Rust, `invoke`)**
 
-| 명령 | 인자 | 응답 | 비고 |
-|---|---|---|---|
-| `app_ready` | — | `{localBase, platform, pending: OpenRequest[]}` | 준비 상태 전환과 대기열 인출을 한 임계 구역에서 수행 (§8.1) |
-| `open_doc` | `requestId` | `DocLoaded` | **OS·대화상자가 승인한 일회성 요청 ID로만** 연다. 루트 전환 가능. JS는 경로를 넘길 수 없음 |
-| `open_link` | `docId`, `href` | `DocLoaded` | 문서 안 상대 링크. 현재 문서 기준으로 해석하고 **현재 루트 안에서만** 허용(루트 전환 불가) |
-| `print_doc` | — | — | 네이티브 인쇄 대화상자 (WKWebView는 `window.print()` 무시) |
-| `render_preview` | `docId`, `rev`, `text` | `{docId, rev, html}` | 문서별 최신 요청만 처리 |
-| `save_doc` | `docId`, `rev`, `text`, `baseHash`, `options?` | `Saved{docId, rev, diskHash}` 또는 오류 | §6.1 |
-| `save_doc_as` | `docId`, `rev`, `text` | `Saved` + 새 `path` | 대화상자가 승인한 경로 |
-| `resolve_conflict` | `docId`, `choice`(`takeDisk`/`keepMine`/`showDiff`) | 상태 갱신 | §6.1.3 |
-| `paste_image` | `docId`, `rev`, `insertAt` | `{docId, rev, insertAt, markdown}` | §6.4 |
-| `copy_png` | `pngBase64` | — | 디코드해서 RGBA로 클립보드에 씀 |
-| `export_file` | `kind`, `suggestedName`, `dataBase64` | 저장 경로 | 대화상자 승인 필수 |
-| `open_external` | `url` | — | `http`, `https`, `mailto`만 |
-| `reveal_path` | `rel` | — | 워크스페이스 안 경로만 |
-| `list_tree` / `search_workspace` | 필터·질의 | 결과 | 취소 가능 (`reqId`) |
-| `ddl_to_erd` | `sql`, `dialect?` | ERD 모델 + `erDiagram` 원문 | P3b |
-| `session_save` | 패널·스크롤 상태 | — | |
+| 명령 | 단계 | 호출 주체·신뢰 입력 | 인자 | 응답 | 비고 |
+|---|---|---|---|---|---|
+| `app_ready` | P1a | 앱 초기화 | — | `{localBase, platform, pending: OpenRequest[], selftest, p2Case?, recoveries: RecoveryItem[]}` | 준비 전환과 초기 대기열 인출을 한 임계 구역에서 수행 (§8.1) |
+| `open_doc` | P1a | OS·대화상자 요청 ID | `requestId` | `DocLoaded` | 일회성 요청 ID로만 열기. 루트 전환 가능. JS 경로 미신뢰 |
+| `open_folder` | P1b | OS·대화상자 요청 ID | `requestId` | `{rootName}` | 새 워크스페이스 루트 설정·감시 시작 |
+| `open_in_root` | P1b | 트리 클릭 | `rel` | `DocLoaded` | 루트 기준 상대 경로, 현재 루트 안만 허용 |
+| `open_link` | P1a | 문서 링크 클릭 | `docId`, `href` | `DocLoaded` | 현재 문서 기준(선행 `/`는 루트 기준), 현재 루트 안만 허용 |
+| `pick_open` / `pick_folder` | P1b | 버튼·단축키 | — | `()` | Rust 대화상자 승인 후 `open://request`로 전달 |
+| `set_show_hidden` | P3a+ | 트리 토글 | `show: bool` | `()` | 숨김 폴더 표시 전환 후 `workspace://tree` 재송신 |
+| `render_preview` | P2 | 편집기 입력 | `docId`, `rev`, `text` | `{docId, rev, html, frontmatter}` | 문서별 최신 `rev`만 채택 |
+| `mark_edited` | P2 | 편집기 첫 변경 | `docId`, `rev` | `()` | Rust 세션의 `edited_rev` 갱신(외부 변경 시 충돌 판정) |
+| `save_doc` | P2 | 저장 | `docId`, `rev`, `text`, `baseHash`, `options?` | `Saved{docId, rev, diskHash, textInfo, version}` | 문서별 직렬 저장 큐 (§6.1) |
+| `save_doc_as` | P2 | 다른 이름으로 저장 | `docId`, `rev`, `text`, `options?` | `DocLoaded` | 대화상자 승인 새 파일 저장 후 새 세션 채택 |
+| `recover_doc` | P2 | 충돌 상태 닫기 | `docId`, `text` | `RecoveryItem` | 복구 사본 생성(전체 경로 비노출) |
+| `reveal_recovery` | A6+ | 복구 목록 확인 | `id` | `()` | 선택한 복구 사본을 OS 파일 탐색기에서 표시 |
+| `resolve_conflict` | P2 | 충돌 해결 | `docId`, `rev`, `choice`, `text`, `expected?` | `Disk{docId, diskHash, text, textInfo, diff?, version}` | `choice`: `inspect`/`showDiff`/`takeDisk`/`keepMine` (§6.1.3) |
+| `paste_image` | P2 | 편집기 붙여넣기 | `docId`, `rev`, `insertAt` | `{docId, rev, insertAt, markdown}` | §6.4 |
+| `copy_png` | P3a | 다이어그램 복사 | `pngBase64` | `()` | 디코드해 RGBA로 클립보드 쓰기 |
+| `export_file` | P3a/P5 | 다이어그램·단일 HTML 저장 | `kind`, `suggestedName`, `dataBase64` | `{name}` | 대화상자 승인 필수(`svg`/`png`/`html`), 저장된 파일명만 반환 |
+| `ddl_to_erd` | P3b | SQL ERD 토글 | `sql`, `dialect?` | `ErdResult` | Rust ERD 모델 + `erDiagram` 원문 (§4.7) |
+| `open_external` | P1a | 외부 링크 | `url` | `()` | `http`, `https`, `mailto`만 |
+| `print_doc` | P1a | 인쇄 | — | `()` | 네이티브 인쇄 대화상자 (WKWebView `window.print()` 무시 대응) |
+| `reveal_path` | P4 | 트리·로컬 파일 | `rel` | `()` | 현재 워크스페이스 안 경로만 파일 탐색기에서 표시 |
+| `create_doc` | P4 | 트리 새 문서 | `dirRel`, `name` | `DocLoaded` | 현재 루트 안 배타 생성(`create_new`) 후 열기 |
+| `search_workspace` / `cancel_search` | P4 | 전체 검색 | `reqId`, `query` / `reqId` | `()` | 경량 역색인 + 스트리밍(`search://result`, `search://done`), 취소·교체 가능 |
+| `session_load` / `session_save` / `session_open_recent` | P4 | 시작·종료·상태 변경·최근 열기 | — / `SessionPatch` / `id` | `SessionView` / `()` / `OpenRequest` | 최근 파일·창·패널·스크롤 앵커·테마(전체 경로는 Rust만 보관) |
+| `get_backlinks` | P5 | 링크 패널·문서 열기 | `rel` | `BacklinksResult{rel, items, indexedDocs}` | 현재 문서를 가리키는 출처 문서·줄·앵커 목록(역색인 확장) |
+| `check_broken_links` / `cancel_link_check` | P5 | 링크 패널 깨진 링크 검사 | `reqId` | `BrokenLinksResult{reqId, cancelled, totalDocs, items}` / `()` | 존재하지 않는 파일·앵커(`#h-…`)·루트 밖 링크 검사, 취소 가능 |
+| `git_doc_diff` | P5 | 문서 열기·저장·외부 변경 | `docId` | `GitDiffResult{available, status, added, modified, deleted}` | 작업 트리 vs `HEAD`(시스템 `git` 고정 인자·셸 금지·타임아웃·크기 제한, 비저장소 조용히 숨김) |
+| `prepare_export_html` | P5 | 단일 HTML 내보내기 | `docId`, `title`, `bodyHtml`, `hasMath` | `PreparedHtml{html, embeddedImages, skippedImages}` | 스크립트·`mdlocal`·grant·절대 경로 제거, 로컬 이미지 data URI·KaTeX CSS/woff2 폰트 내장(라이트 기본) |
 
 **이벤트 (Rust → JS, `emit_to("main")`)**
 
-| 이벤트 | 페이로드 |
-|---|---|
-| `doc://external-change` | `docId`, `diskHash`, `html`, `text`, `lineMap`(§5.3), `changedRanges` |
-| `doc://conflict` | `docId`, `diskHash`, `diskText` |
-| `doc://missing` | `docId` (삭제·이름 변경) |
-| `doc://writing` | `docId`, `active: bool` (§5.2) |
-| `workspace://tree` | 트리 변경분 |
-| `open://request` | 열기 요청 (§8.1, 미저장 확인 대상) |
+| 이벤트 | 범위 | 페이로드 |
+|---|---|---|
+| `doc://external-change` | 문서 | `{docId, diskHash, text, version, html, frontmatter, lineMap, changedRanges, textInfo}` |
+| `doc://conflict` | 문서 | 위 `ExternalChange`와 동일 구조 (편집 중·저장 중 외부 변경 시) |
+| `doc://missing` | 문서 | `{docId, message}` (삭제·이름 변경) |
+| `doc://writing` | 문서 | `{docId, active: bool}` (§5.2) |
+| `doc://status` | 문서 | `{docId, message}` (읽기 재시도·오류 상태) |
+| `workspace://tree` | 워크스페이스 | `{rootName, nodes, truncated}` |
+| `workspace://status` | 워크스페이스 | `string` (감시 시작 실패 등) |
+| `open://request` | 앱 | `OpenRequest{requestId, name, folder}` (§8.1) |
+| `search://result` / `search://done` | 검색(P4) | `{reqId, hits}` / `{reqId, total, truncated, cancelled}` |
+| `workspace://links-updated` | 워크스페이스(P5) | `{}` (감시·저장 증분 갱신 완료 신호 → 백링크·깨진 링크 갱신) |
 
 ### 2.6 보안 모델
 
@@ -269,30 +288,45 @@ frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'
   - 렌더링 결과 SVG는 DOMPurify(Mermaid 내장)를 거친 것만 DOM에 삽입
   - 앱이 직접 처리하는 다이어그램 유형(ERD 도구)은 첫 줄의 유형 선언을 확인한 뒤에만 도구를 붙임
 - 로컬 HTML·SVG 첨부를 링크로 클릭하면 WebView 안에서 열지 않고 `reveal_path`나 시스템 기본 앱으로 넘긴다.
-- **탐색 제한**: 최상위 탐색은 UI 진입점(`index.html`)만 허용한다. 새 창(`window.open`, `target=_blank`)과 iframe은 모두 차단한다. 링크 클릭은 JS가 가로채서 처리한다(§6.4).
+- **탐색 제한**: 최상위 탐색은 실제 앱 진입 origin(번들: macOS `tauri://localhost`, Windows `http://tauri.localhost`; 개발 모드: 설정된 `devUrl`의 스킴·호스트·포트)의 `/` 또는 `/index.html`만 허용한다. 같은 호스트의 다른 자원(`/app.js` 등), 다른 포트, `https://tauri.localhost`, `mdlocal` 등 다른 스킴으로의 탐색은 모두 차단한다. 새 창(`window.open`, `target=_blank`)과 iframe은 모두 차단한다. 링크 클릭은 JS가 가로채서 처리한다(§6.4).
 
 ### 2.7 문서 상태 모델
 
+편집 여부, 파일 존재 여부, 충돌, 저장 진행 중, 읽기 전용 사유는 서로 독립적으로 발생하므로 단일 열거형이 아니라 **독립 상태 필드**로 기록한다.
+
 ```
-DocSession {
+DocSession (Rust) {
   docId: u64            // 열 때마다 새로 발급 (같은 파일을 다시 열어도 새 ID)
-  path, encoding, bom, eolStyle(Lf|Crlf|Mixed), trailingNewline
+  path, info(세션 저장 형식: encoding, bom, eol, readOnly)
+  diskInfo              // 마지막으로 확인한 디스크 파일의 실제 형식 (keepMine 형식 차이 판별용)
   diskHash              // 마지막으로 확인한 디스크 바이트 해시
-  baseHash              // 편집이 시작된 기준본 해시
-  savedRev              // 디스크에 반영된 마지막 revision
-  saveGen               // 저장 세대 (자기 저장 식별, §6.2)
-  state: Clean | Dirty | Saving{rev} | Conflict{diskHash} | Missing | ReadOnly(reason)
+  text                  // 마지막으로 확인한 디스크 LF 정규화 텍스트
+  savedRev, editedRev   // 저장·편집 순번 (dirty = editedRev > savedRev)
+  version               // 디스크 상태가 바뀔 때마다 1씩 증가하는 Rust 단조 순번
+  saveGen               // 실제 디스크 교체 세대 (자기 저장 식별, §6.2)
+  missing: bool         // 파일 삭제·이름 변경 감지 여부 (재생성 시 false로 해제)
+  mustWrite: bool       // keepMine 등 형식·내용 차이로 무편집 생략을 금지해야 하는지
 }
 ```
+
+**순서 판정 카운터**
+| 카운터 | 소유 | 증가 시점 | 역할 |
+|---|---|---|---|
+| `openSeq` | JS | 문서·폴더 열기 시작 | 늦게 도착한 이전 문서 열기 응답 폐기 |
+| `rev` | JS (`editedRev`/`savedRev` 동기화) | 편집기 내용 변경 | 늦은 `render_preview`/`Saved` 판별, `rev == savedRev`일 때만 `●` 해제 |
+| `version` | Rust (`DocSession`) | 외부 변경·저장·충돌 해결 | 늦게 도착한 `doc://external-change`/`doc://conflict`/`Saved`로 최신 디스크 상태가 덮이지 않게 보호 |
+| `saveGen` | Rust (`DocSession`) | 실제 파일 교체 성공 | 자기 저장 식별(§6.2)과 연속 저장의 `baseHash` 연결 |
+| `root_gen` | Rust (`AppState`) | 워크스페이스 루트 전환 | 지연된 트리 스캔·감시자 설치 스레드가 새 루트를 되돌리지 않게 차단 |
 
 | 사건 | 처리 |
 |---|---|
 | 편집 | JS `rev += 1`, `rev > savedRev`이면 `●` 표시 |
-| `Saved{docId, rev}` 수신 | `docId`가 다르면 무시. `savedRev = max(savedRev, rev)`. **현재 rev가 savedRev와 같을 때만** `●`를 지움 |
+| `Saved{docId, rev, version}` 수신 | `docId`가 다르면 무시. `savedRev = max(savedRev, rev)`. **현재 rev가 savedRev와 같을 때만** `●`를 지움 |
 | 저장 중 추가 편집 | `●` 유지. 저장이 끝나면 다음 저장이 가능 |
-| 외부 변경 (Clean) | 다시 읽기 → DOM 교체 + 스크롤 앵커 |
-| 외부 변경 (Dirty/Saving) | 덮어쓰지 않고 `Conflict` 상태로 → 선택지 (§6.1.3) |
-| 문서 전환 / 창 닫기 | `Dirty`·`Conflict`이면 저장 / 저장 안 함 / 취소. 저장이 실패하면 전환 취소 |
+| 외부 변경 (Clean) | `missing = false`, 디스크 형식 채택(`AdoptDisk`), DOM 교체 + 스크롤 앵커 |
+| 외부 변경 (Dirty/Saving) | `missing = false`, 편집본 저장 형식 유지(`KeepSession`), 덮어쓰지 않고 `conflict` 표시 → 선택지 (§6.1.3) |
+| 파일 삭제 → 재생성 (`Dirty` 포함) | 삭제 시 `missing = true` 배너. 재생성 시 `missing = false`로 즉시 해제(`Dirty`면 `conflict` 분기에서도 `missing` 해제 및 배너 갱신) |
+| 문서 전환 / 창 닫기 | `Dirty`·`conflict`이면 저장 / 저장 안 함 / 취소. 저장이 실패하면 전환 취소 |
 
 ---
 
@@ -314,7 +348,15 @@ DocSession {
 - 루트: CLI·대화상자·드롭으로 지정한 폴더. 없으면 문서의 상위 폴더.
 - 표시 대상: `.md`/`.markdown` 파일과 이를 포함한 폴더. `▸`/`▾`로 접고 펼치며, 현재 문서를 강조하고 자동으로 펼친다.
 - 필터 입력창: 파일명과 제목(첫 H1 또는 frontmatter `title`)으로 거른다.
-- 제외 규칙: `.gitignore` + 기본 목록(`node_modules`, `.git`, `target`, `dist`, `build`, `.venv`). 최대 깊이 8, 최대 항목 20,000개(넘으면 경고 배너).
+- 제외 규칙·숨김 폴더 정책: `.gitignore` + 기본 목록(`node_modules`, `.git`, `target`, `dist`, `build`, `.venv`, `__pycache__`, `.idea`, `.vscode`). 최대 깊이 8, 최대 항목 20,000개(넘으면 경고 배너). 숨김 폴더는 기본 숨기되 `.claude`·`.github`·`.cursor`는 기본 표시하고, "숨김 폴더 표시" 토글(`Cmd/Ctrl+Shift+.`)을 둔다. `.git/`은 어떤 설정에서도 항상 제외한다.
+
+| 대상 경로 | 트리 표시 | 전체 검색(P4) | 열린 문서 감시(§6.2) |
+|---|---|---|---|
+| `.git/` 내부 | 항상 제외 | 항상 제외 | 항상 제외 |
+| `.gitignore`에 일치하는 경로(`.github` 등 포함) | 제외 (`.gitignore` 우선) | 제외 (`.gitignore` 우선) | **감시함** (열린 문서 일치 최우선) |
+| `.claude`·`.github`·`.cursor` (`.gitignore` 미일치) | 기본 표시 | 기본 포함 | **감시함** |
+| 그 밖의 숨김 폴더(`.secret` 등, `.gitignore` 미일치) | 토글 켜면 표시 | 토글 켜면 포함 | **감시함** |
+
 - 문서를 바꿀 때 미저장 확인을 거친다(§2.7).
 - 파일 시스템이 바뀌면 트리를 500ms 디바운스로 갱신한다.
 - frontmatter `status` 배지를 표시하고, 우클릭 메뉴(Finder/탐색기에서 보기, 상대 경로 복사, 새 문서)를 제공한다.
@@ -323,12 +365,17 @@ DocSession {
 
 **뷰어 모드**
 - 렌더링된 본문과 우측 패널(미니맵 ↔ 목차 토글).
-- **미니맵**: 본문 DOM을 축소 복제한다.
+- **미니맵**: 본문 DOM을 축소 복제해 스크롤바처럼 조작할 수 있다.
   - 복제본에서는 `id`, `href="#…"`, SVG 내부 참조(`url(#…)`, `<use href>`, 마커)를 제거하거나 접두사를 붙여 원본과 충돌하지 않게 한다.
-  - 복제본은 `aria-hidden`, `inert`로 둔다.
+  - 복제본과 미니맵 조작 영역은 `aria-hidden="true"`·`inert`(포커스 불가)로 두어 스크린 리더에서 숨기고(본문 스크롤로 대체) 키보드 사용자 동작을 방해하지 않는다.
   - 패널이 접혀 있으면 아예 만들지 않는다.
   - 1MB가 넘는 문서는 블록 윤곽만 그리는 간이 미니맵으로 자동 전환한다.
-- **목차**: H1~H4, 스크롤 스파이.
+  - **클릭**: 뷰포트 상자 밖을 누르면 누른 지점이 화면(뷰포트) 가운데에 오도록 본문을 이동한다.
+  - **끌기**: 뷰포트 상자(현재 보이는 영역 표시)를 잡고 끌면 `pointer capture`로 연속 이동한다(끄는 동안 텍스트 선택 방지). 상자 밖을 누른 채 끌어도 클릭한 위치부터 연속 이동한다.
+  - **휠·트랙패드**: 미니맵 위에서 휠·트랙패드를 굴리면 본문이 같은 감각(관성 스크롤 포함)으로 스크롤된다.
+  - **긴 문서**: 미니맵 높이가 패널보다 길면 본문 스크롤 비율에 맞춰 미니맵 내용도 함께 이동해 뷰포트 상자가 항상 패널 안에 보이게 한다(VS Code 미니맵 방식).
+  - §5.3 스크롤 앵커 복원, §5.2 꼬리 추적(미니맵으로 위로 이동 시 자동 해제), 목차 스파이와 충돌하지 않는다.
+- **목차**: H1~H4, 스크롤 스파이(한글 제목 포함). 목차·앵커 클릭으로 사용자가 이동한 경우에만 도착 제목을 잠깐 강조하고 목차 현재 항목(`aria-current="location"`)을 갱신한다(§5.3 외부 변경 앵커 복원과는 분리).
 
 **편집 모드 (좌우 분할)**
 - 좌측 CodeMirror 6, 우측 실시간 미리보기(`render_preview`, 입력 후 120ms 디바운스).
@@ -365,11 +412,12 @@ DocSession {
 
 ### 4.3 수식
 - `data-math-style` 요소에 KaTeX `render()`를 호출하고, `throwOnError: false`, `trust: false`로 둔다. `auto-render`는 쓰지 않는다.
+- 정상 렌더링 상태에서는 원문을 숨기고 사용자가 요청(더블클릭)할 때만 원문 보기를 전환한다(§5.2 작성 중 마지막 블록 유예는 예외).
 
 ### 4.4 Mermaid
 - 라이트·다크 테마를 따라간다. 테마가 바뀌면 `data-src`에 보관한 원문으로 다시 그린다.
-- `svg-pan-zoom`으로 휠 확대·축소, 드래그 이동, 리셋을 제공한다. 적용하기 전에 원본 SVG와 `viewBox`를 보관한다(viewBox가 없으면 `getBBox()`로 계산).
-- 도구: 전체화면 모달, **원본 SVG 기준 SVG/PNG 저장**(줌 상태와 무관), PNG 클립보드 복사, 원문 보기.
+- `svg-pan-zoom`으로 드래그 이동·리셋을 제공하고, **휠 확대·축소는 `Ctrl/Cmd+휠`일 때만** 동작한다(일반 휠은 페이지 스크롤로 통과). 적용하기 전에 원본 SVG와 `viewBox`를 보관한다(viewBox가 없으면 `getBBox()`로 계산).
+- 도구: 전체화면 모달, **원본 SVG 기준 SVG/PNG 저장**(줌 상태와 무관), PNG 클립보드 복사, 원문 보기(정상 렌더링 상태에서는 요청 시에만 표시; 오류 폴백 §5.1·작성 중 마지막 블록 §5.2는 예외).
 - 인쇄 전(`beforeprint`)에 줌·팬을 리셋한다.
 
 ### 4.5 코드 블록
@@ -383,32 +431,39 @@ DocSession {
 
 Mermaid 기능의 확장으로 구현한다. UI는 `prototypes/erd-viewer.html`로 검증했다.
 
-**입력**
+**입력과 모델 생성 주체**
 
-| 형식 | 처리 | 단계 |
-|---|---|---|
-| ` ```mermaid ` 블록 중 첫 줄이 `erDiagram`인 것 | 렌더링 + ERD 도구 | P3b |
-| ` ```sql ` 블록 중 `CREATE TABLE`이 있는 것 | "ERD로 보기" 토글 → `ddl_to_erd` | P3b |
+| 형식 | 모델 생성 주체 | 처리 | 단계 |
+|---|---|---|---|
+| ` ```mermaid ` 블록 중 첫 줄이 `erDiagram`인 것 | JS 표시 전용 파서(`erd.js`) | 렌더링 + ERD 도구. 원본 관계에 FK 열 대응 정보가 없으면 `childCols`/`parentCols`는 빈 배열로 두고 상세 패널에 "열 정보 미지정" 또는 관계 레이블로 표시 | P3b |
+| ` ```sql ` 블록 중 `CREATE TABLE`이 있는 것 | Rust `ddl_to_erd` (`erd.rs`, `sqlparser`) | "ERD로 보기" 토글 → Rust가 ERD 모델과 `erDiagram` 원문을 함께 생성 | P3b |
 
-**ERD 모델 (Rust 소유, Mermaid 원문과 상세 패널을 모두 이 모델에서 만든다)**
+**`dialect?` 생략 시 자동 추정과 부분 실패 보존**
+- `dialect`가 없거나 `"auto"`이면 구문 힌트(백틱·`AUTO_INCREMENT`·`ENGINE=` → MySQL, `AUTOINCREMENT`·`WITHOUT ROWID`·`STRICT` → SQLite, `SERIAL`·`TIMESTAMPTZ`·`JSONB`·`::` → PostgreSQL)를 먼저 보고, 없으면 `PostgreSQL → MySQL → SQLite` 순으로 전체 파싱에 성공하는 첫 방언을 택한다. 모두 실패하면 PostgreSQL로 문장별(`;`) 폴백 파싱을 수행해 정상 `CREATE TABLE`은 보존하고 실패·미지원 문장은 `Unsupported`에 기록한다.
+
+**ERD 모델 (SQL 입력은 Rust 소유, Mermaid 원문과 상세 패널을 모두 이 모델에서 만든다)**
 ```
-Table   { id, schema?, name(원문 식별자), columns[], pk: [col], uniques: [[col]] }
-Column  { name, type, nullable, comment? }
-Relation{ id, child, childCols: [col], parent, parentCols: [col], name? }
+Table   { id, schema?, name(원문 식별자), displayName, quoted, columns[], pk: [col], uniques: [[col]] }
+Column  { name, type(원문 타입 보존, 예: NUMERIC(12, 2)), nullable, comment? }
+Relation{ id, child, childCols: [col], parent, parentCols: [col], name?, parentCard, childCard, identifying, cardinality }
 Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고 표시
 ```
 - 식별자는 따옴표·대소문자·스키마를 **원문 그대로 보존**한다. Mermaid 엔티티 이름이 필요할 때만 충돌 없는 안전한 별칭(`T1`, `T2`, …)을 만들고 표시 이름은 Mermaid 별칭 문법으로 붙인다. 한글 이름도 보존된다.
+- SQL 속성 타입에 쉼표나 공백이 있으면(`NUMERIC(12, 2)` 등) 모델의 `Column.type`에는 원문을 유지하고, Mermaid 출력에서는 문법 안전 형태(`NUMERIC(12,2)`)로 정규화한다.
 - 복합 FK는 **관계 하나**로 유지한다(열별로 쪼개지 않음). 복합 UNIQUE는 열 집합 단위로 다룬다.
 - 지원 방언은 P3b에서 PostgreSQL, MySQL, SQLite부터 시작한다. 미지원 구문은 `Unsupported` 목록으로 상세 패널에 표시한다.
 
-**카디널리티 규칙**
+**카디널리티·관계선 규칙 (부모 필수성·자식 유일성·식별 관계를 독립 판정)**
 
-| 끝 | 의미 | 규칙 |
+| 항목 | 의미 | 규칙 |
 |---|---|---|
-| 부모 쪽 | 자식 1건이 참조하는 부모 수 | FK 열이 모두 NOT NULL(또는 PK의 일부)이면 `\|\|`(정확히 1), 아니면 `\|o`(0..1) |
-| 자식 쪽 | 부모 1건당 자식 수 | FK 열 집합이 PK이거나 UNIQUE 집합과 같으면 `o\|`(0..1), 아니면 `o{`(0..N). **최소값은 별도 제약이 없으면 항상 0** |
+| 부모 쪽 필수성 | 자식 1건이 참조하는 부모 수 | FK 열이 모두 NOT NULL이면 `\|\|`(정확히 1), 아니면 `\|o`(0..1). PostgreSQL·MySQL은 PK가 암묵적 NOT NULL. **SQLite**는 일반 테이블에서 단일 `INTEGER PRIMARY KEY`(rowid 별칭) 또는 명시적 `NOT NULL`일 때만 NOT NULL이며, `WITHOUT ROWID`·`STRICT` 테이블의 PK는 NOT NULL |
+| 자식 쪽 유일성 | 부모 1건당 자식 수 | PK 또는 UNIQUE 열 집합이 **FK 열 집합의 부분집합(`U ⊆ FK`)**이면 `o\|`(0..1, 복합 FK의 진부분집합 유일 키 포함), 아니면 `o{`(0..N). **최소값은 별도 제약이 없으면 항상 0** |
+| 관계선 (식별/비식별) | 자식 PK에 FK 포함 여부 | 자식 PK가 비어 있지 않고 **FK 열 전체가 자식 PK의 부분집합(`FK ⊆ child.PK`)**이면 식별 관계 **실선 `--`**, 아니면 비식별 관계 **점선 `..`** |
 
-예: `orders.user_id NOT NULL REFERENCES users(id)` → `USERS ||--o{ ORDERS`.
+예:
+- 일반 NOT NULL FK `orders(id PK, user_id NOT NULL REFERENCES users(id))` → `users \|\|..o{ orders` (비식별 점선).
+- 자식 PK를 구성하는 FK `profiles(user_id PK REFERENCES users(id))` → `users \|\|--o\| profiles` (식별 실선, SQLite 일반 테이블 `INT PRIMARY KEY`는 `\|o--o\|`, `STRICT`·`WITHOUT ROWID`·`INTEGER PRIMARY KEY`는 `\|\|--o\|`).
 
 **도구**
 - 테이블·컬럼 검색, 테이블 이동, 연관 강조, 컬럼 상세(PK/FK/UK 배지, 설명, 관계), 화면 맞춤, 저장, 변환 결과(`erDiagram`) 복사.
@@ -441,8 +496,9 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 5. 스크롤 복원이 끝날 때까지 미니맵·목차 갱신을 미룬다(레이아웃 점프 방지). Mermaid·이미지 로드로 높이가 바뀌면 앵커 블록 기준으로 한 번 더 보정한다.
 
 ### 5.4 섹션 복사·앵커·접기
-- H1~H3에 마우스를 올리면 섹션 원문 복사, 앵커 링크 복사(`상대경로.md#h-slug`), 접기/펼치기가 나타난다.
-- 섹션 범위: 헤더의 `sourcepos` 시작 줄부터 같은 레벨 이상의 다음 헤더 직전까지. frontmatter 줄이 포함된 절대 줄 번호를 쓴다(§2.3).
+- H1~H3에 마우스를 올리면 섹션 원문 복사, 앵커 링크 복사(`/<워크스페이스_상대경로>#h-slug`, 공백 등은 퍼센트 인코딩), 접기/펼치기가 나타난다. 선행 `/` 형식 덕분에 하위 폴더 문서에 붙여 넣어도 `open_link`(§6.4)가 루트 기준으로 정확히 따라간다.
+- 섹션 범위: 헤더의 `sourcepos` 시작 줄부터 같은 레벨 이상의 다음 헤더 직전까지. frontmatter 줄이 포함된 절대 줄 번호를 쓰며(§2.3), **해당 미리보기 DOM을 생성한 revision의 텍스트**에서 추출한다.
+- 숨은 섹션 동작(접기·원문 복사·앵커 복사)은 문서 메뉴에서도 현재 섹션 기준으로 실행할 수 있다.
 
 ### 5.5 변경 내역 하이라이트
 - 외부 변경 이벤트의 `changedRanges`(새 원문 줄 범위)에 해당하는 블록에 추가(초록)/변경(노랑) 표시를 한다.
@@ -465,9 +521,9 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 
 #### 6.1.2 실패 시 편집본 보존
 - 어느 단계에서 실패하든 **편집기 내용은 그대로 두고** `●`를 유지한다.
-- 2단계 이후의 실패, 또는 충돌 상태에서 창을 닫으려 할 때는 **복구 사본**을 남긴다: 앱 데이터 폴더 `recovery/<날짜>/<파일명>-<docId>.md`(UTF-8, 파일명 stem은 UTF-8 문자 경계를 지켜 바이트 상한으로 절단). 다음 실행 때 복구 목록으로 알려 준다.
+- 2단계 이후의 실패, 또는 충돌 상태에서 창을 닫으려 할 때는 **복구 사본**을 남긴다: 앱 데이터 폴더 `recovery/<날짜>/<파일명>-<docId>.md`(UTF-8, 파일명 stem은 UTF-8 문자 경계를 지켜 바이트 상한으로 절단). 다음 실행 때 복구 목록으로 알려 준다. **복구 목록(`RecoveryItem{id, name, date}`)과 저장·복구 오류 응답에는 전체 파일 경로를 노출하지 않는다.** 사용자가 복구 사본 위치를 확인하려 할 때는 `reveal_recovery(id)` 명령으로 Rust가 OS 파일 탐색기에서 연다.
 - **보장 범위 정정**: 5단계 재확인과 6단계 교체 사이(수 ms)에 외부에서 쓰면, 외부 버전은 앱 저장으로 덮어써지고 감시자는 앱 바이트만 읽으므로 **검출·복원할 수 없다.** 이 남은 위험을 명시하고 완료 기준에서 "항상 충돌 검출"을 빼며, 검출 가능한 경우(3·5단계 시점의 외부 쓰기)만 합격 조건으로 둔다.
-- Windows `ReplaceFileW`는 **백업 경로 인자를 지정**해 호출한다. 오류 1176(교체 실패 후 원본 이름 소실 가능) 등 부분 실패 시 원본·임시·백업 경로를 확인해 복구하고, 공유 위반 재시도마다 해시를 다시 확인한다. 새 파일·다른 이름 저장은 `create_new` 분기로 처리한다.
+- Windows `ReplaceFileW`는 **백업 경로 인자를 지정**해 호출한다. 오류 1176(교체 실패 후 원본 이름 소실 가능) 등 부분 실패 시 원본·임시·백업 경로를 확인해 복구하며, 진단에 필요한 전체 경로는 Rust 로그에만 기록하고 UI 오류 메시지에는 넣지 않는다. 공유 위반 재시도마다 해시를 다시 확인한다. 새 파일·다른 이름 저장은 `create_new` 분기로 처리한다.
 - 성공한 저장의 바이트 해시를 **다음 저장의 `baseHash`로 연결**한다(앱 자신의 직전 저장과 충돌하지 않도록). 큐에서 밀려난 저장 요청에도 `Superseded` 종결 응답을 준다.
 
 #### 6.1.3 충돌 해결
@@ -476,9 +532,11 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 - "내 변경 유지"를 고르면 `baseHash = 현재 diskHash`로 바꾸고, 다음 저장에서 디스크본을 덮어쓴다. 덮어쓰기 직전에 한 번 더 확인 대화상자를 띄운다.
 
 ### 6.2 감시
-- 감시 대상은 **활성 워크스페이스 루트**(재귀)다. 이벤트 경로는 `ignore` 규칙으로 직접 필터한다.
+- 감시 대상은 **활성 워크스페이스 루트**(재귀)다. `.git/`은 항상 제외하며, **열린 문서 경로 일치는 숨김·제외 규칙보다 먼저 검사**한다(§3.2 우선순위 표). 트리 갱신 이벤트는 숨김·제외 규칙으로 필터한다.
+- **초기 스캔 경쟁 방지**: 새 루트로 전환할 때는 **감시자를 먼저 등록**하고 열린 문서의 해시를 한 번 재확인한 뒤 초기 트리 스캔을 수행한다(큰 루트를 스캔하는 도중 발생한 1회 외부 변경이 유실되지 않게).
 - **이벤트는 "다시 읽어 확인하라"는 신호**로만 쓴다. 이벤트를 받으면 최종 경로를 다시 열어 바이트를 읽는다.
-  - 다음 경우에는 100ms 간격으로 최대 3회 다시 읽는다: 크기가 계속 변하는 중, 파일이 잠시 없음, UTF-8이 멀티바이트 중간에서 잘림.
+  - 다음 경우에는 100ms 간격으로 최대 3회 다시 읽는다: 크기가 계속 변하는 중, 파일이 잠시 없음, UTF-8이 멀티바이트 중간에서 잘려 디코딩 불가(`Unknown`) 상태.
+  - 정상 UTF-16 BOM으로의 교체나 재읽기에서도 바이트가 안정된 CP949로의 교체는 작성 중으로 오인하지 않고 정상 인코딩 전환으로 반영한다.
   - 끝까지 실패하면 **마지막 정상본을 유지**하고 상태 바에 표시한다.
   - 연속으로 쓰이는 중에도 갱신 간격이 최대 1초를 넘지 않게 한다(최종본 수렴).
 - **자기 저장 식별**: 이벤트 후 읽은 해시가 **직전 저장 세대(`saveGen`)의 결과 해시와 같고, 저장 완료 후 2초 이내**일 때만 무시한다. 그 밖의 경우(외부에서 같은 내용으로 되돌린 경우 포함)는 정상적인 외부 변경으로 처리한다.
@@ -498,7 +556,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 
 **저장 인코딩 (§6.1.1 2단계)**
 - UTF-8 계열은 BOM 유무를 그대로 유지한다.
-- **무편집 저장**(`rev == savedRev`이고 내용이 같음)은 쓰기를 생략한다. 원본 바이트가 그대로 유지된다.
+- **무편집 저장**(`!mustWrite`이고 내용이 같고 세션 형식과 디스크 형식(`diskInfo`)이 모두 같으며 변환 옵션이 없음)은 쓰기를 생략한다. 원본 바이트가 그대로 유지된다. 충돌 해결("내 변경 유지") 후에는 LF 정규화 텍스트가 같더라도 형식이 다를 수 있으므로 쓰기를 생략하지 않고 선택한 세션 형식으로 덮어쓴다.
 - **UTF-16 문서**는 `encoding_rs`의 출력 인코딩이 UTF-8이므로 P2에서 **읽기 전용**으로 연다. "UTF-8로 변환해 편집"만 제공한다.
 - **혼합 개행 통일 확인**은 내용이 바뀐 저장에만 적용한다.
 - **CP949 문서**: `encoding_rs`로 인코딩한 뒤 **표현할 수 없는 문자가 있다는 오류 플래그가 서면 쓰기를 중단**하고(`EncodingUnrepresentable`, 해당 문자 목록 포함) 묻는다:
@@ -517,15 +575,18 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
   - 클립보드가 사용 중이거나 이미지가 아니면 토스트로 알리고 기본 붙여넣기로 넘긴다.
 - **링크 클릭** (JS가 가로챔):
   - `http`, `https`, `mailto` → `open_external`
-  - 상대 `.md` → `open_doc`(미저장 확인)
-  - `#anchor` → 부드러운 스크롤
+  - 상대 `.md`·`.markdown`(및 선행 `/` 루트 기준 경로) → `open_link`(미저장 확인, 현재 루트 안에서만 허용). `#fragment`를 유지해 새 문서 렌더링 직후 해당 제목으로 스크롤·도착 강조한다.
+  - `#anchor` → 부드러운 스크롤·도착 강조
   - 그 밖의 로컬 파일 → `reveal_path`
   - 그 외 스킴 → 무시
 - **드래그 앤 드롭**: `WindowEvent::DragDrop`으로 받아 열기 대기열(§8.1)에 넣는다. `.md` 파일은 열고, 폴더는 루트를 전환한다.
 
-### 6.5 테마와 인쇄
-- 시스템 다크/라이트를 따라가며, 툴바 버튼으로 **시스템 → 라이트 → 다크**를 순환해 고정할 수 있다(선택은 기기별로 저장).
-- 인쇄는 네이티브 `print_doc` 명령으로 연다. macOS WKWebView는 `window.print()`를 무시한다.
+### 6.5 테마, 읽기 화면, 인쇄
+- **테마**: 시스템 다크/라이트를 따라가며, 툴바 버튼(`Cmd/Ctrl+Shift+D`)으로 **시스템 → 라이트 → 다크**를 순환해 고정할 수 있다(선택은 기기별로 저장).
+- **테마 변수와 색 계층**: 앱 자체 스타일(`ui/app.css`, `:root` 토큰 선언 제외)은 테마 변수만으로 색을 지정한다(하드코딩 색 0건). 셸(UI)과 문서(종이) 색을 층으로 나누며, 본문에서 별도 색을 갖는 요소는 링크·인라인 코드·코드 블록으로 제한하고 인용·목록·굵게는 막대·들여쓰기·굵기로 구분한다. 문서 안 가로선 굵기는 하나로 통일한다.
+- **본문 폭 3단계**: 좁게(640px)·보통(780px)·넓게(1080px)를 툴바 버튼(`Cmd/Ctrl+Shift+L`)으로 전환하고 기기별로 저장한다. 화면과 인쇄가 같은 `--doc-max-w` 변수를 쓰되, `@media print`에서는 `max-width: min(var(--doc-max-w), 100%)`로 용지 인쇄 가능 폭을 넘지 않게 제한한다.
+- **UI 규칙**: 아이콘 버튼 누름 영역은 24×24 이상, 모든 아이콘 버튼에 `aria-label`을 두고 같은 선 굵기의 SVG만 사용한다(이모지·문자 아이콘 금지). 툴팁은 페이드 없이 표시하며, 숨은 동작(섹션 도구 등)과 주요 툴바 동작은 문서 메뉴·단축키로도 실행할 수 있다. 상태 바와 읽기|편집 전환은 유지한다.
+- **인쇄**: 네이티브 `print_doc` 명령으로 연다. macOS WKWebView는 `window.print()`를 무시한다.
 - `@media print`: 패널·툴바·버튼을 숨기고 흰 배경으로 바꾼다. 다이어그램·코드에 `break-inside: avoid`를 주고, 접힌 섹션과 코드는 펼쳐서 출력한다.
 - 인쇄 대화상자와 "PDF로 저장" 결과를 양쪽 OS에서 검증한다(P1 완료 기준).
 
@@ -533,20 +594,22 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 
 ## 7. 단축키
 
-| 기능 | macOS | Windows |
-|---|---|---|
-| 사이드바 / 우측 패널 | `Cmd+\` / `Cmd+Shift+\` | `Ctrl+\` / `Ctrl+Shift+\` |
-| 뷰어/편집 전환 | `Cmd+E` | `Ctrl+E` |
-| 문서 검색 / 전체 검색 | `Cmd+F` / `Cmd+Shift+F` | `Ctrl+F` / `Ctrl+Shift+F` |
-| 빠른 열기 / 열기 대화상자 | `Cmd+K` / `Cmd+O` | `Ctrl+K` / `Ctrl+O` |
-| 저장 / 다른 이름으로 저장 | `Cmd+S` / `Cmd+Shift+S` | `Ctrl+S` / `Ctrl+Shift+S` |
-| 인쇄 | `Cmd+P` | `Ctrl+P` |
-| 뒤로 / 앞으로 | `Cmd+[` / `Cmd+]` | `Alt+←` / `Alt+→` |
-| 확대 / 축소 / 기본 | `Cmd+=` / `Cmd+-` / `Cmd+0` | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` |
-| 다음 / 이전 변경점 | `F7` / `Shift+F7` | `F7` / `Shift+F7` |
+| 기능 | macOS | Windows | 편집기 포커스 처리 |
+|---|---|---|---|
+| 사이드바 / 우측 패널 | `Cmd+\` / `Cmd+Shift+\` | `Ctrl+\` / `Ctrl+Shift+\` | 앱 우선(캡처 단계 1회 실행, `e.code === 'Backslash'`로 `|`·`₩` 호환) |
+| 뷰어/편집 전환 | `Cmd+E` | `Ctrl+E` | 앱 우선 (Shift 구분) |
+| 문서 검색 / 전체 검색 | `Cmd+F` / `Cmd+Shift+F` | `Ctrl+F` / `Ctrl+Shift+F` | `Cmd/Ctrl+F`는 편집기 내 CM6 검색, `Shift+F`는 앱 전체 검색 |
+| 빠른 열기 / 파일 열기 / 폴더 열기 | `Cmd+K` / `Cmd+O` / `Cmd+Shift+O` | `Ctrl+K` / `Ctrl+O` / `Ctrl+Shift+O` | 앱 우선 |
+| 저장 / 다른 이름으로 저장 | `Cmd+S` / `Cmd+Shift+S` | `Ctrl+S` / `Ctrl+Shift+S` | 앱 우선 |
+| 인쇄 | `Cmd+P` | `Ctrl+P` | 앱 우선 |
+| 뒤로 / 앞으로 | `Cmd+[` / `Cmd+]` (보조 `Alt+←` / `Alt+→`) | `Alt+←` / `Alt+→` | 편집기 포커스 안 `Cmd+[`/`]`는 CM6 들여쓰기 보존. 편집기 밖 및 `Alt+←`/`→`는 앱 히스토리 |
+| 본문 폭 / 테마 / 숨김 폴더 | `Cmd+Shift+L` / `Cmd+Shift+D` / `Cmd+Shift+.` | `Ctrl+Shift+L` / `Ctrl+Shift+D` / `Ctrl+Shift+.` | 앱 우선 |
+| 꼬리 추적 / 스크롤 연동 | `Cmd+Shift+B` / `Cmd+Shift+Y` | `Ctrl+Shift+B` / `Ctrl+Shift+Y` | 앱 우선 |
+| 확대 / 축소 / 기본 | `Cmd+=` / `Cmd+-` / `Cmd+0` | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | 앱 우선 |
+| 다음 / 이전 변경점 | `F7` / `Shift+F7` | `F7` / `Shift+F7` | 앱 우선 |
 
 - 키 판정은 `(e.metaKey || e.ctrlKey)`로 한다. 툴팁에는 OS에 맞춰 `⌘` 또는 `Ctrl`을 표시하고, Windows 한국어 키보드를 위해 `\`와 `₩`를 함께 적는다.
-- 편집기에 포커스가 있을 때 앱 단축키는 CM6 keymap에 우선순위를 높여 등록한다.
+- 앱 우선 단축키는 `document` 캡처 단계에서 처리하고 `stopPropagation()`으로 편집기 기본 바인딩(`Cmd/Ctrl+Shift+\`의 CM6 괄호 이동 등)과 중복 실행되지 않게 한다.
 
 ---
 
@@ -569,7 +632,17 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 - Windows 두 번째 실행이 오면 기존 창을 복원하고 앞으로 가져온다. 기존 창에 미저장 문서가 있으면 미저장 확인이 먼저 나온다.
 
 ### 8.2 기타
-- **CLI**: `md-viewer [파일|폴더] [--root <dir>]`.
+- **CLI**: `md-viewer [파일|폴더] [--root <dir>]` (`--root=<dir>` 및 `--` 위치 인수 구분 지원).
+
+| 입력 형태 | 최종 루트 | 활성 문서 | 비고 |
+|---|---|---|---|
+| `--root <dir>` 단독 | `<dir>` | 없음 (빈 화면·트리 표시) | `<dir>`이 문서로 열리지 않음 |
+| `--root <dir> <파일>` (루트 안) | `<dir>` | `<파일>` | 상대 파일 경로는 cwd → `<dir>` 순으로 해석 |
+| `--root <dir> <파일>` (루트 밖) | 기존 유지 | 변경 없음 (오류 `PathDenied`) | 명시 `--root`가 있으면 §2.6.3 자동 루트 전환 미적용 |
+| `--root <없는경로>` 또는 파일 지정 | 기존 유지 | 변경 없음 (오류 `NotFound`/`PathDenied`) | |
+| `--root` 값 누락 (끝 토큰·빈 값) | 지정 없음으로 처리 | 대상 파일의 부모 폴더 | 무시 |
+| Windows 두 번째 실행 상대 경로 | `cwd` 기준 해석 결과 | 기존 창에 전달 | 미저장 확인 후 적용 |
+
 - **세션**: 최근 파일 20개, 창 위치·크기, 패널 상태, 문서별 스크롤 앵커(§5.3 형식), 테마. Tauri의 앱 데이터 경로에 저장한다.
 - **문서 이동 히스토리**: 뒤로/앞으로.
 - **상태 바**: 인코딩, 개행, 단어 수, 읽기 시간, 수정 시각, 감시 상태, 작성 중 표시.
@@ -616,48 +689,69 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 
 ## 10. 구현 단계와 완료 기준
 
-**MVP 범위는 아래 P1a~P5**다. MVP 이후의 추가 개발(P6)은 §14에 있으며 MVP 완료 전에는 착수하지 않는다.
+**MVP 범위는 아래 P1a~P5**다. MVP 이후의 추가 개발(P6)은 §14에 있으며 MVP 완료 전에는 착수하지 않는다. 기능 규칙은 §2~§9에 한 번만 두고, 이 표에는 **관찰 가능한 합격 조건과 OS별 검증 상태**만 둔다.
 
-| 단계 | 범위 | 완료 기준 (모두 macOS·Windows 양쪽에서) |
+| 단계 | 상태 (macOS / Windows) | 완료 기준 (모두 macOS·Windows 양쪽에서) |
 |---|---|---|
-| **P1a 셸 검증** | Tauri 셸, 정적 UI 내장, 열기 요청 ID·대기열, `open_doc`/`open_link` 권한 분리, `mdlocal` 이미지, CSP, capability, 탐색·새 창 차단, 네이티브 인쇄, 테마 전환, macOS 개발 `.app`, **Windows 개발 NSIS 설치기 + single-instance(첫 플러그인)** | ① 정상 첫 화면·IPC 성공, 정상 화면의 CSP 위반 0건(의도적 차단 시험의 로그와 구분) ② 문서 내 `<script>`·`on*`·`javascript:` 링크 미실행 ③ 정상 이미지 로드 + 루트 밖(인코딩된 `..`, 심볼릭 링크)·잘못된 grant·비이미지 요청 거부 ④ **등록했지만 허용하지 않은 명령 거부**, 위조한 열기 요청 ID 거부, 링크로 루트 밖 문서 열기 거부 ⑤ `window.open`·최상위 `mdlocal` 탐색 차단 ⑥ `.md`·`.markdown` 각각 일반 계정에서 한글·공백 경로의 **콜드·웜 스타트**, 웜 스타트는 기존 창이 요청을 **정확히 한 번** 받음 |
-| **P1b 뷰어 코어** | comrak 파이프라인과 골든 테스트, frontmatter, 트리, 감시·재검사, DOM 교체, 스크롤 앵커, 인코딩 읽기, 테마, 인쇄 | ① 보던 문단 **앞에 20줄 삽입**·**보던 블록 삭제**·**원자적 교체 저장**·**2분 연속 쓰기** 각각에서 앵커 블록이 유지되고, 연속 쓰기가 끝나면 1초 안에 최종본으로 수렴 ② frontmatter가 있는 문서에서 섹션 줄 번호가 원본과 일치 ③ CP949·UTF-8 BOM·CRLF 파일이 바르게 표시됨 ④ 인쇄·PDF에서 UI가 숨겨지고 흰 배경 |
-| **P2 편집** | CM6 편집기, 미리보기, 스크롤 동기화, 저장 절차, 충돌 해결, 미저장 확인, 이미지 붙여넣기, 문서 검색 | ① **무편집 왕복 저장 시 원본 바이트 동일**(UTF-8, BOM, CRLF, CP949) ② CP949에 표현 불가 문자를 넣고 저장하면 쓰지 않고 선택지를 띄움 ③ 저장 중 추가 입력 → 늦은 `Saved`가 `●`를 지우지 않음 ④ A 저장 직후 B로 전환 → A의 응답이 B에 영향 없음 ⑤ 3·5단계 시점의 외부 쓰기는 충돌로 감지하고 편집본·디스크본 모두 보존 (교체 직전 수 ms의 경쟁은 §6.1.2의 명시된 잔여 위험) ⑥ 저장 실패(읽기 전용, 잠김) 시 편집본 유지 + 복구 사본 생성 ⑦ 붙여넣기 연속 2회에 파일명 충돌 없음 |
-| **P3a 렌더링 확장** | Mermaid(오류 격리·줌·내보내기), KaTeX, 코드 블록 도구, 표 복사, 섹션 복사·앵커·접기, Diff 하이라이트, 미니맵/목차, 작성 중 처리, 꼬리 추적 | ① 오류 Mermaid 5개가 섞인 문서에서 나머지가 모두 정상 ② 줌한 뒤 저장한 SVG/PNG를 외부 뷰어에서 열었을 때 잘리지 않음 ③ 1MB·다이어그램 30개 문서에서 **입력 지연 < 50ms, 외부 변경 반영 < 500ms(다이어그램 캐시 적중 시)** ④ 작성 중 오류 깜빡임 없음 |
-| **P3a+ 읽기 화면 다듬기·결함 수정** (P3a 다음, P3b 전) | 아래 "P3a+ 상세" | ① `.claude/`·`.github/` 안 문서를 열면 외부 변경이 반영되고 트리 표시 정책대로 보임(`.git/`은 항상 제외) ② `other.md#h-slug` 링크로 열면 해당 제목으로 스크롤 ③ `--root <dir>` 인수가 루트로 쓰이고 `<dir>`이 문서로 열리지 않음 ④ 목차·앵커 이동 후 도착 제목 강조, 현재 제목 목차 표시(한글 제목 포함) ⑤ Mermaid 확대는 `Ctrl/Cmd+휠`일 때만, 일반 휠은 페이지 스크롤 ⑥ 본문 폭 3단계가 화면·인쇄에 같이 적용, 설정 유지 ⑦ 라이트·다크에서 테마 변수만으로 모든 색이 정해짐(하드코딩 색 0건) ⑧ 아이콘 버튼 누름 영역 24×24 이상, 모든 아이콘 버튼에 `aria-label`과 메뉴·단축키 경로 |
-| **P3b ERD** | `erDiagram` 도구, DDL → ERD(PostgreSQL·MySQL·SQLite) | 기대값 표로 검증: ① NOT NULL FK → `\|\|--o{` ② nullable FK → `\|o--o{` ③ NOT NULL UNIQUE FK → `\|\|--o\|`, nullable UNIQUE FK → `\|o--o\|` (SQLite는 PK여도 NULL 허용 가능 → 방언별 판정) ④ 복합 FK 1관계 ⑤ 자기참조 ⑥ 같은 두 테이블 사이 FK 2개 ⑦ 한글·인용 식별자 ⑧ 미지원 구문 표시 ⑨ 모호한 매핑이면 강조 기능만 꺼짐 |
-| **P4 편의·배포** | 빠른 열기, 전체 검색, 히스토리, 세션, 상태 바, 단일 인스턴스, 서명·공증, 설치기 | ① 네트워크를 끊고 **빈 캐시**에서 내장 기능(Mermaid, KaTeX 폰트, 강조, 편집기)이 각각 동작 ② Windows 두 번째 실행 → 기존 창에서 열림(미저장 확인 포함) ③ 설치·제거 후 파일 연결이 정리됨 ④ 실행 파일·설치기·런타임 다운로드 크기를 각각 실측해 기록 ⑤ 깨끗한 Mac에서 서명된 `.app` 첫 실행 |
-| **P5 확장** | 깨진 링크 검사, 백링크, Git 변경 표시, 단일 HTML 내보내기 | 1,000개 문서·총 100MB 워크스페이스에서 인덱스 초기 구축 < 10초, 변경 반영 < 1초, 검색 중 UI 응답 유지(취소 가능). 내보낸 HTML이 앱 없이 단독으로 열리고 스크립트를 포함하지 않음 |
+| **P1a 셸 검증** | macOS 통과 / Windows 미검증 | ① 정상 첫 화면·IPC 성공, 정상 화면의 CSP 위반 0건 ② 문서 내 `<script>`·`on*`·`javascript:` 링크 미실행 ③ 정상 이미지 로드 + 루트 밖(인코딩된 `..`, 심볼릭 링크)·잘못된 grant·비이미지 요청 거부 ④ 등록했지만 허용하지 않은 명령 거부, 위조 요청 ID 거부, 링크로 루트 밖 문서 열기 거부 ⑤ `window.open`·최상위 `mdlocal`·같은 호스트 비진입 경로(`/app.js` 등)·다른 포트 탐색 차단 ⑥ `.md`·`.markdown` 한글·공백 경로 콜드·웜 스타트, 웜 스타트는 기존 창이 정확히 한 번 받음 |
+| **P1b 뷰어 코어** | macOS 통과 / Windows 미검증 | ① 보던 문단 앞에 20줄 삽입·보던 블록 삭제·원자적 교체(rename)·삭제 후 100ms 재생성·타 디렉터리 rename·삭제 후 같은 바이트 재생성(Missing 해제)·2분 연속 쓰기 각각에서 앵커 블록 유지, 연속 쓰기 종료 후 1초 안에 최종본 수렴 ② frontmatter 문서에서 섹션 줄 번호가 원본과 일치 ③ CP949·UTF-8 BOM·CRLF 파일 정상 표시 ④ 인쇄·PDF에서 UI 숨김·흰 배경 |
+| **P2 편집** | macOS 통과 / Windows 미검증 | ① 무편집 왕복 저장 시 원본 바이트 동일(UTF-8, BOM, CRLF, CP949) ② CP949 표현 불가 문자 저장 시 쓰지 않고 선택지 표시 ③ 저장 중 추가 입력 → 늦은 `Saved`가 `●`를 지우지 않음 ④ A 저장 직후 B 전환 → A 응답이 B에 영향 없음 ⑤ 3·5단계 외부 쓰기 충돌 감지·편집본·디스크본 보존(교체 직전 수 ms는 §6.1.2 잔여 위험) ⑥ 저장 실패(읽기 전용·잠김) 시 편집본 유지 + 복구 사본 생성(목록·오류에 전체 경로 미노출) ⑦ 붙여넣기 연속 2회 파일명 충돌 없음 ⑧ 충돌 후 "내 변경 유지" 시 텍스트가 같고 형식(BOM·인코딩·개행)만 달라도 세션 형식으로 실제 디스크 교체·상태 바 일치 ⑨ `Dirty` 문서 삭제→재생성 시 `Missing` 배너 해제·충돌 해결·저장 가능 |
+| **P3a 렌더링 확장** | macOS 통과(원격 이미지 결정 대기) / Windows 미검증 | ① 오류 Mermaid 5개 혼재 문서에서 정상 다이어그램 모두 렌더링 ② 줌 후 저장 SVG/PNG가 원본 기준으로 잘리지 않음 ③ 1MB·다이어그램 30개 문서에서 **캐시 적중 시 UI 반영 `domMs < 500ms`**(종단 간 `wallMs`도 실측 기록, 감시 디바운스 250ms 제외 실질 `< 500ms`) 및 **편집기 입력 지연(dispatch→rAF) `p95 < 50ms`** ④ 작성 중 오류 깜빡임 없음 ⑤ 5개 내장 라이브러리 동시 실행 시 CSP 위반 0건 |
+| **P3a+ 읽기 화면 다듬기·결함 수정** | macOS 통과 / Windows 미검증 | ① `.claude/`·`.github/`·`.cursor/` 기본 표시·토글·`.git/` 항상 제외·숨김 폴더 열린 문서 외부 변경 반영, 새 루트 초기 스캔 중 1회 외부 변경 미유실 ② 하위 폴더 문서에서 복사한 `/경로#h-slug` 앵커 링크를 다른 하위 폴더 문서에서 눌러 해당 제목으로 스크롤·도착 강조, 편집 미리보기에서 줄 추가 후 섹션 원문 복사 일치 ③ `--root <dir>` 단독/파일/루트 밖 거부(§8.2 표) ④ 목차·앵커 사용자 이동 도착 강조·현재 제목 표시(한글 포함, §5.3 비충돌) ⑤ Mermaid `Ctrl/Cmd+휠` 확대 분리, 정상 렌더 상태에서 KaTeX·Mermaid 원문은 요청 시에만(오류·작성 중 예외) ⑥ 본문 폭 3단계(640/780/1080px) 화면·인쇄(`min(var(--doc-max-w), 100%)`) 공용 및 설정 유지 ⑦ `ui/app.css` `:root` 밖 하드코딩 색 0건, 라이트·다크 셸/문서 층 분리 ⑧ 아이콘 버튼 누름 영역 24×24 이상·`aria-label`·SVG만, 숨은·주요 동작의 메뉴/단축키 경로, `Cmd/Ctrl+Shift+\` 편집기 포커스 1회 동작 |
+| **P3b ERD** | macOS 통과 / Windows 미검증 | 기대값 표(§4.7): ① 일반 NOT NULL FK → `\|\|..o{` ② 일반 nullable FK → `\|o..o{` ③ NOT NULL UNIQUE 비식별 FK → `\|\|..o\|`, nullable UNIQUE 비식별 FK → `\|o..o\|`, 자식 PK 구성 식별 FK → `--`(예: PG/MySQL `\|\|--o\|`, SQLite 일반 `INT PK` `\|o--o\|`, SQLite `INTEGER PK`·`WITHOUT ROWID`·`STRICT` `\|\|--o\|`) ④ 복합 FK 1관계 및 복합 FK 진부분집합 UNIQUE(`o\|`) ⑤ 자기참조 ⑥ 두 테이블 사이 FK 2개 ⑦ 한글·인용 식별자·쉼표 SQL 타입(`NUMERIC(12, 2)`) ⑧ 미지원 구문 표시·정상 문장 보존·방언 자동 추정 ⑨ 모호 매핑 시 강조만 꺼짐, 원본 `erDiagram` 열 미지정 시 상세 안내 |
+| **P4 편의·배포** | macOS 기능·오프라인·크기 실측 통과 / 서명·공증·Windows 미검증 / 편집기 미니맵 결정 대기 | ① 네트워크 차단·빈 캐시에서 내장 기능(Mermaid, KaTeX 폰트, highlight.js, CM6) 각각 동작 ② 빠른 열기(`Cmd/Ctrl+K`), 전체 검색(요청 교체·취소 후 이전 `reqId` 결과 0건, 루트 전환 시 인덱스 폐기), 히스토리(뒤로/앞으로, 편집기 `Cmd+[`/`]` 비충돌), 세션 복원(명시 열기 우선), 복수 파일 열기 대기 목록, 상태 바 보강 ③ 편집기 미니맵 처리 확정(§12/§13 #4) ④ Windows 두 번째 실행 기존 창 열기·미저장 확인(P1a 단일 인스턴스 배포본 회귀) ⑤ 설치·제거 후 파일 연결 정리(설정·문서 확인, 실기는 Windows) ⑥ 실행 파일·설치기 크기 실측 기록 ⑦ 서명·공증 설정·안내 문서화(실제 서명·깨끗한 Mac 첫 실행은 인증서 확보 후) |
+| **P5 확장** | macOS 통과(Git 기본안 확인 필요) / Windows 미검증 | ① 1,000문서·100MB에서 인덱스 초기 구축 < 10초, 변경 반영 < 1초, 검색·구축 중 UI 응답 유지(취소 가능) ② 시험 문서 집합의 깨진 파일·깨진 앵커(`#h-…`)·루트 밖 링크·백링크·이름 변경 기대 목록 일치 ③ Git 변경 표시(**기본안, 사용자 확인 필요**, §13 #13): 작업 트리 파일 대비 `HEAD`(시스템 `git` CLI, 셸 금지·고정 인자·루트 검증·시간/출력 제한), 추가·수정·삭제 블록을 본문 우측 여백에 표시(P3a 좌측 하이라이트와 색·위치 분리), 비저장소/`git` 미설치 시 조용히 숨김, 미추적 파일 "새 파일", 대용량(>2MB)·바이너리 생략 ④ 단일 HTML 내보내기: 앱 종료·오프라인 단독 열기에서 로컬 이미지(data URI)·Mermaid(정화 SVG)·KaTeX(렌더 HTML+CSS/woff2 폰트)·라이트 기본 테마 표시, `<script>`·`mdlocal`·grant·절대 경로 미포함 |
 
-**P3a+ 상세** (유사 도구 ColaMD의 설계 원칙 조사와 Antigravity 제안 `reviews/agy-ideas-v3.2.md`에서 가져옴. P3a 완료 후 P3b 전에 한다)
-- **결함 수정**
-  - 숨김 폴더: 감시 이벤트에서 **열린 문서 경로 일치를 제외 규칙보다 먼저** 검사한다(§6.2 "열린 문서 감시" 계약). 트리는 숨김 폴더를 기본으로 숨기되 `.claude`·`.github`·`.cursor`는 보이며, "숨김 폴더 표시" 토글을 둔다. `.git/`은 항상 제외한다(§3.2).
-  - 링크 프래그먼트: 상대 `.md` 링크의 `#fragment`를 유지해 새 문서 렌더링 직후 해당 `id`로 스크롤한다(§6.4). §5.4가 복사해 주는 앵커 링크를 앱이 스스로 따라갈 수 있어야 한다.
-  - CLI `--root <dir>`: `open_queue` 인수 해석에서 `--root` 다음 토큰을 루트로 쓴다(§8.2).
-- **읽기 화면 다듬기**
-  - 목차·헤더 앵커 이동 후 도착 제목을 잠깐 강조하고, 목차에 현재 읽는 제목을 표시한다(§5.3 앵커 복원과 충돌하지 않게 사용자 이동에만).
-  - Mermaid: 휠 확대는 `Ctrl/Cmd`를 누를 때만(페이지 스크롤과 분리). KaTeX·Mermaid 원문 보기는 사용자가 요청할 때만.
-  - 본문 폭 3단계(좁게·보통·넓게, 예: 640/780/1080px). 화면과 인쇄가 같은 폭 규칙을 따르고 설정은 기기별로 저장(§6.5).
-  - 테마 변수 정리: 배경·본문·보조·흐림 글자, 테두리, 링크, 인라인 코드·코드 블록 배경, 인용 테두리·배경, 표 머리, 선택 영역, 검색 일치·현재 일치. 셸(UI)과 문서(종이) 색을 층으로 나눈다. 본문에서 따로 색을 갖는 것은 링크·인라인 코드·코드 블록만이고, 인용·목록·굵게는 막대·들여쓰기·굵기로 구분한다. 문서 안 가로선 굵기는 하나.
-  - UI 규칙: 아이콘 버튼 누름 영역 24×24 이상(보이는 아이콘은 작아도 됨, 누름 영역이 레이아웃을 바꾸지 않음), 툴팁은 페이드 없이, 아이콘은 같은 선 굵기의 SVG만(이모지·문자 아이콘 금지), 숨은 아이콘에만 있는 동작은 메뉴나 단축키로도 가능.
-- **유지하는 것**: 상태 바와 읽기|편집 전환은 없애지 않는다. 인코딩·개행·충돌 경고가 데이터 안전에 직결된다.
-
-**검색 인덱스 소유**: P4 전체 검색에서 경량 역색인(단어 → 문서·줄)을 도입하고, P5의 백링크와 깨진 링크 검사가 이를 재사용한다. 인덱스는 메모리에 두고, 감시 이벤트로 증분 갱신한다.
+**검색 인덱스 소유**: P4 전체 검색에서 경량 역색인(단어 → 문서·줄)을 도입하고, P5의 백링크와 깨진 링크 검사가 이를 재사용한다. 인덱스는 메모리에 두고, 감시 이벤트로 증분 갱신하며 루트 전환 시 즉시 폐기한다.
 
 ---
 
-## 11. 확정 사항 요약
+## 11. 확정 사항 요약 (범위 색인)
 
-| 구분 | 내용 |
+| 구분 | 범위 (상세 규칙) |
 |---|---|
-| **필수 (P1~P3)** | 작성 중 마지막 블록 처리, 꼬리 추적, 작성 중 오류 보류, 줄 대응 기반 스크롤 앵커, 인코딩·개행·BOM 보존, 섹션 앵커 복사, ERD(`erDiagram` + DDL), 표 TSV 복사, ` ```diff ` 강조, 코드 파일명 |
-| **편의 (P4)** | 빠른 열기, 전체 검색(+인덱스), 히스토리, 세션, 상태 바, `status` 배지, 단일 인스턴스, 아이콘, 서명 |
-| **확장 (P5)** | 깨진 링크 검사, 백링크, Git 변경 표시, 단일 HTML 내보내기 |
-| **범위 축소** | 미니맵은 DOM 축소 복제(대형 문서는 간이), 편집기는 CM6 단일, SVG는 텍스트 복사, ERD GUI 편집·DB 접속·DBML 제외, Linux 비공식, 자동 업데이트 제외, 오프라인 최초 설치는 별도 변형 |
+| **필수 (P1~P3)** | 셸·보안(§2.4~§2.6), 뷰어·트리·숨김 폴더(§3.2), 렌더링·수식·Mermaid·코드·표·ERD(§4), AI 작성 중·스크롤 앵커·섹션 도구·Diff 하이라이트(§5), 저장·감시·인코딩·링크·폭/테마/인쇄(§6) |
+| **편의·배포 (P4)** | 빠른 열기·전체 검색+역색인(§3.4, §10), 복수 열기 대기 목록·세션·히스토리·상태 바(§8), 단일 인스턴스·아이콘·파일 연결·서명/공증·설치기(§9), 편집기 미니맵 처리 결정(§1.2, §13 #4) |
+| **확장 (P5)** | 깨진 링크 검사, 백링크, Git 변경 표시, 단일 HTML 내보내기(§10 P5) |
+| **범위 축소** | 뷰어 미니맵은 DOM 축소 복제(대형 문서는 간이), 편집기는 CM6 단일, SVG는 텍스트 복사, ERD GUI 편집·DB 접속·DBML 제외, Linux 비공식, 자동 업데이트 제외, 오프라인 최초 설치는 별도 변형 |
 
 ---
 
 ## 12. 변경 이력
+
+### P5 확장 계약·Git 변경 표시 기본안 추가 (2026-12-03)
+
+| 변경 | 근거 |
+|---|---|
+| §2.5에 P5 명령(`get_backlinks`, `check_broken_links`, `cancel_link_check`, `git_doc_diff`, `prepare_export_html`), `export_file`의 `html` 형식, `workspace://links-updated` 이벤트 추가 | P4 역색인(`search.rs`)을 확장한 링크 그래프·백링크·깨진 링크 검사, Git HEAD 변경 표시, 스크립트 없는 단일 HTML 내보내기 계약 명문화 |
+| §10 P5 ③ 및 §13 #13에 Git 변경 표시 **기본안(사용자 확인 필요)** 기록 | 새 의존성(`libgit2` 등) 없이 시스템 `git` CLI(셸 금지·고정 인자·루트 검증·타임아웃·출력 제한)로 작업 트리 대비 `HEAD`를 계산하고, 본문 우측 여백에 표시해 P3a 좌측 변경 하이라이트와 색·위치를 분리 |
+
+### P4 편의·배포 구현 및 크기 실측 (2026-12-02)
+
+| 변경 | 근거 |
+|---|---|
+| `session_open_recent` 명령을 §2.5에 추가, `search_workspace`·`cancel_search`·`session_load`·`session_save`·`reveal_path`·`create_doc` 구현 및 4곳 등록 | 전체 경로를 JS에 노출하지 않고 최근 파일·마지막 세션을 일회성 요청 ID로 복원(§8.1·§8.2) |
+| 편집기 미니맵(§13 #4)을 "결정 필요(npm 없이 CM6 확장 번들 불가)"로 확정 기록 | `codemirror.bundle.js` 6.0.2가 내부 모듈을 노출하지 않아 `@replit/codemirror-minimap` 단일 인스턴스 공유 불가 |
+| macOS 릴리스 크기 실측 기록(§13 #12) 및 배포 설정·문서(`tauri.conf.json`, `docs/RELEASE.md`) 정비 | 실행 파일 7.71 MiB, `.app` 8.43 MiB, `.tar.gz` 5.25 MiB. 실제 서명·공증·Windows 실기는 자격 증명·환경 확보 후 진행 |
+
+### 미니맵 스크롤바 조작 강화 (2026-12-02, 사용자 요청)
+
+| 변경 | 근거 |
+|---|---|
+| §3.3 미니맵에 스크롤바 방식 조작(클릭 가운데 정렬, 뷰포트 상자/외부 연속 끌기 + pointer capture + 텍스트 선택 방지, 휠·트랙패드 본문 스크롤, 긴 문서에서 VS Code 방식 미니맵 슬라이딩으로 뷰포트 상자 항상 가시, 조작 영역 `aria-hidden`·비포커스) 명시 | 사용자가 미니맵을 사실상 스크롤바 대신 사용하므로 본문 스크롤과 동등한 조작성과 긴 문서 가시성 확보 |
+
+### A6+ Codex 기획서 검토 반영 (2026-12-02, `reviews/codex-review-v3.2.md`)
+
+| 변경 | 근거 |
+|---|---|
+| §2.5 IPC 계약 표를 실제 구현과 P4 예정 명령·이벤트로 전면 정합화, §2.2 이벤트 `docId` 범위 정정, §2.7 독립 문서 상태 및 순서 카운터(`openSeq`/`rev`/`version`/`saveGen`/`root_gen`) 정리 | 실제 구현(`save_doc_as`→`DocLoaded`, `export_file`→`{name}`, `resolve_conflict` 인자, `doc://conflict` 페이로드, 누락 명령 등)과 스펙 불일치 해소 |
+| §2.6.4 탐색 제한을 실제 시작 origin + `/`·`/index.html`로 강화 | `is_app_origin()`이 같은 호스트 다른 경로·개발 모드 다른 포트·`https://tauri.localhost`를 허용하던 문제 수정 |
+| §6.1.2 복구 목록(`RecoveryItem{id, name, date}`, `reveal_recovery`) 및 저장 오류에서 전체 파일 경로 제거 | 정상 문서 응답과 동일한 경로 비노출 보안 경계 일관성 확보 |
+| §6.2 새 루트 전환 시 감시자 먼저 등록 후 해시 재확인 + 안정된 UTF-16 BOM/CP949 인코딩 전환 허용, §6.3 무편집 저장 생략에 `diskInfo`/`mustWrite` 조건 추가 | 초기 스캔 중 1회 외부 변경 유실, UTF-16 교체 시 `WritingInProgress` 고착, "내 변경 유지" 형식 차이 저장 생략, `Dirty` 삭제→재생성 `missing` 미해제 수정 |
+| §5.4 앵커 링크 복사를 루트 기준 `/<경로>#<id>`로 통일하고 §6.4 `open_link`에서 선행 `/`를 루트 기준으로 해석, 섹션 원문 복사는 미리보기 생성 revision 텍스트 사용 | 하위 폴더 문서 간 복사 앵커 링크 깨짐과 편집 미리보기 줄 어긋남 해소 |
+| §4.7·§10 P3b ERD 규칙 정정: 식별(`--`)/비식별(`..`) 관계선 독립 판정, 복합 FK 부분 유일(`U ⊆ FK`), SQLite 일반 vs `STRICT`/`WITHOUT ROWID` PK NULL 판정, 원본 `erDiagram`·`dialect` 자동 추정·쉼표 SQL 타입 계약 명시 | Mermaid ER 문법(`--` vs `..`)과 SQL 유일성·SQLite `STRICT` 규칙 정정 |
+| §7 단축키 표에 `Cmd/Ctrl+Shift+O` 추가, 캡처 단계 앱 우선 처리(`e.code === 'Backslash'`)와 편집기 내 `Cmd+[`/`]` 들여쓰기 보존 명시 | CM6 괄호 이동(`Cmd/Ctrl+Shift+\`)·들여쓰기(`Cmd+[`/`]`) 충돌 해소 |
+| 문서 구조 정리: P3a+ 규칙을 §3.2·§4.3·§4.4·§6.4·§6.5·§8.2로 통합하고 §10은 합격 조건·OS별 상태만 유지. P3a 성능 측정 구간·P3a+ 합격 범위·P4/P5 완료 기준 보강, §14.7/§14.10 보완 | 중복 규칙 제거 및 OS별 검증 상태 명확화. §13 #8 원격 이미지는 사용자 결정 전까지 "결정 필요" 유지 |
 
 ### P3a+ 단계와 §14.10 후보 추가 (2026-12-02)
 
@@ -753,7 +847,7 @@ CodeMirror 6.0.2의 단일 ESM 배포본을 고정했다. 미니맵 0.5.2의 번
 | 1 | ~~고정할 comrak 버전과 필드 이름·타입~~ | **완료**: 1.2.0, P1a 컴파일·단위 테스트 통과 | §4.1 |
 | 2 | `yaml-rust2`의 유지보수·RustSec 상태 (대안: `saphyr`) | RustSec DB, 저장소 활동 | §1.1 |
 | 3 | ~~GHSA-7rqq-prvp-x9jh가 수정된 Mermaid 최신 패치 버전~~ | **완료**: `11.10.0` 수정(후속 11.x 공지 9건 `11.16.1` 수정) → **`11.17.2` 고정** (`ui/vendor/VENDOR.md`) | §1.2 |
-| 4 | CM6 + `@replit/codemirror-minimap` 단일 번들 생성 가능 여부(npm 없이) | CM6 6.0.2 내장 및 로컬 브라우저 로드 확인. 미니맵 0.5.2는 외부 import가 남아 P4로 이관 (§12) | §1.2 |
+| 4 | CM6 + `@replit/codemirror-minimap` 단일 번들 생성 가능 여부(npm 없이) | **결정 필요 (npm 없이 불가 확인)**: `codemirror.bundle.js` 6.0.2는 `{EditorView, basicSetup, minimalSetup}`만 공개하고 `@replit/codemirror-minimap`은 별도 `@codemirror/state`·`@codemirror/view` import를 가져 단일 인스턴스를 공유할 수 없음. 뷰어 미니맵(§3.3 스크롤바 조작)으로 대체 유지할지, npm 없는 자체 캔버스 오버레이를 둘지 제품 결정 필요 | §1.2 |
 | 5 | ~~CM6·KaTeX·highlight.js·Mermaid가 `script-src 'self'`(eval 없음)에서 동작하는지~~ | **완료(macOS)**: 실제 WKWebView 앱(`tauri.conf.json` CSP)에서 5개 라이브러리(`svg-pan-zoom` 포함) 동시 실행 시 `securitypolicyviolation` 0건 (`p3a_acceptance.py` ⑧). Windows WebView2 실기 확인 남음 | §2.6.2 |
 | 6 | Windows에서 `mdlocal` 실제 URL 동작 (`useHttpsScheme=false`로 결정) | Windows 실기 P1a 셸 | §2.4 |
 | 7 | ~~앱 명령 매니페스트와 capability로 자체 명령 제한~~ | **완료(macOS)**: 허용 안 된 명령 호출 거부 확인 | §2.6.1 |
@@ -761,7 +855,8 @@ CodeMirror 6.0.2의 단일 ESM 배포본을 고정했다. 미니맵 0.5.2의 번
 | 9 | 열린 핸들 기준 경로 재확인 API(macOS `F_GETPATH`, Windows `GetFinalPathNameByHandleW`) 적용 범위 | P1a | §2.6.3 |
 | 10 | Markdown UTI 인식(최소 지원 macOS) → `UTImportedTypeDeclarations` 필요 여부 | 깨끗한 Mac에서 파일 연결 | §9.2 |
 | 11 | Windows `ReplaceFileW` vs `MoveFileExW` 선택(권한·ACL·공유 위반 동작) | P2 저장 테스트 | §6.1.1 |
-| 12 | 실행 파일·설치기 크기 실측 ("초경량" 목표치 설정) | P4 | §9.3 |
+| 12 | 실행 파일·설치기 크기 실측 ("초경량" 목표치 설정) | **macOS 실측 완료**(2026-12-02, Apple Silicon 릴리스 미서명): 실행 파일 `7.71 MiB`(8,088,944 B), `.app` `8.43 MiB`, `.app.tar.gz` `5.25 MiB`(5,501,719 B). Windows NSIS 설치기 실측 남음 (`docs/RELEASE.md`) | §9.3 |
+| 13 | P5 Git 변경 표시 기준·표시 방식(기본안) | **기본안 구현, 사용자 확인 필요**: 작업 트리 대비 `HEAD`(시스템 `git` CLI, 셸 금지·고정 인자·타임아웃·출력 제한), 우측 여백 바/삭제 표식(P3a 좌측 하이라이트와 분리), 비저장소·`git` 미설치 시 숨김, 미추적 파일 "새 파일", >2MB·바이너리 생략. 비교 기준(`HEAD` vs 인덱스/병합 베이스) 및 표시 위치 최종 확인 필요 | §10 P5 ③ |
 
 ---
 
@@ -880,7 +975,7 @@ AI 설계 문서의 처리 흐름·상태 전이 플로차트를 따라가고 �
 - Rust는 탭마다 `DocSession`을 유지하고, 감시(§6.2)는 `경로 → docId` 맵으로 해당 탭만 재검사한다. 재검사는 감시 콜백 스레드 밖에서 하며 **활성 탭을 먼저**, 배경 탭은 동시 4개 정도로 원문·해시·상태만 갱신한다(일괄 변경 때 감시가 멈추지 않게).
 - 배경 탭의 `doc://external-change`는 `html`·`lineMap`·`changedRanges`를 `null`로 보낼 수 있다. 탭을 켤 때 **`activate_doc{docId}`**로 렌더링과, 마지막으로 보던 원문 기준 `lineMap`·`changedRanges`를 받는다.
 - 배경 탭이 `Dirty`·`Saving`이면 §2.7대로 `Conflict` 표시만 하고, 해결(§6.1.3)은 켤 때 묻는다.
-- 배경 탭으로 돌아온 응답: `save_doc` 성공은 그 탭 `●` 해제, 실패는 탭 배지 후 켤 때 표시, `paste_image`는 그 탭의 `EditorState`에 반영.
+- 배경 탭으로 돌아온 응답: `save_doc` 성공은 §2.7의 **현재 rev와 일치할 때만 `●` 해제** 규칙을 보존해 처리, 실패는 탭 배지 후 켤 때 표시, `paste_image`는 그 탭의 `EditorState`에 반영.
 - 렌더링 결과는 최근 활성 5개 탭만 메모리에 둔다. 5MB 넘는 문서의 배경 `EditorState` 보관 방식은 착수 시 실측해 정한다. §14.1 타임라인은 전체 100MB 상한을 더 둔다.
 - "작성 중"(§5.2)은 문서별로 추적하며 배경 탭의 작성 중이 활성 탭 표시에 섞이지 않는다.
 
@@ -907,7 +1002,7 @@ AI 설계 문서의 처리 흐름·상태 전이 플로차트를 따라가고 �
 | `open_in_editor` | `docId`, `line`, `editor` | — | §14.3 |
 | `close_doc` | `docId` | — | §14.5 |
 | `activate_doc` | `docId` | `{docId, html, lineMap?, changedRanges?}` | §14.5 |
-| `open_doc` 변경 | `requestId`, `allowRootSwitch` | `DocLoaded` 또는 `{alreadyOpen, docId}` 또는 `RootSwitchRequired` | §14.5 |
+| `open_doc`·`open_in_root`·`open_link` 변경 | `open_doc(requestId, allowRootSwitch)` 등 | `DocLoaded` 또는 `{alreadyOpen, docId}` 또는 `RootSwitchRequired` | §14.5 |
 
 **추가 이벤트**: `doc://timeline {docId, entry(원문 제외), replaced}`.
 
@@ -930,10 +1025,14 @@ AI 설계 문서의 처리 흐름·상태 전이 플로차트를 따라가고 �
 | §2.6.3 | §14.6 경로 정책 두 행 | 토글, 편집기 |
 | §2.7 | 탭 전환에 미저장 확인 없음. 확인은 탭 닫기·루트 전환·창 닫기 | 탭 |
 | §3.2 | 트리 클릭의 탭 동작 | 탭 |
+| §3.3 | 탭별 읽기·편집 모드 기억 | 탭 |
 | §4.4 | 플로차트 도구 연결 | 플로차트 |
 | §5.2 | 작성 중 추적을 문서별로 | 타임라인, 탭 |
 | §5.4 | "편집기에서 열기" 메뉴 | 편집기 |
+| §5.5 | 외부 변경 타임라인 연결 | 타임라인 |
+| §6.1.2 | 체크박스 토글 충돌 시 복구 사본 미생성 예외 | 토글 |
 | §6.2 | 열린 탭 문서 모두 재검사, 비동기·활성 탭 우선 | 탭 |
+| §6.4 | 링크·드롭의 탭 동작 | 탭 |
 | §7 | `Cmd/Ctrl+Shift+E`, 탭 단축키, `Ctrl+Tab` 예외 | 편집기, 탭 |
 | §8.1 | 여러 파일 → 탭, 세션 복원 우선순위 | 탭 |
 | §8.2 | 루트별 탭 목록, 편집기 선택 저장 | 탭, 편집기 |
@@ -957,7 +1056,7 @@ AI 설계 문서의 처리 흐름·상태 전이 플로차트를 따라가고 �
 | **P6c** | ① `Dirty` 탭 A ↔ 탭 B 전환 시 확인 없이 편집본·실행 취소 기록 유지 ② 배경 `Clean` 탭의 외부 변경이 표시되고 켤 때 최종본·스크롤 앵커 일치 ③ 배경 `Dirty` 탭의 외부 변경 → `Conflict` 표시, 켤 때 해결, 편집본·디스크본 보존 ④ 탭 A의 늦은 저장 응답이 탭 B에 영향 없음 ⑤ 이미 열린 `Dirty` 문서를 다시 열면 그 탭으로 이동, 편집본 유지 ⑥ 루트 밖 열기 → 탭별 확인, 하나라도 취소하면 전환 취소, 요청 ID 재사용 가능 ⑦ 20개 모두 `Dirty`면 새 탭 거부 ⑧ 다른 이름으로 저장의 루트 안/밖 동작 ⑨ 배경 탭의 작성 중이 활성 탭에 간섭 없음 ⑩ 캐시 적중 탭 전환 < 150ms(20탭·각 1MB), 캐시 밖 탭 재렌더링 시간 측정·기록 ⑪ 재실행 시 루트별 탭 목록·순서·활성 탭·스크롤 앵커 복원 ⑫ 전체 타임라인 100MB 상한 정리 ⑬ `git checkout`으로 탭 문서 20개가 한꺼번에 바뀌어도 활성 탭이 1초 안에 갱신 |
 
 ### 14.10 그 밖의 후보 (단계 미배정, 착수 전 이 절에 먼저 상세화)
-서식 있는 복사(§5.4 확장, `mdlocal`·grant 토큰 제거), 작성 완료 표시(창 제목·Dock 배지, 알림 플러그인 없음), `==하이라이트==`(comrak `extension.highlight`), 테마 CSS 파일 분리(내장 테마만, 사용자 CSS는 CSP 검토 후), 본문 폭·글꼴·집중 모드, 슬라이드쇼, Word 내보내기, 명령 팔레트, Homebrew cask·universal 빌드.
+서식 있는 복사(§5.4 확장, `mdlocal`·grant 토큰 제거), 작성 완료 표시(창 제목·Dock 배지, 알림 플러그인 없음), `==하이라이트==`(comrak `extension.highlight`), 테마 CSS 파일 분리(내장 테마만, 사용자 CSS는 CSP 검토 후), 글꼴 크기·집중 모드(본문 폭 3단계는 P3a+ 완료), 슬라이드쇼, Word 내보내기, 명령 팔레트, Homebrew cask·universal 빌드.
 
 추가 후보 (2026-12-02, `reviews/agy-ideas-v3.2.md`와 ColaMD 설계 문서 조사):
 - **읽기 고정**: 외부 변경 반영을 잠시 멈추고 "외부 변경 N건 대기 — 반영/Diff"만 표시. 감시·`diskHash` 추적과 충돌 감지는 그대로 유지.

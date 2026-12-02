@@ -8,7 +8,10 @@
   ④ 방언별 PK NULL 판정 (PostgreSQL `||--o|` vs SQLite `|o--o|`)
   ⑤ CSP 위반 0건
 """
+import atexit
 import json
+import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -16,10 +19,15 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-APP = ROOT / "src-tauri/target/debug/bundle/macos/md-viewer.app"
-REPORT = Path(tempfile.gettempdir()) / "mdv-p3b-report.json"
+APP_BIN = ROOT / (
+    "src-tauri/target/debug/md-viewer.exe"
+    if os.name == "nt"
+    else "src-tauri/target/debug/bundle/macos/md-viewer.app/Contents/MacOS/md-viewer"
+)
+REPORT = Path(tempfile.gettempdir()) / f"mdv-p3b-report-{os.getpid()}.json"
 
 results = []
+_proc = None
 
 
 def check(name, ok, detail=""):
@@ -27,15 +35,32 @@ def check(name, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}", flush=True)
 
 
-def kill_app():
-    subprocess.run(["pkill", "-f", "md-viewer.app/Contents/MacOS"], capture_output=True)
-    time.sleep(0.7)
+def stop_app():
+    """이 시험이 직접 띄운 프로세스 PID만 종료한다."""
+    global _proc
+    if _proc is not None:
+        if _proc.poll() is None:
+            try:
+                _proc.send_signal(signal.SIGTERM)
+                _proc.wait(3)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                try:
+                    _proc.kill()
+                    _proc.wait(2)
+                except OSError:
+                    pass
+        _proc = None
+
+
+atexit.register(stop_app)
 
 
 def launch(doc: Path):
-    kill_app()
+    global _proc
+    stop_app()
     REPORT.unlink(missing_ok=True)
-    subprocess.run(["open", "-n", "--env", f"MDV_SELFTEST={REPORT}", "-a", str(APP), str(doc)], check=True)
+    env = dict(os.environ, MDV_SELFTEST=str(REPORT))
+    _proc = subprocess.Popen([str(APP_BIN), str(doc)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def read_report():
@@ -159,7 +184,7 @@ def main():
         r = wait_report(lambda x: x.get("phase") == "p3b-erd", 25.0)
         if not r:
             check("p3b-erd 보고서 수신", False, "시간 초과")
-            kill_app()
+            stop_app()
             sys.exit(1)
 
         d = r.get("direct") or {}
@@ -194,7 +219,7 @@ def main():
         names = sql.get("tableNames") or []
         cards = sql.get("relCards") or []
         check(
-            "③ SQL DDL → ERD 토글(한글·인용 식별자, 복합FK 1관계, 자기참조·다중FK, 미지원 표시, 일반 SELECT 미토글)",
+            "③ SQL DDL → ERD 토글(한글·인용 식별자, 복합FK 1관계, 비식별 점선(..), 자기참조·다중FK, 미지원 표시, 일반 SELECT 미토글)",
             sql.get("plainSqlPresent") is True
             and sql.get("hasPlainSqlToggle") is False
             and sql.get("svgRendered") is True
@@ -202,14 +227,14 @@ def main():
             and "주문" in names
             and sql.get("compositeRelCols") == ["org_id", "user_id"]
             and len(cards) == 4
-            and cards.count("||--o{") == 2
-            and cards.count("|o--o{") == 2
+            and cards.count("||..o{") == 2
+            and cards.count("|o..o{") == 2
             and (sql.get("unsupCount") or 0) >= 2,
             str(sql),
         )
 
         check(
-            "④ 방언별 PK NULL 판정 (PostgreSQL ||--o| vs SQLite |o--o|)",
+            "④ 방언별 식별 PK NULL 판정 (PostgreSQL ||--o| vs SQLite |o--o|)",
             sql.get("pgCardi") == "||--o|" and sql.get("sqliteCardi") == "|o--o|",
             f"pg={sql.get('pgCardi')} sqlite={sql.get('sqliteCardi')}",
         )
@@ -217,7 +242,8 @@ def main():
         csp = r.get("cspViolations") or []
         check("⑤ CSP 위반 0건", len(csp) == 0, f"violations={csp}")
 
-        kill_app()
+        stop_app()
+        REPORT.unlink(missing_ok=True)
 
     failed = [x for x in results if not x[1]]
     print(f"\n결과: {len(results) - len(failed)}/{len(results)} 통과")

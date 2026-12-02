@@ -76,6 +76,7 @@ struct ExternalChange {
     line_map: crate::anchor::LineMap,
     changed_ranges: Vec<crate::anchor::ChangedRange>,
     text_info: fileio::TextInfo,
+    modified_at: Option<u64>,
     #[cfg(debug_assertions)]
     emitted_at: f64,
 }
@@ -94,16 +95,24 @@ struct Writing {
     active: bool,
 }
 
-/// 루트가 바뀌었을 때: 트리를 스캔해 보내고 감시자를 새 루트로 교체한다.
+/// 루트가 바뀌었을 때: 감시자를 먼저 등록하고 열린 문서 해시를 재확인한 뒤 트리를 스캔한다 (SPEC §6.2).
+/// 이렇게 해야 큰 루트를 초기 스캔하는 도중 발생한 1회 외부 변경이 유실되지 않는다.
 pub fn activate(app: &AppHandle, root: PathBuf, root_gen: u64) {
     let app = app.clone();
     std::thread::spawn(move || {
-        emit_tree(&app, &root, root_gen);
         let state = app.state::<AppState>();
         let watch = app.state::<WatchState>();
-        if let Err(e) = install_debouncer(&state, &watch.debouncer, &root, root_gen, |r| start(&app, r, root_gen)) {
-            let _ = app.emit_to("main", "workspace://status", format!("파일 감시를 시작하지 못했습니다: {e}"));
+        match install_debouncer(&state, &watch.debouncer, &root, root_gen, |r| start(&app, r, root_gen)) {
+            Ok(true) => {
+                // 초기 파일 읽기와 감시자 등록 사이의 외부 변경을 놓치지 않도록 즉시 해시 재확인
+                schedule_recheck(&app);
+            }
+            Ok(false) => return, // 이미 새 루트로 전환됨
+            Err(e) => {
+                let _ = app.emit_to("main", "workspace://status", format!("파일 감시를 시작하지 못했습니다: {e}"));
+            }
         }
+        emit_tree(&app, &root, root_gen);
     });
 }
 
@@ -240,6 +249,8 @@ fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResu
         Ok(ev) => ev,
         Err(errors) => {
             log::warn(&format!("감시 오류 {}건 → 재스캔", errors.len()));
+            app.state::<crate::search::SearchState>().invalidate();
+            let _ = app.emit_to("main", "workspace://links-updated", serde_json::json!({}));
             schedule_tree(app, root, root_gen);
             schedule_recheck(app);
             return;
@@ -248,10 +259,26 @@ fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResu
     let doc_path = current_doc(app).map(|(_, p)| p);
     let mut doc_touched = false;
     let mut tree_touched = false;
+    let mut changed_paths: Vec<PathBuf> = Vec::new();
     for ev in &events {
         let (d, t) = classify_event_paths(root, doc_path.as_deref(), show_hidden, &ev.event.paths, &ev.event.kind);
         doc_touched |= d;
         tree_touched |= t;
+        for p in &ev.event.paths {
+            if !crate::tree::is_in_git_dir(root, p)
+                && (crate::paths::is_markdown(p) || p.is_dir() || p.extension().is_none())
+            {
+                changed_paths.push(p.clone());
+            }
+        }
+    }
+    if !changed_paths.is_empty() {
+        let updated = app
+            .state::<crate::search::SearchState>()
+            .on_fs_paths(root, root_gen, show_hidden, &changed_paths);
+        if updated {
+            let _ = app.emit_to("main", "workspace://links-updated", serde_json::json!({}));
+        }
     }
     if tree_touched {
         schedule_tree(app, root, root_gen);
@@ -334,6 +361,8 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
     // 최초 1회 + 100ms 간격 최대 3회 재시도(SPEC §6.2): 불안정 읽기, 잠시 없음(삭제 후 재생성), 멀티바이트 중간 절단
     let mut decoded = None;
     let mut bytes_hash = String::new();
+    let mut prev_cp949_hash: Option<String> = None;
+    let mut stable_cp949 = false;
     for attempt in 0..4 {
         if attempt > 0 {
             std::thread::sleep(Duration::from_millis(100));
@@ -348,7 +377,23 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
                     return RecheckOutcome::Ignored; // 내용 변화 없음 또는 자기 저장
                 }
                 let d = fileio::decode(&bytes);
-                let suspicious = old_encoding == TextEncoding::Utf8 && d.info.encoding != TextEncoding::Utf8;
+                let is_utf16_bom = matches!(d.info.encoding, TextEncoding::Utf16Le | TextEncoding::Utf16Be);
+                let suspicious = if old_encoding != TextEncoding::Utf8 || d.info.encoding == TextEncoding::Utf8 || is_utf16_bom {
+                    // UTF-16 BOM은 잘린 UTF-8이 될 수 없으므로 즉시 정상 인코딩 전환으로 수락한다 (SPEC §6.2).
+                    false
+                } else if d.info.encoding == TextEncoding::Cp949 {
+                    // CP949는 1회 재읽기에서도 바이트가 동일하면 안정된 인코딩 전환으로 수락한다.
+                    if prev_cp949_hash.as_deref() == Some(h.as_str()) {
+                        stable_cp949 = true;
+                        false
+                    } else {
+                        prev_cp949_hash = Some(h.clone());
+                        true
+                    }
+                } else {
+                    // TextEncoding::Unknown (멀티바이트 중간 절단 가능성)
+                    true
+                };
                 bytes_hash = h;
                 decoded = Some(d);
                 if !suspicious {
@@ -381,7 +426,10 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
             message: "파일이 계속 바뀌는 중입니다 (마지막 정상본 표시 중)".into(),
         };
     };
-    if old_encoding == TextEncoding::Utf8 && d.info.encoding != TextEncoding::Utf8 {
+    let still_suspicious = old_encoding == TextEncoding::Utf8
+        && matches!(d.info.encoding, TextEncoding::Unknown | TextEncoding::Cp949)
+        && !(d.info.encoding == TextEncoding::Cp949 && stable_cp949);
+    if still_suspicious {
         let dirty = state.0.lock().unwrap().docs.get(&doc_id)
             .is_some_and(|doc| doc.edited_rev > doc.saved_rev);
         if !dirty {
@@ -403,6 +451,7 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
         sess.observe_disk(bytes_hash.clone(), d.text.clone(), d.info.clone(), policy);
         (m, dirty, sess.version)
     };
+    let modified_at = crate::commands::file_mtime_secs(path);
     RecheckOutcome::Changed {
         conflict: dirty,
         change: ExternalChange {
@@ -415,6 +464,7 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
             changed_ranges: line_map.changed_ranges.clone(),
             line_map,
             text_info: d.info,
+            modified_at,
             #[cfg(debug_assertions)]
             emitted_at: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -792,5 +842,80 @@ mod tests {
         let (doc_hit, tree_hit) = classify_event_paths(root, Some(&git_file), true, &[git_file.clone()], &create);
         assert!(!doc_hit, ".git/은 열린 문서라도 항상 제외");
         assert!(!tree_hit, ".git/은 show_hidden=true여도 항상 제외");
+    }
+
+    #[test]
+    fn clean_utf8_replaced_by_utf16_bom_or_stable_cp949_is_accepted() {
+        let ws = TempRoot::new();
+        let path = ws.0.join("enc.md");
+        fs::write(&path, b"# utf8\n").unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let hash = blake3::hash(&bytes).to_hex().to_string();
+        let decoded = fileio::decode(&bytes);
+
+        let state = AppState::default();
+        {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws.0.clone());
+            inner.new_doc(path.clone(), hash, decoded.text, decoded.info);
+        }
+        let watch = WatchState::default();
+
+        // 1) 정상 UTF-16LE BOM 파일로 교체 → WritingInProgress가 아니라 즉시 Changed + readOnly 반영
+        let mut utf16 = vec![0xFF, 0xFE];
+        for u in "# UTF16\r\n".encode_utf16() { utf16.extend_from_slice(&u.to_le_bytes()); }
+        fs::write(&path, &utf16).unwrap();
+        let (outcome1, _) = process_doc_event(&state, &watch, Instant::now());
+        match outcome1 {
+            RecheckOutcome::Changed { conflict: false, change } => {
+                assert_eq!(change.text_info.encoding, TextEncoding::Utf16Le);
+                assert!(change.text_info.read_only.is_some());
+            }
+            other => panic!("UTF-16LE BOM 교체가 정상 반영되지 않음: {:?}", std::mem::discriminant(&other)),
+        }
+
+        // 2) 다시 UTF-8로 복원 후, 안정된 CP949 파일로 교체 → 1회 재확인 뒤 정상 반영
+        fs::write(&path, b"# utf8 again\n").unwrap();
+        let _ = process_doc_event(&state, &watch, Instant::now());
+        let (cp, _, _) = encoding_rs::EUC_KR.encode("# 한글 CP949\r\n");
+        fs::write(&path, cp.as_ref()).unwrap();
+        let (outcome2, _) = process_doc_event(&state, &watch, Instant::now());
+        match outcome2 {
+            RecheckOutcome::Changed { conflict: false, change } => {
+                assert_eq!(change.text_info.encoding, TextEncoding::Cp949);
+                assert_eq!(change.text, "# 한글 CP949\n");
+            }
+            other => panic!("안정된 CP949 교체가 정상 반영되지 않음: {:?}", std::mem::discriminant(&other)),
+        }
+    }
+
+    #[test]
+    fn dirty_doc_deleted_then_recreated_clears_missing_and_emits_conflict() {
+        let ws = TempRoot::new();
+        let path = ws.0.join("dirty.md");
+        fs::write(&path, b"# orig\n").unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let hash = blake3::hash(&bytes).to_hex().to_string();
+        let decoded = fileio::decode(&bytes);
+
+        let state = AppState::default();
+        let doc_id = {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws.0.clone());
+            let id = inner.new_doc(path.clone(), hash, decoded.text, decoded.info);
+            inner.docs.get_mut(&id).unwrap().edited_rev = 2;
+            id
+        };
+        let watch = WatchState::default();
+
+        fs::remove_file(&path).unwrap();
+        let (o1, _) = process_doc_event(&state, &watch, Instant::now());
+        assert!(matches!(o1, RecheckOutcome::Missing { .. }));
+        assert!(state.0.lock().unwrap().docs[&doc_id].missing);
+
+        fs::write(&path, b"# recreated\n").unwrap();
+        let (o2, _) = process_doc_event(&state, &watch, Instant::now());
+        assert!(matches!(o2, RecheckOutcome::Changed { conflict: true, .. }));
+        assert!(!state.0.lock().unwrap().docs[&doc_id].missing, "재생성 시 Rust 세션의 missing 플래그가 해제되어야 함");
     }
 }

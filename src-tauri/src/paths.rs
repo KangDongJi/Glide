@@ -5,7 +5,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathDenied {
     /// 상대 경로에 허용되지 않는 구성요소(절대 경로, 드라이브 접두사 등)가 있음
     BadComponent,
@@ -41,6 +41,21 @@ pub fn resolve_existing(root: &Path, base_dir: &Path, rel: &str) -> Result<PathB
         return Err(PathDenied::OutsideRoot);
     }
     Ok(canon)
+}
+
+/// 문서 링크를 해석한다 (SPEC §5.4, §6.4).
+/// - 선행 `/`가 하나 붙은 경로(`/docs/a.md`)는 워크스페이스 루트 기준으로 해석한다.
+/// - 그 밖의 상대 경로(`a.md`, `../b.md`)는 현재 문서 폴더(`base_dir`) 기준으로 해석한다.
+/// - 둘 다 `resolve_existing`을 거쳐 현재 루트 안의 기존 파일만 허용한다(`//`·`..` 탈출 거부).
+pub fn resolve_markdown_link(root: &Path, base_dir: &Path, rel: &str) -> Result<PathBuf, PathDenied> {
+    if let Some(stripped) = rel.strip_prefix('/') {
+        if stripped.starts_with('/') || stripped.is_empty() {
+            return Err(PathDenied::BadComponent);
+        }
+        resolve_existing(root, root, stripped)
+    } else {
+        resolve_existing(root, base_dir, rel)
+    }
 }
 
 /// 이미지로 응답해도 되는 확장자와 MIME (SPEC §2.4).
@@ -125,6 +140,22 @@ mod tests {
     fn component_prefix_is_not_string_prefix() {
         assert!(!is_within(Path::new("/a/b"), Path::new("/a/bc/file")));
         assert!(is_within(Path::new("/a/b"), Path::new("/a/b/c/file")));
+    }
+
+    #[test]
+    fn markdown_link_supports_root_relative_and_denies_escape() {
+        let root = tmp_root("mdlink");
+        fs::write(root.join("docs/a.md"), b"# a").unwrap();
+        fs::write(root.join("docs/b.md"), b"# b").unwrap();
+        let docs = root.join("docs");
+        // 하위 폴더(docs/b.md)에서 루트 기준 복사 링크(/docs/a.md)와 문서 기준 링크(a.md) 모두 해석
+        assert!(resolve_markdown_link(&root, &docs, "/docs/a.md").unwrap().ends_with("docs/a.md"));
+        assert!(resolve_markdown_link(&root, &docs, "a.md").unwrap().ends_with("docs/a.md"));
+        // 루트 밖 탈출·이중 슬래시·OS 절대 경로는 차단
+        let docs_root = docs.canonicalize().unwrap();
+        assert_eq!(resolve_markdown_link(&docs_root, &docs_root, "/../secret.png"), Err(PathDenied::OutsideRoot));
+        assert_eq!(resolve_markdown_link(&root, &docs, "//server/share/a.md"), Err(PathDenied::BadComponent));
+        assert_eq!(resolve_markdown_link(&root, &docs, "/etc/hosts"), Err(PathDenied::NotFound));
     }
 }
 

@@ -922,6 +922,40 @@ const Diagram = (() => {
     return card;
   }
 
+  /** 단일 HTML 내보내기용: 라이트(인쇄용) 테마 기준 정화 SVG 문자열을 반환한다 (SPEC §10 P5 ④). */
+  async function renderLightSvgForExport(card) {
+    if (!card) return '';
+    const src = (card.dataset.src || '').trim();
+    if (!src) return '';
+    if (effectiveTheme() === 'light' && card._origSvg) {
+      return buildStandaloneSvg(card._origSvg, card._origBox || { x: 0, y: 0, width: 600, height: 400 }, null);
+    }
+    const key = cacheKey(src, 'light');
+    const hit = cacheGet(key);
+    if (hit) {
+      return buildStandaloneSvg(hit.svgText, hit.box, null);
+    }
+    const curTheme = effectiveTheme();
+    if (!ensureMermaid('light', true)) {
+      return card._origSvg ? buildStandaloneSvg(card._origSvg, card._origBox, null) : '';
+    }
+    const id = `mdv-mhtml-${++uidCounter}`;
+    try {
+      const res = await window.mermaid.render(id, src);
+      const tpl = document.createElement('template');
+      tpl.innerHTML = res.svg;
+      const svgEl = tpl.content.querySelector('svg');
+      const box = svgEl ? parseViewBox(svgEl) : (card._origBox || { x: 0, y: 0, width: 600, height: 400 });
+      cacheSet(key, { svgText: res.svg, box });
+      return buildStandaloneSvg(res.svg, box, null);
+    } catch {
+      return card._origSvg ? buildStandaloneSvg(card._origSvg, card._origBox, null) : '';
+    } finally {
+      document.getElementById('d' + id)?.remove();
+      ensureMermaid(curTheme, true);
+    }
+  }
+
   return {
     renderAll,
     flushDeferred,
@@ -930,6 +964,7 @@ const Diagram = (() => {
     resetCardZoom,
     ensurePanZoom,
     exportSnapshot,
+    renderLightSvgForExport,
     renderErdCard,
     createStandaloneCard,
     mountError,

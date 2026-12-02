@@ -169,6 +169,10 @@ const DocTree = (() => {
         row.appendChild(dot);
       }
       row.addEventListener('click', () => { focusRel = n.rel; activate(n.rel, !!n.dir); });
+      row.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        showContextMenu(e.clientX, e.clientY, n);
+      });
       li.appendChild(row);
       if (n.dir && open) li.appendChild(list(n.children, q, depth + 1));
       ul.appendChild(li);
@@ -190,6 +194,56 @@ const DocTree = (() => {
     return svg;
   }
 
+  function closeContextMenu() {
+    const m = document.getElementById('treeCtxMenu');
+    if (m) m.hidden = true;
+  }
+
+  function showContextMenu(x, y, node) {
+    const m = document.getElementById('treeCtxMenu');
+    if (!m) return;
+    const dirRel = node.dir ? node.rel : (node.rel.includes('/') ? node.rel.slice(0, node.rel.lastIndexOf('/')) : '');
+    const items = [
+      { label: 'Finder/탐색기에서 보기', action: () => invoke('reveal_path', { rel: node.rel }).catch((e) => setStatus(errText(e))) },
+      { label: '상대 경로 복사', action: () => navigator.clipboard?.writeText(node.rel).then(() => setStatus(`상대 경로 복사: ${node.rel}`)).catch(() => {}) },
+      { label: '여기에 새 문서 만들기', action: () => {
+        const raw = window.prompt('새 문서 이름 (.md 생략 가능)', 'untitled.md');
+        if (raw && raw.trim()) {
+          Editing.transition(() => loadDoc('create_doc', { dirRel, name: raw.trim() }, raw.trim()));
+        }
+      } },
+    ];
+    m.replaceChildren();
+    for (const it of items) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'app-menu-item';
+      b.setAttribute('role', 'menuitem');
+      b.textContent = it.label;
+      b.onclick = () => { closeContextMenu(); it.action(); };
+      m.appendChild(b);
+    }
+    m.hidden = false;
+    m.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
+    m.style.top = `${Math.min(y, window.innerHeight - 130)}px`;
+  }
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#treeCtxMenu')) closeContextMenu();
+  });
+
+  function allFiles() {
+    const out = [];
+    const walk = (nodes) => {
+      for (const n of nodes || []) {
+        if (n.dir) walk(n.children);
+        else out.push({ rel: n.rel, name: n.name, title: n.title || '', status: n.status || '' });
+      }
+    };
+    if (data?.nodes) walk(data.nodes);
+    return out;
+  }
+
   function initResize() {
     const handle = document.getElementById('sideResize');
     const layout = document.getElementById('layout');
@@ -201,7 +255,9 @@ const DocTree = (() => {
       };
       const up = () => {
         handle.removeEventListener('pointermove', move);
-        try { localStorage.setItem('mdv.sideWidth', layout.style.getPropertyValue('--side-w')); } catch {}
+        const w = layout.style.getPropertyValue('--side-w');
+        try { localStorage.setItem('mdv.sideWidth', w); } catch {}
+        if (typeof P4 !== 'undefined') P4.saveSession({ sideWidth: w });
       };
       handle.addEventListener('pointermove', move);
       handle.addEventListener('pointerup', up, { once: true });
@@ -212,5 +268,5 @@ const DocTree = (() => {
     } catch {}
   }
 
-  return { init, setData, setActive, setShowHidden, toggleShowHidden, isShowHidden: () => showHidden };
+  return { init, setData, setActive, setShowHidden, toggleShowHidden, isShowHidden: () => showHidden, allFiles };
 })();

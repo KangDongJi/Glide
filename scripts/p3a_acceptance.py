@@ -12,7 +12,10 @@
   ⑨ 변경 내역 하이라이트(§5.5)·꼬리 추적(§5.2)·작성 중 마지막 블록 유예 및 오류 깜빡임 없음(SPEC §10 P3a ④)
   ⑩ 1MB·다이어그램 30개 문서에서 캐시 적중 외부 변경 반영 < 500ms(SPEC §10 P3a ③)
 """
+import atexit
 import json
+import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -20,10 +23,15 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-APP = ROOT / "src-tauri/target/debug/bundle/macos/md-viewer.app"
-REPORT = Path(tempfile.gettempdir()) / "mdv-p3a-report.json"
+APP_BIN = ROOT / (
+    "src-tauri/target/debug/md-viewer.exe"
+    if os.name == "nt"
+    else "src-tauri/target/debug/bundle/macos/md-viewer.app/Contents/MacOS/md-viewer"
+)
+REPORT = Path(tempfile.gettempdir()) / f"mdv-p3a-report-{os.getpid()}.json"
 
 results = []
+_proc = None
 
 
 def check(name, ok, detail=""):
@@ -31,15 +39,45 @@ def check(name, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}", flush=True)
 
 
-def kill_app():
-    subprocess.run(["pkill", "-f", "md-viewer.app/Contents/MacOS"], capture_output=True)
-    time.sleep(0.7)
+def stop_app():
+    """이 시험이 직접 띄운 프로세스 PID만 종료한다."""
+    global _proc
+    if _proc is not None:
+        if _proc.poll() is None:
+            try:
+                _proc.send_signal(signal.SIGTERM)
+                _proc.wait(3)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                try:
+                    _proc.kill()
+                    _proc.wait(2)
+                except OSError:
+                    pass
+        _proc = None
+
+
+atexit.register(stop_app)
 
 
 def launch(doc: Path):
-    kill_app()
+    global _proc
+    stop_app()
     REPORT.unlink(missing_ok=True)
-    subprocess.run(["open", "-n", "--env", f"MDV_SELFTEST={REPORT}", "-a", str(APP), str(doc)], check=True)
+    env = dict(os.environ, MDV_SELFTEST=str(REPORT))
+    _proc = subprocess.Popen([str(APP_BIN), str(doc)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    bring_to_front(_proc.pid)
+
+
+def bring_to_front(pid: int):
+    """직접 실행한 앱은 다른 창 뒤에 열릴 수 있고, 가려진 WKWebView는 requestAnimationFrame을 멈춘다.
+    ⑪(입력 지연)·⑫(미니맵)처럼 rAF에 기대는 시험이 환경에 따라 실패하지 않도록 띄운 프로세스만 앞으로 가져온다."""
+    if sys.platform != "darwin":
+        return
+    script = f'tell application "System Events" to set frontmost of (first process whose unix id is {pid}) to true'
+    for _ in range(20):
+        time.sleep(0.25)
+        if subprocess.run(["osascript", "-e", script], capture_output=True).returncode == 0:
+            return
 
 
 def read_report():
@@ -178,7 +216,7 @@ def main():
         r = wait_report(lambda x: x.get("phase") == "p3a-core", 30.0)
         if not r:
             check("p3a-core 보고서 수신", False, "시간 초과")
-            kill_app()
+            stop_app()
             return finish()
 
         code = r.get("code") or {}
@@ -285,18 +323,64 @@ def main():
         if r_init.get("phase") != "ready":
             check("⑪ 1MB·30다이어그램 초기 로드", False, f"초기 로드 실패: {r_init}")
         else:
-            # 외부 변경 1건 추가 → 30개 다이어그램 모두 캐시 적중, 반영 < 500ms
+            il = r_init.get("inputLatency") or {}
+            p95_ms = il.get("p95Ms")
+            check("⑪-a 1MB·다이어그램 30개 편집기 입력 지연 p95 < 50ms (SPEC §10 P3a ③)",
+                  p95_ms is not None and p95_ms < 50,
+                  f"size={perf_bytes//1024}KB median={il.get('medianMs')}ms p95={p95_ms}ms max={il.get('maxMs')}ms")
+
+            # 외부 변경 1건 추가 → 30개 다이어그램 모두 캐시 적중, UI 반영 domMs < 500ms (종단 간 wallMs 별도 기록)
             perf_doc.write_text(perf_text + "\n마지막에 추가한 한 줄.\n", encoding="utf-8")
             stop_t = time.time()
             r_chg = wait_report(lambda x: x.get("phase") == "change" and x.get("changes", 0) >= 1, 10.0) or {}
             stats = r_chg.get("stats") or {}
             dom_ms = r_chg.get("domMs")
             wall_ms = round((r_chg["renderedAt"] - stop_t) * 1000) if isinstance(r_chg.get("renderedAt"), (int, float)) else None
-            check("⑪ 1MB·다이어그램 30개 외부 변경 반영 < 500ms (캐시 적중, SPEC §10 P3a ③)",
+            check("⑪-b 1MB·다이어그램 30개 외부 변경 UI 반영 < 500ms (캐시 적중, SPEC §10 P3a ③)",
                   stats.get("cacheHits") == 30 and dom_ms is not None and dom_ms < 500 and (wall_ms is not None and wall_ms < 1000),
                   f"size={perf_bytes//1024}KB init={r_init.get('initialMs')}ms cacheHits={stats.get('cacheHits')}/30 dom={dom_ms}ms wall={wall_ms}ms")
 
-        kill_app()
+        # --- 4. p3a-minimap.md (2단계: 미니맵 스크롤바 조작 — 클릭 가운데 정렬, 끌기, 휠, 긴 문서 가시성, 접근성) ---
+        mm_doc = ws / "p3a-minimap.md"
+        mm_sections = ["# 미니맵 긴 문서 스크롤 시험\n\n"]
+        for i in range(1, 75):
+            mm_sections.append(f"## 섹션 {i}\n\n")
+            mm_sections.append(
+                f"섹션 {i}의 본문 문단입니다. 미니맵이 패널 높이보다 훨씬 길어지도록 충분한 분량을 채워 "
+                "VS Code 방식 슬라이딩과 뷰포트 상자 가시성, 클릭 가운데 정렬, 연속 끌기, 휠 스크롤을 검증합니다.\n\n"
+            )
+            mm_sections.append(f"```text\nline {i}-1\nline {i}-2\nline {i}-3\nline {i}-4\n```\n\n")
+        mm_doc.write_text("".join(mm_sections), encoding="utf-8")
+        launch(mm_doc)
+        r_mm = wait_report(lambda x: x.get("phase") == "p3a-minimap", 25.0) or {}
+        if r_mm.get("phase") != "p3a-minimap":
+            check("⑫ 미니맵 스크롤바 조작 보고서 수신", False, f"시간 초과: {r_mm}")
+        else:
+            a11y = r_mm.get("a11y") or {}
+            ld = r_mm.get("longDoc") or {}
+            ck = r_mm.get("click") or {}
+            dg = r_mm.get("drag") or {}
+            wh = r_mm.get("wheel") or {}
+            csp_mm = r_mm.get("cspViolations") or []
+            check("⑫ 미니맵 스크롤바 조작(클릭 가운데 정렬·연속 끌기·휠·긴 문서 가시성·꼬리 추적 해제·접근성, SPEC §3.3)",
+                  a11y.get("surfaceAriaHidden") is True
+                  and a11y.get("cloneInert") is True
+                  and a11y.get("focusableInSurface") == 0
+                  and ld.get("vpVisibleAtBottom") is True
+                  and ld.get("trackShiftedAtBottom") is True
+                  and ck.get("clickCenteredOk") is True
+                  and dg.get("draggingDuringHold") is True
+                  and dg.get("draggingAfterUp") is False
+                  and dg.get("outsideDragContinuous") is True
+                  and dg.get("thumbDragContinuous") is True
+                  and dg.get("tailAutoDisabledOnDragUp") is True
+                  and wh.get("prevented") is True
+                  and (wh.get("wheelDelta") or 0) >= 200
+                  and len(csp_mm) == 0,
+                  f"click={ck} drag={dg} wheel={wh} long={ld} a11y={a11y} csp={len(csp_mm)}")
+
+        stop_app()
+        REPORT.unlink(missing_ok=True)
     finish()
 
 

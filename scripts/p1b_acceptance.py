@@ -10,8 +10,10 @@
 사용법: python3 -I scripts/p1b_acceptance.py [--burst-seconds 120]
 """
 import argparse
+import atexit
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -19,11 +21,16 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-APP = ROOT / "src-tauri/target/debug/bundle/macos/md-viewer.app"
+APP_BIN = ROOT / (
+    "src-tauri/target/debug/md-viewer.exe"
+    if os.name == "nt"
+    else "src-tauri/target/debug/bundle/macos/md-viewer.app/Contents/MacOS/md-viewer"
+)
 WS = ROOT / "fixtures/p1b/workspace"
-REPORT = Path(tempfile.gettempdir()) / "mdv-p1b-report.json"
+REPORT = Path(tempfile.gettempdir()) / f"mdv-p1b-report-{os.getpid()}.json"
 
 results = []
+_proc = None
 
 
 def check(name, ok, detail=""):
@@ -31,15 +38,32 @@ def check(name, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}")
 
 
-def kill_app():
-    subprocess.run(["pkill", "-f", "md-viewer.app/Contents/MacOS"], capture_output=True)
-    time.sleep(0.8)
+def stop_app():
+    """이 시험이 직접 실행한 앱 프로세스 PID만 종료한다 (사용자의 일반 앱은 건드리지 않음)."""
+    global _proc
+    if _proc is not None:
+        if _proc.poll() is None:
+            try:
+                _proc.send_signal(signal.SIGTERM)
+                _proc.wait(3)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                try:
+                    _proc.kill()
+                    _proc.wait(2)
+                except OSError:
+                    pass
+        _proc = None
+
+
+atexit.register(stop_app)
 
 
 def launch(doc: Path):
-    kill_app()
+    global _proc
+    stop_app()
     REPORT.unlink(missing_ok=True)
-    subprocess.run(["open", "-n", "--env", f"MDV_SELFTEST={REPORT}", "-a", str(APP), str(doc)], check=True)
+    env = dict(os.environ, MDV_SELFTEST=str(REPORT))
+    _proc = subprocess.Popen([str(APP_BIN), str(doc)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def read_report():
@@ -251,7 +275,8 @@ def main():
             detail += f" fm={rep.get('frontmatterTable')}"
         check(f"⑤ {name} 표시", ok, detail)
 
-    kill_app()
+    stop_app()
+    REPORT.unlink(missing_ok=True)
     finish()
 
 

@@ -21,8 +21,12 @@ pub struct DocSession {
     pub save_gen: u64,
     pub last_save: Option<(std::time::Instant, String)>,
     pub info: crate::fileio::TextInfo,
+    /// 마지막으로 확인한 디스크 원본 파일의 실제 형식 (keepMine 시 형식 차이 판별용, SPEC §2.7, §6.3)
+    pub disk_info: crate::fileio::TextInfo,
     /// 감시자가 파일 삭제/이름 변경을 감지한 상태인지 (같은 바이트 재생성 시 Missing 해제용)
     pub missing: bool,
+    /// 충돌 해결("내 변경 유지") 등으로 내용·형식과 무관하게 디스크 덮어쓰기가 필요한지
+    pub must_write: bool,
 }
 
 /// 디스크에서 읽은 새 내용을 세션에 반영할 때, 저장 형식(`info`)을 바꿀지 정한다.
@@ -45,11 +49,13 @@ impl DocSession {
     pub fn observe_disk(&mut self, hash: String, text: String, info: crate::fileio::TextInfo, policy: InfoPolicy) {
         self.disk_hash = hash;
         self.text = text;
+        self.disk_info = info.clone();
         self.last_save = None;
         self.missing = false;
         self.version += 1;
         if policy == InfoPolicy::AdoptDisk {
             self.info = info;
+            self.must_write = false;
         }
     }
 }
@@ -129,8 +135,9 @@ impl Inner {
         let id = self.next_doc_id;
         // 전환을 확인한 뒤에는 새 문서만 활성 상태로 유지한다.
         self.docs.clear();
+        let disk_info = info.clone();
         self.docs.insert(id, DocSession {
-            path, disk_hash, text, info,
+            path, disk_hash, text, info, disk_info,
             gate: Default::default(),
             saves: Default::default(),
             saved_rev: 0,
@@ -139,6 +146,7 @@ impl Inner {
             version: 0,
             last_save: None,
             missing: false,
+            must_write: false,
         });
         id
     }
@@ -175,9 +183,9 @@ mod tests {
     fn session(bytes: &[u8]) -> DocSession {
         let d = decode(bytes);
         DocSession {
-            path: PathBuf::from("/w/a.md"), disk_hash: "h0".into(), text: d.text, info: d.info,
+            path: PathBuf::from("/w/a.md"), disk_hash: "h0".into(), text: d.text, disk_info: d.info.clone(), info: d.info,
             gate: Default::default(), saves: Default::default(),
-            saved_rev: 0, edited_rev: 0, save_gen: 0, version: 0, last_save: None, missing: false,
+            saved_rev: 0, edited_rev: 0, save_gen: 0, version: 0, last_save: None, missing: false, must_write: false,
         }
     }
 

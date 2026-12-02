@@ -4,6 +4,7 @@
 mod edit;
 mod erd;
 mod export;
+mod gitdiff;
 mod paste;
 mod save;
 mod anchor;
@@ -14,6 +15,8 @@ mod open_queue;
 mod paths;
 mod protocol;
 mod render;
+mod search;
+mod session;
 mod state;
 mod tree;
 mod watcher;
@@ -36,6 +39,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .manage(watcher::WatchState::default())
+        .manage(search::SearchState::default())
         .register_uri_scheme_protocol("mdlocal", protocol::handle)
         .invoke_handler(tauri::generate_handler![
             commands::app_ready,
@@ -45,6 +49,7 @@ fn main() {
             edit::save_doc,
             edit::save_doc_as,
             edit::recover_doc,
+            edit::reveal_recovery,
             edit::resolve_conflict,
             edit::paste_image,
             export::copy_png,
@@ -54,32 +59,73 @@ fn main() {
             commands::open_folder,
             commands::open_in_root,
             commands::set_show_hidden,
+            commands::reveal_path,
+            commands::create_doc,
             commands::pick_folder,
             commands::pick_open,
             commands::open_external,
             commands::print_doc,
+            search::search_workspace,
+            search::cancel_search,
+            session::session_load,
+            session::session_save,
+            session::session_open_recent,
+            search::get_backlinks,
+            search::check_broken_links,
+            search::cancel_link_check,
+            gitdiff::git_doc_diff,
+            export::prepare_export_html,
             commands::debug_report,
             commands::debug_unpermitted,
         ])
         .setup(|app| {
-            // 창을 코드로 만들어 탐색 제한을 건다 (SPEC §2.6.4): UI 진입점 origin 외에는 이동 금지.
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            // 창을 코드로 만들어 탐색 제한을 건다 (SPEC §2.6.4): 실제 앱 진입 origin과 `/`·`/index.html`만 허용.
+            let dev_url = app.config().build.dev_url.clone();
+            let saved_bounds = session::load_window_bounds(app.handle());
+            let mut wb = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("md-viewer")
-                .inner_size(1200.0, 800.0)
+                .inner_size(
+                    saved_bounds.as_ref().map_or(1200.0, |b| b.width as f64),
+                    saved_bounds.as_ref().map_or(800.0, |b| b.height as f64),
+                )
                 .min_inner_size(640.0, 400.0)
-                .on_navigation(|url| is_app_origin(url))
+                .on_navigation(move |url| is_app_origin(url, dev_url.as_ref(), tauri::is_dev()))
                 // 새 창(window.open, target=_blank)은 모두 차단 (SPEC §2.6.4)
-                .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
-                .build()?;
+                .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny);
+            if let Some(ref b) = saved_bounds {
+                wb = wb.position(b.x as f64, b.y as f64);
+            }
+            wb.build()?;
             open_queue::push_args(app.handle(), std::env::args(), None);
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
-                // 폴더면 루트 전환, 아니면 첫 번째 Markdown 파일만 연다 (나머지 대기 목록은 P4)
-                if let Some(p) = paths.iter().find(|p| p.is_dir() || paths::is_markdown(p)) {
-                    open_queue::push(window.app_handle(), p.clone());
+            match event {
+                WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+                    // 폴더가 있으면 첫 폴더로 루트 전환, 아니면 드롭된 모든 Markdown 파일을 열기 대기열에 등록 (SPEC §8.1)
+                    if let Some(dir) = paths.iter().find(|p| p.is_dir()) {
+                        open_queue::push(window.app_handle(), dir.clone());
+                    } else {
+                        for p in paths.iter().filter(|p| paths::is_markdown(p)) {
+                            open_queue::push(window.app_handle(), p.clone());
+                        }
+                    }
                 }
+                WindowEvent::CloseRequested { .. } => {
+                    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) {
+                        let scale = window.scale_factor().unwrap_or(1.0);
+                        session::save_window_bounds(
+                            window.app_handle(),
+                            session::WindowBounds {
+                                x: (pos.x as f64 / scale).round() as i32,
+                                y: (pos.y as f64 / scale).round() as i32,
+                                width: (size.width as f64 / scale).round() as u32,
+                                height: (size.height as f64 / scale).round() as u32,
+                            },
+                        );
+                    }
+                }
+                _ => {}
             }
         })
         .build(tauri::generate_context!())
@@ -98,14 +144,62 @@ fn main() {
     });
 }
 
-/// 앱 UI origin인지 (SPEC §2.4). 번들: macOS `tauri://localhost/`, Windows `http://tauri.localhost/`.
-/// `cargo tauri dev`는 정적 frontendDist를 내장 개발 서버(127.0.0.1/localhost)로 제공하므로 개발 실행에서만 허용한다.
-/// 경로는 보지 않는다 (진입 URL은 `/`로 정규화될 수 있음). `mdlocal` 등 다른 스킴으로의 최상위 탐색은 거부.
-fn is_app_origin(url: &tauri::Url) -> bool {
-    match (url.scheme(), url.host_str()) {
-        ("tauri", Some("localhost")) => true,
-        ("http" | "https", Some("tauri.localhost")) => true,
-        ("http", Some("127.0.0.1" | "localhost")) => tauri::is_dev(),
+/// 앱 UI 진입점인지 검사한다 (SPEC §2.4, §2.6.4).
+/// - 번들: macOS `tauri://localhost` (포트 없음), Windows `http://tauri.localhost` (포트 없음, `useHttpsScheme=false`).
+/// - 개발 모드(`is_dev == true`): `dev_url`의 스킴·호스트·포트가 정확히 일치할 때만 허용.
+/// - 경로는 UI 진입점(`/` 또는 `/index.html`)만 허용한다. 같은 호스트의 다른 자원(`/app.js`), 다른 포트, `mdlocal` 등은 차단.
+fn is_app_origin(url: &tauri::Url, dev_url: Option<&tauri::Url>, is_dev: bool) -> bool {
+    if !matches!(url.path(), "/" | "/index.html") {
+        return false;
+    }
+    let bundled_ok = match (url.scheme(), url.host_str(), url.port()) {
+        ("tauri", Some("localhost"), None) => true,
+        ("http", Some("tauri.localhost"), None) => true,
         _ => false,
+    };
+    if bundled_ok {
+        return true;
+    }
+    if is_dev {
+        if let Some(dev) = dev_url {
+            return url.scheme() == dev.scheme()
+                && url.host_str() == dev.host_str()
+                && url.port_or_known_default() == dev.port_or_known_default();
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn navigation_allows_only_app_entry_origin_and_path() {
+        let u = |s: &str| tauri::Url::parse(s).unwrap();
+        let dev = u("http://127.0.0.1:1420");
+
+        // 번들 진입점 허용
+        assert!(is_app_origin(&u("tauri://localhost/"), None, false));
+        assert!(is_app_origin(&u("tauri://localhost/index.html"), None, false));
+        assert!(is_app_origin(&u("http://tauri.localhost/"), None, false));
+        assert!(is_app_origin(&u("http://tauri.localhost/index.html"), None, false));
+
+        // 같은 호스트의 다른 자원·https·포트·mdlocal·외부 URL 차단
+        assert!(!is_app_origin(&u("tauri://localhost/app.js"), None, false));
+        assert!(!is_app_origin(&u("tauri://localhost/vendor/katex/katex.min.js"), None, false));
+        assert!(!is_app_origin(&u("http://tauri.localhost/app.js"), None, false));
+        assert!(!is_app_origin(&u("https://tauri.localhost/"), None, false));
+        assert!(!is_app_origin(&u("tauri://localhost:8080/"), None, false));
+        assert!(!is_app_origin(&u("mdlocal://localhost/grant/a.png"), None, false));
+        assert!(!is_app_origin(&u("http://127.0.0.1:1420/"), Some(&dev), false));
+        assert!(!is_app_origin(&u("https://example.com/"), None, false));
+
+        // 개발 모드: 설정된 dev_url의 스킴·호스트·포트 + 진입 경로만 허용
+        assert!(is_app_origin(&u("http://127.0.0.1:1420/"), Some(&dev), true));
+        assert!(is_app_origin(&u("http://127.0.0.1:1420/index.html"), Some(&dev), true));
+        assert!(!is_app_origin(&u("http://127.0.0.1:1420/app.js"), Some(&dev), true));
+        assert!(!is_app_origin(&u("http://127.0.0.1:9999/"), Some(&dev), true));
+        assert!(!is_app_origin(&u("http://localhost:1420/"), Some(&dev), true));
     }
 }

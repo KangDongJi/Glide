@@ -39,6 +39,9 @@
   --important:#8a55e0;
   --warning:#b7791f;
   --caution:#d0443a;
+  --git-add:#0d9488;
+  --git-mod:#2563eb;
+  --git-del:#e11d48;
   --shadow:0 10px 30px rgba(26,27,43,.12);
   --shadow-sm:0 1px 2px rgba(26,27,43,.14);
   --backdrop:rgba(8,8,16,.48);
@@ -106,6 +109,9 @@
     --important:#b48cff;
     --warning:#f0b14a;
     --caution:#ff7a6b;
+    --git-add:#2dd4bf;
+    --git-mod:#60a5fa;
+    --git-del:#fb7185;
     --shadow:0 14px 40px rgba(0,0,0,.45);
     --shadow-sm:0 1px 2px rgba(0,0,0,.32);
     --backdrop:rgba(4,4,10,.62);
@@ -149,6 +155,9 @@
   --important:#b48cff;
   --warning:#f0b14a;
   --caution:#ff7a6b;
+  --git-add:#2dd4bf;
+  --git-mod:#60a5fa;
+  --git-del:#fb7185;
   --shadow:0 14px 40px rgba(0,0,0,.45);
   --shadow-sm:0 1px 2px rgba(0,0,0,.32);
   --backdrop:rgba(4,4,10,.62);
@@ -450,8 +459,14 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .toc-link{display:block;width:100%;text-align:left;padding:4px 8px;font-size:12px;line-height:1.4;color:var(--doc-text-secondary);border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .toc-link:hover{background:var(--accent-soft);color:var(--doc-text)}
 .toc-link.active{background:var(--accent-soft);color:var(--accent);font-weight:600;box-shadow:inset 2px 0 0 var(--accent)}
-.minimap-pane{position:relative;overflow:hidden;cursor:pointer;padding:6px}
-.minimap-viewport{position:absolute;left:4px;right:4px;top:0;height:40px;background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:6px;pointer-events:none;z-index:2}
+.minimap-pane{position:relative;overflow:hidden;padding:0;user-select:none;-webkit-user-select:none}
+.minimap-surface{position:relative;width:100%;height:100%;overflow:hidden;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+.minimap-surface.dragging{cursor:grabbing}
+.minimap-track{position:relative;padding:6px;will-change:transform;pointer-events:none}
+.minimap-viewport{position:absolute;left:4px;right:4px;top:0;height:40px;background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:6px;pointer-events:auto;cursor:grab;z-index:2}
+.minimap-viewport:hover{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+.minimap-surface.dragging .minimap-viewport{cursor:grabbing;background:color-mix(in srgb,var(--accent) 28%,transparent);border-color:var(--accent)}
+body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;cursor:grabbing!important}
 .minimap-dom{transform:scale(.22);transform-origin:top left;width:454%;pointer-events:none;opacity:.75;user-select:none}
 .minimap-simple{display:flex;flex-direction:column;gap:3px;pointer-events:none}
 .mm-bar{height:4px;width:85%;border-radius:2px;background:color-mix(in srgb,var(--doc-text-muted) 30%,transparent)}
@@ -534,6 +549,69 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 #choiceButtons button{border-color:var(--doc-border-strong);height:30px;padding:0 14px;color:var(--doc-text)}
 #choiceButtons button:first-child{order:99;border:0;color:var(--on-accent);background:linear-gradient(135deg,var(--accent),var(--accent-2))}
 
+/* ---------- P4 빠른 열기 · 전체 검색 · 대기 목록 · 트리 메뉴 (테마 변수만 사용) ---------- */
+.open-queue{border-bottom:1px solid var(--doc-border);padding:6px 8px;background:var(--shell-panel)}
+.open-queue-head{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:600;color:var(--doc-text-muted);margin-bottom:4px}
+.open-queue-list{display:flex;flex-direction:column;gap:2px;max-height:110px;overflow-y:auto}
+.queue-item{text-align:left;padding:3px 6px;border-radius:5px;font-size:12px;color:var(--doc-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.queue-item:hover{background:var(--accent-soft);color:var(--accent)}
+
+.p4-modal{width:min(620px,calc(100vw - 32px));max-height:min(74vh,640px);padding:0;overflow:hidden;background:var(--shell-elev);color:var(--doc-text);border:1px solid var(--doc-border);border-radius:12px;box-shadow:var(--shadow)}
+.p4-modal::backdrop{background:var(--backdrop);backdrop-filter:blur(2px)}
+.p4-modal[open]{display:flex;flex-direction:column}
+.p4-search-modal{width:min(760px,calc(100vw - 32px))}
+.p4-modal-head{display:flex;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid var(--doc-border);background:var(--shell-panel)}
+.p4-modal-input{flex:1;min-width:0;padding:7px 10px;font-size:13px;border:1px solid var(--doc-border);border-radius:6px;background:var(--doc-bg);color:var(--doc-text);outline:none}
+.p4-modal-input:focus{border-color:var(--accent)}
+.p4-modal-status{padding:6px 12px;font-size:12px;border-bottom:1px solid var(--doc-border);background:var(--shell-bg)}
+.p4-modal-list{flex:1;overflow-y:auto;padding:6px}
+.modal-empty{padding:18px 12px;text-align:center;font-size:13px}
+.qo-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:7px 10px;border-radius:6px;text-align:left;color:var(--doc-text)}
+.qo-row:hover,.qo-row.active{background:var(--accent-soft);color:var(--accent)}
+.qo-title{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qo-sub{font-size:11.5px;color:var(--doc-text-muted);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52%}
+.ws-hit{display:flex;flex-direction:column;gap:2px;width:100%;padding:7px 10px;border-radius:6px;text-align:left;color:var(--doc-text);border-bottom:1px solid var(--doc-border)}
+.ws-hit:hover{background:var(--accent-soft)}
+.ws-hit-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--doc-text-muted);font-family:var(--mono)}
+.ws-hit-rel{color:var(--accent);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-hit-prev{font-size:12.5px;font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--doc-text-secondary)}
+.ws-hit-prev mark{background:var(--doc-find-match);color:var(--doc-text);border-radius:2px;padding:0 1px}
+.tree-ctx-menu{position:fixed;z-index:60}
+.statusbar .sb-watch{color:var(--ok)}
+
+/* ---------- P5 Git 변경 여백 표시(우측 여백, P3a 좌측 하이라이트와 색·위치 분리) & 링크 패널 ---------- */
+.git-tools{display:inline-flex;align-items:center;margin-right:4px}
+.git-pill{height:26px;padding:0 10px;font-size:12px;border-color:color-mix(in srgb,var(--git-mod) 45%,transparent);color:var(--git-mod)}
+.git-pill.git-untracked{border-color:color-mix(in srgb,var(--git-add) 50%,transparent);color:var(--git-add)}
+.git-pill[aria-pressed="false"]:not(.git-untracked){border-color:var(--doc-border-strong);color:var(--doc-text-muted)}
+#docBody > .git-add,#docBody > .git-mod,#docBody > .git-del-after,#docBody > .git-del-top{position:relative}
+#docBody > .git-add::after{content:"";position:absolute;right:-18px;top:2px;bottom:2px;width:4px;border-radius:2px;background:var(--git-add);pointer-events:none}
+#docBody > .git-mod::after{content:"";position:absolute;right:-18px;top:2px;bottom:2px;width:4px;border-radius:2px;background:var(--git-mod);pointer-events:none}
+#docBody > .git-del-after::before{content:"";position:absolute;right:-24px;bottom:-4px;width:10px;height:4px;border-radius:2px;background:var(--git-del);pointer-events:none}
+#docBody > .git-del-top::before{content:"";position:absolute;right:-24px;top:-4px;width:10px;height:4px;border-radius:2px;background:var(--git-del);pointer-events:none}
+#docBody.git-off > .git-add::after,#docBody.git-off > .git-mod::after,#docBody.git-off > .git-del-after::before,#docBody.git-off > .git-del-top::before{display:none}
+
+.p5-links-pane{display:flex;flex-direction:column;gap:14px}
+.p5-section{display:flex;flex-direction:column;gap:6px}
+.p5-head{display:flex;align-items:center;gap:6px;padding:0 4px}
+.p5-title{font-size:11.5px;font-weight:650;color:var(--doc-text-muted);text-transform:uppercase;letter-spacing:.04em}
+.p5-count{font-size:11px;font-variant-numeric:tabular-nums;padding:0 6px;border-radius:999px;background:var(--shell-panel);color:var(--doc-text-secondary)}
+.p5-head-btn{margin-left:auto}
+.p5-list{display:flex;flex-direction:column;gap:3px}
+.p5-empty{margin:2px 4px;font-size:12px}
+.p5-group{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
+.p5-group-title{font-size:11.5px;font-weight:600;font-family:var(--mono);color:var(--doc-text);padding:3px 6px;border-radius:5px;background:var(--shell-panel);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.p5-item{display:flex;flex-direction:column;gap:2px;width:100%;padding:5px 7px;border-radius:6px;text-align:left;color:var(--doc-text-secondary);border:1px solid transparent}
+.p5-item:hover{background:var(--accent-soft);color:var(--doc-text);border-color:var(--doc-border)}
+.p5-item-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px}
+.p5-item-rel{font-family:var(--mono);color:var(--accent);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.p5-item-line{flex:none;font-family:var(--mono);font-size:11px;color:var(--doc-text-muted)}
+.p5-item-sub{font-family:var(--mono);font-size:11px;color:var(--doc-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.p5-reason{font-size:10.5px;font-weight:650;padding:1px 6px;border-radius:999px}
+.p5-reason-missingFile{color:var(--caution);background:color-mix(in srgb,var(--caution) 14%,transparent)}
+.p5-reason-missingAnchor{color:var(--warning);background:color-mix(in srgb,var(--warning) 14%,transparent)}
+.p5-reason-outsideRoot{color:var(--important);background:color-mix(in srgb,var(--important) 14%,transparent)}
+
 /* ---------- 인쇄: 용지 여백 상하 20mm, 좌우 18mm. 다크여도 흰 배경, 본문 폭 규칙 공유 (SPEC §6.5, §10 P3a+ ⑥) ---------- */
 @page{ margin:20mm 18mm; }
 @media print{
@@ -548,7 +626,8 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
   }
   html{font-size:10.5pt}
   body{font-size:10.5pt;line-height:1.6}
-  .toolbar,.sidebar,.right-panel,.banner,.statusbar,#editor,#findBar,dialog,.app-menu,.blk-bar,.table-bar,.sec-tools,.code-more,.erd-side,.erd-dialect{display:none!important}
+  .toolbar,.sidebar,.right-panel,.banner,.statusbar,#editor,#findBar,dialog,.app-menu,.blk-bar,.table-bar,.sec-tools,.code-more,.erd-side,.erd-dialect,.git-tools{display:none!important}
+  #docBody > .git-add::after,#docBody > .git-mod::after,#docBody > .git-del-after::before,#docBody > .git-del-top::before{display:none!important}
   .erd-body{display:block;min-height:auto}
   .code-card.is-folded pre{max-height:none!important;overflow:visible!important}
   .sec-hidden{display:block!important}

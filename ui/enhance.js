@@ -5,6 +5,8 @@
 const Enhance = (() => {
   const FOLD_THRESHOLD = 30;
   const SIMPLE_MINIMAP_BYTES = 1024 * 1024; // 1MB 초과 시 간이 미니맵 (SPEC §3.3)
+  const MINIMAP_SCALE = 0.22;
+  const MINIMAP_PAD = 6;
 
   let diffEnabled = true;
   let changedBlocks = [];
@@ -396,14 +398,27 @@ const Enhance = (() => {
 
   function copySection(h, doc) {
     if (!h) return;
-    const md = sectionMarkdown(h, state.doc?.text || doc?.text || '');
+    // 해당 미리보기 DOM을 생성한 revision의 텍스트를 사용해 줄 번호 어긋남을 방지한다 (SPEC §5.4).
+    const src = state.doc?.previewText ?? state.doc?.text ?? doc?.text ?? '';
+    const md = sectionMarkdown(h, src);
     copyText(md, '섹션 원문을 복사했습니다');
+  }
+
+  /** 워크스페이스 루트 기준 `/<경로>#<id>` 형식으로 앵커 링크를 만든다 (SPEC §5.4, §6.4). */
+  function formatSectionAnchor(h, doc) {
+    const rel = state.doc?.rel || doc?.rel || '';
+    const encodedPath = rel
+      .split('/')
+      .filter(Boolean)
+      .map((seg) => encodeURI(seg).replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/#/g, '%23'))
+      .join('/');
+    const base = encodedPath ? `/${encodedPath}` : '';
+    return h?.id ? `${base}#${h.id}` : base;
   }
 
   function copySectionAnchor(h, doc) {
     if (!h) return;
-    const rel = state.doc?.rel || doc?.rel || '';
-    const ref = h.id ? `${rel}#${h.id}` : rel;
+    const ref = formatSectionAnchor(h, doc);
     copyText(ref, `앵커 링크 복사: ${ref}`);
   }
 
@@ -511,7 +526,7 @@ const Enhance = (() => {
     return !layout.classList.contains('no-right') && !layout.classList.contains('editing');
   }
 
-  function setRightHidden(hidden, isManual = false) {
+  function setRightHidden(hidden, isManual = false, persist = true) {
     const layout = document.getElementById('layout');
     const btn = document.getElementById('btnRight');
     if (!layout) return;
@@ -520,6 +535,7 @@ const Enhance = (() => {
     if (btn) btn.setAttribute('aria-expanded', String(!hidden));
     if (!hidden) scheduleRightRefresh();
     else clearMinimap();
+    if (isManual && persist && typeof P4 !== 'undefined') P4.saveSession({ rightHidden: hidden });
   }
 
   function toggleRightPanel() {
@@ -535,16 +551,21 @@ const Enhance = (() => {
     setRightHidden(window.innerWidth < 900, false);
   }
 
-  function setRightTab(tab) {
+  function setRightTab(tab, persist = true) {
     rightTab = tab;
     document.getElementById('tabToc')?.setAttribute('aria-selected', String(tab === 'toc'));
     document.getElementById('tabMinimap')?.setAttribute('aria-selected', String(tab === 'minimap'));
+    document.getElementById('tabLinks')?.setAttribute('aria-selected', String(tab === 'links'));
     const tocEl = document.getElementById('tocPane');
     const mmEl = document.getElementById('minimapPane');
+    const lkEl = document.getElementById('linksPane');
     if (tocEl) tocEl.hidden = tab !== 'toc';
     if (mmEl) mmEl.hidden = tab !== 'minimap';
+    if (lkEl) lkEl.hidden = tab !== 'links';
     if (tab === 'minimap') renderMinimap();
     else clearMinimap();
+    if (tab === 'links' && typeof P5 !== 'undefined') P5.onLinksTabActivated();
+    if (persist && typeof P4 !== 'undefined') P4.saveSession({ rightTab: tab });
   }
 
   function setActiveTocHeading(targetHeading) {
@@ -684,6 +705,31 @@ const Enhance = (() => {
   function clearMinimap() {
     const mm = document.getElementById('minimapContent');
     if (mm) mm.replaceChildren();
+    const track = document.getElementById('minimapTrack');
+    if (track) track.style.transform = '';
+  }
+
+  function computeMinimapMetrics() {
+    const content = document.getElementById('content');
+    const surface = document.getElementById('minimapSurface') || document.getElementById('minimapPane');
+    const mm = document.getElementById('minimapContent');
+    if (!content || !surface || !mm) return null;
+    const docH = Math.max(1, content.scrollHeight);
+    const viewH = Math.max(1, content.clientHeight);
+    const maxScroll = Math.max(0, docH - viewH);
+    const scrollRatio = maxScroll > 0 ? Math.min(1, Math.max(0, content.scrollTop / maxScroll)) : 0;
+    const paneH = Math.max(1, surface.clientHeight);
+    const isDom = mm.classList.contains('minimap-dom');
+    const rawH = mm.scrollHeight || 0;
+    const scaledH = isDom ? rawH * MINIMAP_SCALE : rawH;
+    const mapH = Math.max(1, scaledH + MINIMAP_PAD * 2);
+    const visibleMapH = Math.min(mapH, paneH);
+    const vpH = Math.min(visibleMapH, Math.max(24, Math.round((viewH / docH) * mapH)));
+    const overflow = Math.max(0, mapH - paneH);
+    const mapOffset = scrollRatio * overflow;
+    const trackH = Math.max(0, visibleMapH - vpH);
+    const vpTop = scrollRatio * trackH;
+    return { docH, viewH, maxScroll, scrollRatio, paneH, mapH, visibleMapH, vpH, overflow, mapOffset, trackH, vpTop };
   }
 
   /** SPEC §3.3: 패널이 접혀 있거나 미니맵 탭이 아니면 아예 만들지 않는다. 1MB 초과는 간이 윤곽 */
@@ -692,7 +738,7 @@ const Enhance = (() => {
     const body = document.getElementById('docBody');
     if (!mm || !body) return;
     if (!isRightVisible() || rightTab !== 'minimap') {
-      mm.replaceChildren();
+      clearMinimap();
       return;
     }
     mm.replaceChildren();
@@ -735,17 +781,17 @@ const Enhance = (() => {
     updateMinimapViewport();
   }
 
+  /** 긴 문서에서는 VS Code 미니맵처럼 미니맵 내용도 스크롤 비율에 맞춰 함께 이동해 뷰포트 상자가 항상 보이게 한다 (SPEC §3.3). */
   function updateMinimapViewport() {
-    const content = document.getElementById('content');
-    const pane = document.getElementById('minimapPane');
     const vp = document.getElementById('minimapViewport');
-    if (!content || !pane || !vp || !isRightVisible() || rightTab !== 'minimap') return;
-    const total = Math.max(1, content.scrollHeight);
-    const paneH = pane.clientHeight || 1;
-    const ratio = content.clientHeight / total;
-    const topRatio = content.scrollTop / total;
-    vp.style.top = `${Math.round(topRatio * paneH)}px`;
-    vp.style.height = `${Math.max(24, Math.round(ratio * paneH))}px`;
+    const track = document.getElementById('minimapTrack');
+    if (!vp || !isRightVisible() || rightTab !== 'minimap') return null;
+    const m = computeMinimapMetrics();
+    if (!m) return null;
+    vp.style.top = `${Math.round(m.vpTop)}px`;
+    vp.style.height = `${Math.round(m.vpH)}px`;
+    if (track) track.style.transform = `translateY(${-Math.round(m.mapOffset)}px)`;
+    return m;
   }
 
   function scheduleRightRefresh() {
@@ -818,8 +864,10 @@ const Enhance = (() => {
     if (btnRight) btnRight.onclick = toggleRightPanel;
     const tabToc = document.getElementById('tabToc');
     const tabMm = document.getElementById('tabMinimap');
+    const tabLinks = document.getElementById('tabLinks');
     if (tabToc) tabToc.onclick = () => setRightTab('toc');
     if (tabMm) tabMm.onclick = () => setRightTab('minimap');
+    if (tabLinks) tabLinks.onclick = () => setRightTab('links');
 
     const btnDiffToggle = document.getElementById('btnDiffToggle');
     const btnDiffPrev = document.getElementById('btnDiffPrev');
@@ -831,16 +879,90 @@ const Enhance = (() => {
     const btnTail = document.getElementById('btnTail');
     if (btnTail) btnTail.onclick = () => setTailFollow(!tailFollow);
 
-    // 미니맵 클릭 이동
-    const mmPane = document.getElementById('minimapPane');
-    if (mmPane) {
-      mmPane.addEventListener('pointerdown', (e) => {
+    // 미니맵 스크롤바 조작: 클릭(가운데 정렬), 끌기(뷰포트 상자 및 외부 연속 이동, pointer capture, 선택 방지), 휠·트랙패드 (SPEC §3.3)
+    const mmSurface = document.getElementById('minimapSurface') || document.getElementById('minimapPane');
+    if (mmSurface) {
+      let dragging = false;
+      let dragPointerId = null;
+      let grabOffset = 0;
+
+      const applyDrag = (clientY) => {
+        const content = document.getElementById('content');
+        const m = computeMinimapMetrics();
+        if (!content || !m || m.maxScroll <= 0) return;
+        const rect = mmSurface.getBoundingClientRect();
+        const curY = clientY - rect.top;
+        const desiredVpTop = Math.min(m.trackH, Math.max(0, curY - grabOffset));
+        const ratio = m.trackH > 0 ? desiredVpTop / m.trackH : 0;
+        content.scrollTop = ratio * m.maxScroll;
+        updateMinimapViewport();
+      };
+
+      const endDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        if (dragPointerId !== null) {
+          try { if (mmSurface.hasPointerCapture?.(dragPointerId)) mmSurface.releasePointerCapture(dragPointerId); } catch {}
+        }
+        dragPointerId = null;
+        mmSurface.classList.remove('dragging');
+        document.body.classList.remove('mm-dragging');
+      };
+
+      mmSurface.addEventListener('pointerdown', (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        const content = document.getElementById('content');
+        const m = computeMinimapMetrics();
+        if (!content || !m) return;
+        e.preventDefault();
+        const rect = mmSurface.getBoundingClientRect();
+        const y = e.clientY - rect.top;
+        const insideVp = y >= m.vpTop && y <= m.vpTop + m.vpH;
+
+        if (insideVp) {
+          // 뷰포트 상자를 잡았을 때는 점프 없이 잡은 상대 위치 그대로 끌기 시작
+          grabOffset = y - m.vpTop;
+        } else if (m.maxScroll > 0) {
+          // 상자 밖 클릭: 누른 지점이 본문 뷰포트 가운데에 오도록 이동 후, 그 위치부터 연속 끌기
+          const mapY = Math.min(m.mapH, Math.max(0, y + m.mapOffset));
+          const docY = (mapY / m.mapH) * m.docH;
+          content.scrollTop = Math.min(m.maxScroll, Math.max(0, docY - m.viewH / 2));
+          const m2 = updateMinimapViewport() || computeMinimapMetrics();
+          grabOffset = m2 ? Math.min(m2.vpH, Math.max(0, y - m2.vpTop)) : 0;
+        } else {
+          grabOffset = 0;
+        }
+
+        dragging = true;
+        dragPointerId = e.pointerId ?? null;
+        mmSurface.classList.add('dragging');
+        document.body.classList.add('mm-dragging');
+        if (dragPointerId !== null) {
+          try { mmSurface.setPointerCapture(dragPointerId); } catch {}
+        }
+      });
+
+      mmSurface.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        applyDrag(e.clientY);
+      });
+      mmSurface.addEventListener('pointerup', endDrag);
+      mmSurface.addEventListener('pointercancel', endDrag);
+      mmSurface.addEventListener('lostpointercapture', endDrag);
+
+      // 휠·트랙패드: 미니맵 위에서 굴리면 본문이 같은 감각(관성 스크롤 포함)으로 스크롤
+      mmSurface.addEventListener('wheel', (e) => {
         const content = document.getElementById('content');
         if (!content) return;
-        const rect = mmPane.getBoundingClientRect();
-        const ratio = Math.min(1, Math.max(0, (e.clientY - rect.top) / Math.max(1, rect.height)));
-        content.scrollTop = ratio * Math.max(0, content.scrollHeight - content.clientHeight);
-      });
+        e.preventDefault();
+        let dy = e.deltaY;
+        if (e.deltaMode === 1) dy *= 16;
+        else if (e.deltaMode === 2) dy *= content.clientHeight;
+        const maxScroll = Math.max(0, content.scrollHeight - content.clientHeight);
+        content.scrollTop = Math.min(maxScroll, Math.max(0, content.scrollTop + dy));
+        updateMinimapViewport();
+      }, { passive: false });
     }
 
     // 스크롤: 목차 스파이 + 미니맵 뷰포트 + 꼬리 추적 자동 해제
@@ -863,21 +985,7 @@ const Enhance = (() => {
       }, { passive: true });
     }
 
-    // 단축키: Cmd/Ctrl+Shift+\ (우측 패널), Cmd/Ctrl+Shift+B (꼬리 추적), F7 / Shift+F7 (다음/이전 변경점)
-    document.addEventListener('keydown', (e) => {
-      if (document.getElementById('choiceDialog')?.open) return;
-      if (e.key === 'F7') {
-        e.preventDefault();
-        jumpChange(e.shiftKey ? -1 : 1);
-      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === '\\') {
-        e.preventDefault();
-        toggleRightPanel();
-      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
-        e.preventDefault();
-        setTailFollow(!tailFollow);
-      }
-    });
-
+    // 전역 단축키(F7, Cmd/Ctrl+Shift+\, Cmd/Ctrl+Shift+B)는 app.js의 캡처 단계 핸들러에서 일원화해 처리한다 (SPEC §7).
     window.addEventListener('resize', handleResize);
     handleResize();
   }
@@ -891,6 +999,7 @@ const Enhance = (() => {
     setTailFollow,
     isTailFollow: () => tailFollow,
     toggleRightPanel,
+    setRightHidden,
     setRightTab,
     isRightVisible,
     navigateToHeading,
@@ -900,9 +1009,11 @@ const Enhance = (() => {
     toggleCurrentSectionFold: () => toggleSectionFold(currentSectionHeading()),
     copyCurrentSection: () => copySection(currentSectionHeading(), state.doc),
     copyCurrentSectionAnchor: () => copySectionAnchor(currentSectionHeading(), state.doc),
+    formatSectionAnchor,
     tableToTsv,
     tableToMarkdown,
     sectionMarkdown,
+    getMinimapMetrics: computeMinimapMetrics,
     changedCount: () => changedBlocks.length,
   };
 })();

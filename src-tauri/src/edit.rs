@@ -8,6 +8,7 @@ use serde::Serialize;
 use std::{path::PathBuf, time::Instant};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 
 fn closed() -> CmdError {
     CmdError::new("NotFound", "이미 닫힌 문서입니다")
@@ -62,6 +63,7 @@ pub struct Saved {
     disk_hash: String,
     text_info: fileio::TextInfo,
     version: u64,
+    modified_at: Option<u64>,
 }
 
 fn data_dir(app: &AppHandle) -> save::Result<PathBuf> {
@@ -72,13 +74,13 @@ fn data_dir(app: &AppHandle) -> save::Result<PathBuf> {
     app.path().app_data_dir().map_err(|e| CmdError::new("IoError", e.to_string()))
 }
 
-pub fn recoveries(app: &AppHandle) -> Vec<String> {
-    data_dir(app).map(|d| save::recovery_list(&d).iter().map(|p| p.display().to_string()).collect()).unwrap_or_default()
+pub fn recoveries(app: &AppHandle) -> Vec<save::RecoveryItem> {
+    data_dir(app).map(|d| save::recovery_list(&d)).unwrap_or_default()
 }
 
 fn recover_error(app: &AppHandle, doc: &DocSession, id: u64, text: &str, mut err: CmdError) -> CmdError {
     let detail = match data_dir(app).and_then(|d| save::recovery(&d, &doc.path, id, text)) {
-        Ok(p) => format!("복구 사본: {p}"),
+        Ok(item) => format!("복구 사본 저장됨: {} ({})", item.name, item.date),
         Err(e) => format!("복구 사본 생성 실패: {}", e.message),
     };
     err.message = format!("{}\n{detail}", err.message);
@@ -86,10 +88,22 @@ fn recover_error(app: &AppHandle, doc: &DocSession, id: u64, text: &str, mut err
 }
 
 #[tauri::command]
-pub async fn recover_doc(app: AppHandle, doc_id: u64, text: String) -> save::Result<String> {
+pub async fn recover_doc(app: AppHandle, doc_id: u64, text: String) -> save::Result<save::RecoveryItem> {
     blocking(move || {
         let (_, doc) = session(&app, doc_id)?;
         save::recovery(&data_dir(&app)?, &doc.path, doc_id, &text)
+    }).await
+}
+
+/// 선택한 복구 사본을 시스템 파일 탐색기에서 연다 (WebView에 전체 경로를 노출하지 않음, SPEC §6.1.2).
+#[tauri::command]
+pub async fn reveal_recovery(app: AppHandle, id: String) -> save::Result<()> {
+    blocking(move || {
+        let dir = data_dir(&app)?;
+        let path = save::resolve_recovery_path(&dir, &id)?;
+        app.opener()
+            .reveal_item_in_dir(&path)
+            .map_err(|_| CmdError::new("IoError", "복구 사본 폴더를 열 수 없습니다"))
     }).await
 }
 
@@ -187,18 +201,35 @@ fn save_one(app: &AppHandle, doc_id: u64, job: &SaveJob) -> save::Result<Saved> 
             "EncodingUnrepresentable" | "MixedEol" => e,
             _ => recover_error(app, &doc, doc_id, &job.text, e),
         })?;
-    let mut inner = state.0.lock().unwrap();
-    let doc = inner.docs.get_mut(&doc_id).ok_or_else(closed)?;
-    if changed {
-        doc.save_gen += 1;
-        doc.last_save = Some((Instant::now(), disk_hash.clone()));
+    let (saved, idx_update) = {
+        let mut inner = state.0.lock().unwrap();
+        let root_gen = inner.root_gen;
+        let show_hidden = inner.show_hidden;
+        let doc = inner.docs.get_mut(&doc_id).ok_or_else(closed)?;
+        if changed {
+            doc.save_gen += 1;
+            doc.last_save = Some((Instant::now(), disk_hash.clone()));
+        }
+        doc.version += 1;
+        doc.text.clone_from(&job.text);
+        doc.disk_hash.clone_from(&disk_hash);
+        doc.info = info.clone();
+        doc.disk_info = info.clone();
+        doc.must_write = false;
+        doc.saved_rev = job.rev;
+        let doc_path = doc.path.clone();
+        let modified_at = crate::commands::file_mtime_secs(&doc_path);
+        (
+            Saved { doc_id, rev: job.rev, disk_hash, text_info: info, version: doc.version, modified_at },
+            changed.then_some((root_gen, show_hidden, doc_path)),
+        )
+    };
+    if let Some((root_gen, show_hidden, doc_path)) = idx_update {
+        if app.state::<crate::search::SearchState>().on_fs_paths(&root, root_gen, show_hidden, &[doc_path]) {
+            let _ = tauri::Emitter::emit_to(app, "main", "workspace://links-updated", serde_json::json!({}));
+        }
     }
-    doc.version += 1;
-    doc.text.clone_from(&job.text);
-    doc.disk_hash.clone_from(&disk_hash);
-    doc.info = info.clone();
-    doc.saved_rev = job.rev;
-    Ok(Saved { doc_id, rev: job.rev, disk_hash, text_info: info, version: doc.version })
+    Ok(saved)
 }
 
 // 자체 시험 실행에서만 외부 쓰기와 저장 검사 시점을 동기화한다.
@@ -228,7 +259,13 @@ pub async fn save_doc_as(
     let app2 = app.clone();
     let path = blocking(move || {
         // 형식 선택을 먼저 끝내 같은 저장 대화상자가 반복되지 않게 한다.
-        let bytes = if text == doc.text && !options.utf8 && doc.path.exists() {
+        let bytes = if !doc.must_write
+            && text == doc.text
+            && doc.info == doc.disk_info
+            && !options.utf8
+            && options.eol.is_none()
+            && doc.path.exists()
+        {
             save::check_hash(&root, &doc.path, &doc.disk_hash)
                 .map_err(|e| recover_error(&app2, &doc, doc_id, &text, e))?
         } else {
@@ -306,7 +343,12 @@ pub async fn resolve_conflict(
         if matches!(choice.as_str(), "takeDisk" | "keepMine") {
             let policy = if choice == "takeDisk" { InfoPolicy::AdoptDisk } else { InfoPolicy::KeepSession };
             d.observe_disk(hash.clone(), disk.text.clone(), disk.info, policy);
-            if choice == "takeDisk" { d.saved_rev = rev; }
+            if choice == "takeDisk" {
+                d.saved_rev = rev;
+                d.must_write = false;
+            } else {
+                d.must_write = true;
+            }
             text_info = d.info.clone();
         }
         Ok(Disk {doc_id,disk_hash:hash,text:disk.text,text_info,diff,version:d.version})

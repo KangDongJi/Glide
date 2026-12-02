@@ -1,0 +1,331 @@
+//! 세션 저장·복원: 최근 파일 20개, 창 위치·크기, 패널 상태, 문서별 스크롤 앵커, 테마 (SPEC §8.2).
+//!
+//! - 전체 파일 경로는 Rust의 `session.json`에만 보관하고, WebView에는 표시 이름과 불투명 ID만 전달한다.
+//! - 명시적 열기 요청(CLI·Finder·드롭)이 있으면 문서를 자동 복원하지 않고 패널·창 상태만 복원한다 (§8.1).
+
+use crate::commands::CmdError;
+use crate::open_queue::{self, OpenRequest};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Manager};
+
+const MAX_RECENT_FILES: usize = 20;
+const MAX_SAVED_ANCHORS: usize = 100;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ScrollAnchor {
+    pub line: u32,
+    pub ratio: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RecentEntry {
+    id: String,
+    path: String,
+    name: String,
+    folder: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct SessionDisk {
+    #[serde(default)]
+    recent: Vec<RecentEntry>,
+    last_doc_path: Option<String>,
+    last_root_path: Option<String>,
+    window: Option<WindowBounds>,
+    sidebar_hidden: Option<bool>,
+    right_hidden: Option<bool>,
+    right_tab: Option<String>,
+    side_width: Option<String>,
+    doc_width: Option<String>,
+    theme: Option<String>,
+    show_hidden: Option<bool>,
+    /// 문서 식별 키(해시 또는 상대경로) → 스크롤 앵커
+    #[serde(default)]
+    anchors: HashMap<String, ScrollAnchor>,
+}
+
+/// WebView에 전달하는 세션 스냅샷 (전체 파일 경로 미포함).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentItem {
+    pub id: String,
+    pub name: String,
+    pub folder: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionView {
+    pub recent: Vec<RecentItem>,
+    pub has_last_doc: bool,
+    pub has_last_root: bool,
+    pub sidebar_hidden: Option<bool>,
+    pub right_hidden: Option<bool>,
+    pub right_tab: Option<String>,
+    pub side_width: Option<String>,
+    pub doc_width: Option<String>,
+    pub theme: Option<String>,
+    pub show_hidden: Option<bool>,
+    pub anchors: HashMap<String, ScrollAnchor>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionPatch {
+    pub sidebar_hidden: Option<bool>,
+    pub right_hidden: Option<bool>,
+    pub right_tab: Option<String>,
+    pub side_width: Option<String>,
+    pub doc_width: Option<String>,
+    pub theme: Option<String>,
+    pub show_hidden: Option<bool>,
+    pub anchor_key: Option<String>,
+    pub anchor: Option<ScrollAnchor>,
+}
+
+fn data_dir(app: &AppHandle) -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("MDV_SELFTEST").is_some() {
+        // 자체 시험에서는 명시적 MDV_SELFTEST_DATA가 있을 때만 세션을 기록해 사용자 세션을 오염시키지 않는다.
+        return std::env::var_os("MDV_SELFTEST_DATA").map(PathBuf::from);
+    }
+    app.path().app_data_dir().ok()
+}
+
+fn session_file(dir: &Path) -> PathBuf {
+    dir.join("session.json")
+}
+
+fn load_disk(dir: &Path) -> SessionDisk {
+    let p = session_file(dir);
+    let Ok(bytes) = fs::read(&p) else { return SessionDisk::default() };
+    serde_json::from_slice(&bytes).unwrap_or_default()
+}
+
+fn save_disk(dir: &Path, data: &SessionDisk) -> Result<(), CmdError> {
+    fs::create_dir_all(dir).map_err(|_| CmdError::new("IoError", "세션 폴더를 만들지 못했습니다"))?;
+    let bytes = serde_json::to_vec_pretty(data).map_err(|_| CmdError::new("IoError", "세션 직렬화 실패"))?;
+    let dest = session_file(dir);
+    let tmp = dir.join(format!(".session-{}.tmp", uuid::Uuid::new_v4()));
+    fs::write(&tmp, &bytes).map_err(|_| CmdError::new("IoError", "세션 저장 실패"))?;
+    if fs::rename(&tmp, &dest).is_err() {
+        let _ = fs::remove_file(&tmp);
+        fs::write(&dest, &bytes).map_err(|_| CmdError::new("IoError", "세션 저장 실패"))?;
+    }
+    Ok(())
+}
+
+fn id_for_path(path: &Path) -> String {
+    blake3::hash(path.to_string_lossy().as_bytes()).to_hex()[..16].to_string()
+}
+
+/// 앱 시작 시 저장된 창 크기·위치를 읽는다.
+pub fn load_window_bounds(app: &AppHandle) -> Option<WindowBounds> {
+    let dir = data_dir(app)?;
+    let b = load_disk(&dir).window?;
+    if b.width >= 640 && b.height >= 400 && b.width <= 8000 && b.height <= 6000 {
+        Some(b)
+    } else {
+        None
+    }
+}
+
+/// 창 크기·위치를 세션에 기록한다.
+pub fn save_window_bounds(app: &AppHandle, bounds: WindowBounds) {
+    let Some(dir) = data_dir(app) else { return };
+    if bounds.width < 640 || bounds.height < 400 {
+        return;
+    }
+    let mut disk = load_disk(&dir);
+    disk.window = Some(bounds);
+    let _ = save_disk(&dir, &disk);
+}
+
+/// 문서 또는 폴더가 열렸을 때 최근 목록(최대 20개)과 마지막 세션을 기록한다.
+pub fn record_opened(app: &AppHandle, path: &Path, root: Option<&Path>, folder: bool) {
+    let Some(dir) = data_dir(app) else { return };
+    let mut disk = load_disk(&dir);
+    record_opened_in(&mut disk, path, root, folder);
+    let _ = save_disk(&dir, &disk);
+}
+
+fn record_opened_in(disk: &mut SessionDisk, path: &Path, root: Option<&Path>, folder: bool) {
+    let path_str = path.to_string_lossy().into_owned();
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path_str.clone());
+    let id = id_for_path(path);
+    disk.recent.retain(|e| e.path != path_str);
+    disk.recent.insert(0, RecentEntry { id, path: path_str.clone(), name, folder });
+    disk.recent.truncate(MAX_RECENT_FILES);
+    if folder {
+        disk.last_root_path = Some(path_str);
+        disk.last_doc_path = None;
+    } else {
+        disk.last_doc_path = Some(path_str);
+        if let Some(r) = root {
+            disk.last_root_path = Some(r.to_string_lossy().into_owned());
+        }
+    }
+}
+
+/// 세션 상태 조회 (JS → Rust). 전체 경로는 반환하지 않는다.
+#[tauri::command]
+pub fn session_load(app: AppHandle) -> SessionView {
+    let Some(dir) = data_dir(&app) else {
+        return SessionView {
+            recent: Vec::new(),
+            has_last_doc: false,
+            has_last_root: false,
+            sidebar_hidden: None,
+            right_hidden: None,
+            right_tab: None,
+            side_width: None,
+            doc_width: None,
+            theme: None,
+            show_hidden: None,
+            anchors: HashMap::new(),
+        };
+    };
+    let disk = load_disk(&dir);
+    let has_last_doc = disk.last_doc_path.as_deref().is_some_and(|p| Path::new(p).is_file());
+    let has_last_root = disk.last_root_path.as_deref().is_some_and(|p| Path::new(p).is_dir());
+    let recent = disk
+        .recent
+        .into_iter()
+        .filter(|e| Path::new(&e.path).exists())
+        .map(|e| RecentItem { id: e.id, name: e.name, folder: e.folder })
+        .collect();
+    SessionView {
+        recent,
+        has_last_doc,
+        has_last_root,
+        sidebar_hidden: disk.sidebar_hidden,
+        right_hidden: disk.right_hidden,
+        right_tab: disk.right_tab,
+        side_width: disk.side_width,
+        doc_width: disk.doc_width,
+        theme: disk.theme,
+        show_hidden: disk.show_hidden,
+        anchors: disk.anchors,
+    }
+}
+
+/// UI 패널·테마·스크롤 앵커를 세션 파일에 반영한다 (SPEC §2.5, §8.2).
+#[tauri::command]
+pub fn session_save(app: AppHandle, patch: SessionPatch) -> Result<(), CmdError> {
+    let Some(dir) = data_dir(&app) else { return Ok(()) };
+    let mut disk = load_disk(&dir);
+    apply_patch(&mut disk, patch);
+    save_disk(&dir, &disk)
+}
+
+fn apply_patch(disk: &mut SessionDisk, patch: SessionPatch) {
+    if let Some(v) = patch.sidebar_hidden { disk.sidebar_hidden = Some(v); }
+    if let Some(v) = patch.right_hidden { disk.right_hidden = Some(v); }
+    if let Some(v) = patch.right_tab { disk.right_tab = Some(v); }
+    if let Some(v) = patch.side_width { disk.side_width = Some(v); }
+    if let Some(v) = patch.doc_width { disk.doc_width = Some(v); }
+    if let Some(v) = patch.theme { disk.theme = Some(v); }
+    if let Some(v) = patch.show_hidden { disk.show_hidden = Some(v); }
+    if let (Some(key), Some(anchor)) = (patch.anchor_key, patch.anchor) {
+        if !key.is_empty() && key.len() <= 256 {
+            if disk.anchors.len() >= MAX_SAVED_ANCHORS && !disk.anchors.contains_key(&key) {
+                if let Some(first_key) = disk.anchors.keys().next().cloned() {
+                    disk.anchors.remove(&first_key);
+                }
+            }
+            disk.anchors.insert(key, anchor);
+        }
+    }
+}
+
+/// 최근 항목 ID 또는 마지막 세션("last")을 일회성 `OpenRequest`로 발급한다 (JS에 경로 비노출, SPEC §8.1).
+#[tauri::command]
+pub fn session_open_recent(app: AppHandle, id: String) -> Result<OpenRequest, CmdError> {
+    let dir = data_dir(&app).ok_or_else(|| CmdError::new("NotFound", "세션 저장소를 사용할 수 없습니다"))?;
+    let disk = load_disk(&dir);
+    let (target_path, explicit_root) = if id == "last" {
+        if let Some(doc) = disk.last_doc_path.filter(|p| Path::new(p).is_file()) {
+            let root = disk.last_root_path.map(PathBuf::from).filter(|r| r.is_dir());
+            (PathBuf::from(doc), root)
+        } else if let Some(root) = disk.last_root_path.filter(|p| Path::new(p).is_dir()) {
+            (PathBuf::from(root), None)
+        } else {
+            return Err(CmdError::new("NotFound", "복원할 마지막 문서가 없습니다"));
+        }
+    } else {
+        let entry = disk
+            .recent
+            .into_iter()
+            .find(|e| e.id == id)
+            .ok_or_else(|| CmdError::new("NotFound", "최근 목록에서 항목을 찾을 수 없습니다"))?;
+        let p = PathBuf::from(&entry.path);
+        if !p.exists() {
+            return Err(CmdError::new("NotFound", "파일이 삭제되었거나 이동되었습니다"));
+        }
+        (p, None)
+    };
+
+    let state = app.state::<crate::state::AppState>();
+    let mut inner = state.0.lock().unwrap();
+    let req = inner.grant_open_with_root(target_path, explicit_root);
+    let _ = open_queue::focus_main(&app);
+    Ok(req)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recent_list_deduplicates_and_caps_at_20() {
+        let mut disk = SessionDisk::default();
+        for i in 0..25 {
+            let p = PathBuf::from(format!("/ws/doc_{i}.md"));
+            record_opened_in(&mut disk, &p, Some(Path::new("/ws")), false);
+        }
+        assert_eq!(disk.recent.len(), 20);
+        assert_eq!(disk.recent[0].name, "doc_24.md");
+        // 이미 있는 문서를 다시 열면 맨 앞으로 이동
+        record_opened_in(&mut disk, Path::new("/ws/doc_10.md"), Some(Path::new("/ws")), false);
+        assert_eq!(disk.recent.len(), 20);
+        assert_eq!(disk.recent[0].name, "doc_10.md");
+    }
+
+    #[test]
+    fn patch_and_disk_roundtrip_preserves_anchors_and_panel_state() {
+        let dir = std::env::temp_dir().join(format!("mdv-sess-{}", uuid::Uuid::new_v4()));
+        let mut disk = SessionDisk::default();
+        apply_patch(&mut disk, SessionPatch {
+            sidebar_hidden: Some(true),
+            right_hidden: Some(false),
+            right_tab: Some("minimap".into()),
+            side_width: Some("280px".into()),
+            doc_width: Some("wide".into()),
+            theme: Some("dark".into()),
+            show_hidden: Some(true),
+            anchor_key: Some("docs/a.md".into()),
+            anchor: Some(ScrollAnchor { line: 42, ratio: 0.35 }),
+        });
+        save_disk(&dir, &disk).unwrap();
+        let loaded = load_disk(&dir);
+        assert_eq!(loaded.sidebar_hidden, Some(true));
+        assert_eq!(loaded.right_tab.as_deref(), Some("minimap"));
+        assert_eq!(loaded.anchors.get("docs/a.md"), Some(&ScrollAnchor { line: 42, ratio: 0.35 }));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

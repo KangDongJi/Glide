@@ -5,7 +5,7 @@ use crate::paths::{self, PathDenied};
 use crate::state::{local_base, AppState};
 use serde::Serialize;
 use std::path::PathBuf;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -19,7 +19,7 @@ pub struct ReadyInfo {
     /// 디버그 빌드 + MDV_SELFTEST 환경 변수가 있을 때만 true
     selftest: bool,
     p2_case: Option<String>,
-    recoveries: Vec<String>,
+    recoveries: Vec<crate::save::RecoveryItem>,
 }
 
 /// 새 문서 채택 결과. JS는 자신이 보낸 마지막 열기 요청의 응답만 채택한다.
@@ -40,6 +40,17 @@ pub struct DocLoaded {
     text: String,
     text_info: crate::fileio::TextInfo,
     line_count: usize,
+    modified_at: Option<u64>,
+}
+
+pub(crate) fn file_mtime_secs(path: &std::path::Path) -> Option<u64> {
+    std::fs::metadata(path)
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs())
 }
 
 #[derive(Serialize)]
@@ -106,10 +117,12 @@ pub fn open_folder(request_id: u64, app: AppHandle, state: State<'_, AppState>) 
         (changed, inner.root_gen)
     };
     if changed {
+        app.state::<crate::search::SearchState>().invalidate();
         crate::watcher::activate(&app, target.clone(), root_gen);
     } else {
         crate::watcher::emit_tree(&app, &target, root_gen);
     }
+    crate::session::record_opened(&app, &target, Some(&target), true);
     Ok(FolderOpened { root_name: target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() })
 }
 
@@ -128,6 +141,7 @@ pub fn set_show_hidden(show: bool, app: AppHandle, state: State<'_, AppState>) {
         let app2 = app.clone();
         std::thread::spawn(move || {
             crate::watcher::emit_tree(&app2, &root, root_gen);
+            let _ = tauri::Emitter::emit_to(&app2, "main", "workspace://links-updated", serde_json::json!({}));
         });
     }
 }
@@ -187,7 +201,7 @@ pub async fn open_link(doc_id: u64, href: String, app: AppHandle, state: State<'
     let rel = percent_encoding::percent_decode_str(&href)
         .decode_utf8()
         .map_err(|_| CmdError::new("PathDenied", "잘못된 링크 인코딩"))?;
-    let path = paths::resolve_existing(&root, &base_dir, &rel).map_err(|e| match e {
+    let path = paths::resolve_markdown_link(&root, &base_dir, &rel).map_err(|e| match e {
         PathDenied::NotFound => CmdError::new("NotFound", "링크 대상 문서가 없습니다"),
         _ => CmdError::new("PathDenied", "작업 폴더 밖의 문서는 링크로 열 수 없습니다"),
     })?;
@@ -209,19 +223,20 @@ pub(crate) async fn load_with_root(
         return Err(CmdError::new("PathDenied", "Markdown 파일(.md, .markdown)만 열 수 있습니다"));
     }
     let p = path.clone();
-    let (bytes, decoded, rendered) = tauri::async_runtime::spawn_blocking(move || {
+    let (bytes, decoded, rendered, modified_at) = tauri::async_runtime::spawn_blocking(move || {
         let bytes = crate::fileio::read_stable(&p, 4)?
             .ok_or_else(|| std::io::Error::other("파일이 계속 바뀌는 중이라 읽지 못했습니다"))?;
+        let modified_at = file_mtime_secs(&p);
         let decoded = crate::fileio::decode(&bytes);
         let rendered = crate::render::render(&decoded.text);
-        Ok::<_, std::io::Error>((bytes, decoded, rendered))
+        Ok::<_, std::io::Error>((bytes, decoded, rendered, modified_at))
     })
     .await
     .map_err(|e| CmdError::new("IoError", e.to_string()))?
     .map_err(|e| CmdError::new("IoError", e.to_string()))?;
 
     let disk_hash = blake3::hash(&bytes).to_hex().to_string();
-    let (loaded, activate_root) = {
+    let (loaded, activate_root, root_for_session, path_for_session) = {
         let mut inner = state.0.lock().unwrap();
         let switched = if let Some(explicit) = explicit_root {
             if !paths::is_within(&explicit, &path) {
@@ -244,7 +259,7 @@ pub(crate) async fn load_with_root(
         let dir_rel = path.parent().map(rel_of).unwrap_or_default();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let text_info = decoded.info.clone();
-        let doc_id = inner.new_doc(path, disk_hash.clone(), decoded.text.clone(), decoded.info);
+        let doc_id = inner.new_doc(path.clone(), disk_hash.clone(), decoded.text.clone(), decoded.info);
         let loaded = DocLoaded {
             doc_id,
             name,
@@ -257,12 +272,15 @@ pub(crate) async fn load_with_root(
             text: decoded.text,
             text_info,
             line_count: rendered.line_count,
+            modified_at,
         };
-        (loaded, switched.then_some((root, inner.root_gen)))
+        (loaded, switched.then_some((root.clone(), inner.root_gen)), root, path)
     };
     if let Some((root, root_gen)) = activate_root {
+        app.state::<crate::search::SearchState>().invalidate();
         crate::watcher::activate(app, root, root_gen);
     }
+    crate::session::record_opened(app, &path_for_session, Some(&root_for_session), false);
     Ok(loaded)
 }
 
@@ -292,6 +310,103 @@ pub fn open_external(url: String, app: AppHandle) -> Result<(), CmdError> {
     app.opener()
         .open_url(parsed.as_str(), None::<&str>)
         .map_err(|e| CmdError::new("IoError", e.to_string()))
+}
+
+/// 워크스페이스 안의 파일·폴더를 Finder/탐색기에서 표시한다 (SPEC §2.5, §3.2, §6.4).
+#[tauri::command]
+pub fn reveal_path(rel: String, app: AppHandle, state: State<'_, AppState>) -> Result<(), CmdError> {
+    let root = state.0.lock().unwrap().root.clone().ok_or_else(|| CmdError::new("PathDenied", "활성 루트 없음"))?;
+    let trimmed = rel.trim();
+    let target = if trimmed.is_empty() {
+        root.clone()
+    } else {
+        let rel_path = std::path::Path::new(trimmed);
+        for c in rel_path.components() {
+            if matches!(c, std::path::Component::RootDir | std::path::Component::Prefix(_)) {
+                return Err(CmdError::new("PathDenied", "작업 폴더 밖의 경로입니다"));
+            }
+        }
+        let canon = root.join(rel_path).canonicalize().map_err(|_| CmdError::new("NotFound", "대상 경로가 없습니다"))?;
+        if !paths::is_within(&root, &canon) {
+            return Err(CmdError::new("PathDenied", "작업 폴더 밖의 경로입니다"));
+        }
+        canon
+    };
+    app.opener()
+        .reveal_item_in_dir(&target)
+        .map_err(|_| CmdError::new("IoError", "파일 탐색기에서 열 수 없습니다"))
+}
+
+/// 워크스페이스 안에 새 Markdown 문서를 배타 생성(`create_new`)하고 연다 (SPEC §2.6.3, §3.2).
+#[tauri::command]
+pub async fn create_doc(
+    dir_rel: String,
+    name: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<DocLoaded, CmdError> {
+    let root = state.0.lock().unwrap().root.clone().ok_or_else(|| CmdError::new("PathDenied", "활성 루트 없음"))?;
+    let clean = name.trim();
+    if clean.is_empty()
+        || clean == "."
+        || clean == ".."
+        || clean.contains('/')
+        || clean.contains('\\')
+        || clean.contains('\0')
+        || clean.chars().any(|c| c.is_control())
+    {
+        return Err(CmdError::new("PathDenied", "올바르지 않은 파일 이름입니다"));
+    }
+    let upper_stem = clean.split('.').next().unwrap_or("").to_ascii_uppercase();
+    if matches!(
+        upper_stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL"
+            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+    ) {
+        return Err(CmdError::new("PathDenied", "예약된 파일 이름은 사용할 수 없습니다"));
+    }
+    let final_name = if clean.to_ascii_lowercase().ends_with(".md") || clean.to_ascii_lowercase().ends_with(".markdown") {
+        clean.to_string()
+    } else {
+        format!("{clean}.md")
+    };
+    let parent = if dir_rel.trim().is_empty() {
+        root.clone()
+    } else {
+        let p = std::path::Path::new(dir_rel.trim());
+        for c in p.components() {
+            if matches!(c, std::path::Component::RootDir | std::path::Component::Prefix(_)) {
+                return Err(CmdError::new("PathDenied", "작업 폴더 밖에는 만들 수 없습니다"));
+            }
+        }
+        let canon = root.join(p).canonicalize().map_err(|_| CmdError::new("NotFound", "대상 폴더가 없습니다"))?;
+        if !canon.is_dir() || !paths::is_within(&root, &canon) {
+            return Err(CmdError::new("PathDenied", "작업 폴더 밖에는 만들 수 없습니다"));
+        }
+        canon
+    };
+    let target = parent.join(&final_name);
+    let title = std::path::Path::new(&final_name).file_stem().and_then(|s| s.to_str()).unwrap_or("새 문서");
+    let initial = format!("# {title}\n\n");
+    crate::save::write_new(&target, initial.as_bytes()).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            CmdError::new("AlreadyExists", "같은 이름의 파일이 이미 있습니다")
+        } else {
+            CmdError::new("IoError", "새 문서를 만들지 못했습니다")
+        }
+    })?;
+    let canon = target.canonicalize().map_err(|_| CmdError::new("IoError", "새 문서 경로 확인 실패"))?;
+    {
+        let (root_gen, show_hidden) = {
+            let inner = state.0.lock().unwrap();
+            (inner.root_gen, inner.show_hidden)
+        };
+        if app.state::<crate::search::SearchState>().on_fs_paths(&root, root_gen, show_hidden, &[canon.clone()]) {
+            let _ = tauri::Emitter::emit_to(&app, "main", "workspace://links-updated", serde_json::json!({}));
+        }
+    }
+    load(&app, canon, false, &state).await
 }
 
 /// 인쇄 대화상자. macOS WKWebView는 `window.print()`를 무시하므로 네이티브 API를 쓴다 (SPEC §6.5).
