@@ -4,6 +4,7 @@
 mod edit;
 mod erd;
 mod export;
+mod gitdiff;
 mod paste;
 mod save;
 mod anchor;
