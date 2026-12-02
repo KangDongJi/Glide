@@ -34,6 +34,11 @@
     "allow-session-load",
     "allow-session-save",
     "allow-session-open-recent",
+    "allow-get-backlinks",
+    "allow-check-broken-links",
+    "allow-cancel-link-check",
+    "allow-git-doc-diff",
+    "allow-prepare-export-html",
     "allow-debug-report"
   ]
 }

@@ -39,6 +39,9 @@
   --important:#8a55e0;
   --warning:#b7791f;
   --caution:#d0443a;
+  --git-add:#0d9488;
+  --git-mod:#2563eb;
+  --git-del:#e11d48;
   --shadow:0 10px 30px rgba(26,27,43,.12);
   --shadow-sm:0 1px 2px rgba(26,27,43,.14);
   --backdrop:rgba(8,8,16,.48);
@@ -106,6 +109,9 @@
     --important:#b48cff;
     --warning:#f0b14a;
     --caution:#ff7a6b;
+    --git-add:#2dd4bf;
+    --git-mod:#60a5fa;
+    --git-del:#fb7185;
     --shadow:0 14px 40px rgba(0,0,0,.45);
     --shadow-sm:0 1px 2px rgba(0,0,0,.32);
     --backdrop:rgba(4,4,10,.62);
@@ -149,6 +155,9 @@
   --important:#b48cff;
   --warning:#f0b14a;
   --caution:#ff7a6b;
+  --git-add:#2dd4bf;
+  --git-mod:#60a5fa;
+  --git-del:#fb7185;
   --shadow:0 14px 40px rgba(0,0,0,.45);
   --shadow-sm:0 1px 2px rgba(0,0,0,.32);
   --backdrop:rgba(4,4,10,.62);
@@ -570,6 +579,39 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .tree-ctx-menu{position:fixed;z-index:60}
 .statusbar .sb-watch{color:var(--ok)}
 
+/* ---------- P5 Git 변경 여백 표시(우측 여백, P3a 좌측 하이라이트와 색·위치 분리) & 링크 패널 ---------- */
+.git-tools{display:inline-flex;align-items:center;margin-right:4px}
+.git-pill{height:26px;padding:0 10px;font-size:12px;border-color:color-mix(in srgb,var(--git-mod) 45%,transparent);color:var(--git-mod)}
+.git-pill.git-untracked{border-color:color-mix(in srgb,var(--git-add) 50%,transparent);color:var(--git-add)}
+.git-pill[aria-pressed="false"]:not(.git-untracked){border-color:var(--doc-border-strong);color:var(--doc-text-muted)}
+#docBody > .git-add,#docBody > .git-mod,#docBody > .git-del-after,#docBody > .git-del-top{position:relative}
+#docBody > .git-add::after{content:"";position:absolute;right:-18px;top:2px;bottom:2px;width:4px;border-radius:2px;background:var(--git-add);pointer-events:none}
+#docBody > .git-mod::after{content:"";position:absolute;right:-18px;top:2px;bottom:2px;width:4px;border-radius:2px;background:var(--git-mod);pointer-events:none}
+#docBody > .git-del-after::before{content:"";position:absolute;right:-24px;bottom:-4px;width:10px;height:4px;border-radius:2px;background:var(--git-del);pointer-events:none}
+#docBody > .git-del-top::before{content:"";position:absolute;right:-24px;top:-4px;width:10px;height:4px;border-radius:2px;background:var(--git-del);pointer-events:none}
+#docBody.git-off > .git-add::after,#docBody.git-off > .git-mod::after,#docBody.git-off > .git-del-after::before,#docBody.git-off > .git-del-top::before{display:none}
+
+.p5-links-pane{display:flex;flex-direction:column;gap:14px}
+.p5-section{display:flex;flex-direction:column;gap:6px}
+.p5-head{display:flex;align-items:center;gap:6px;padding:0 4px}
+.p5-title{font-size:11.5px;font-weight:650;color:var(--doc-text-muted);text-transform:uppercase;letter-spacing:.04em}
+.p5-count{font-size:11px;font-variant-numeric:tabular-nums;padding:0 6px;border-radius:999px;background:var(--shell-panel);color:var(--doc-text-secondary)}
+.p5-head-btn{margin-left:auto}
+.p5-list{display:flex;flex-direction:column;gap:3px}
+.p5-empty{margin:2px 4px;font-size:12px}
+.p5-group{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
+.p5-group-title{font-size:11.5px;font-weight:600;font-family:var(--mono);color:var(--doc-text);padding:3px 6px;border-radius:5px;background:var(--shell-panel);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.p5-item{display:flex;flex-direction:column;gap:2px;width:100%;padding:5px 7px;border-radius:6px;text-align:left;color:var(--doc-text-secondary);border:1px solid transparent}
+.p5-item:hover{background:var(--accent-soft);color:var(--doc-text);border-color:var(--doc-border)}
+.p5-item-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px}
+.p5-item-rel{font-family:var(--mono);color:var(--accent);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.p5-item-line{flex:none;font-family:var(--mono);font-size:11px;color:var(--doc-text-muted)}
+.p5-item-sub{font-family:var(--mono);font-size:11px;color:var(--doc-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.p5-reason{font-size:10.5px;font-weight:650;padding:1px 6px;border-radius:999px}
+.p5-reason-missingFile{color:var(--caution);background:color-mix(in srgb,var(--caution) 14%,transparent)}
+.p5-reason-missingAnchor{color:var(--warning);background:color-mix(in srgb,var(--warning) 14%,transparent)}
+.p5-reason-outsideRoot{color:var(--important);background:color-mix(in srgb,var(--important) 14%,transparent)}
+
 /* ---------- 인쇄: 용지 여백 상하 20mm, 좌우 18mm. 다크여도 흰 배경, 본문 폭 규칙 공유 (SPEC §6.5, §10 P3a+ ⑥) ---------- */
 @page{ margin:20mm 18mm; }
 @media print{
@@ -584,7 +626,8 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
   }
   html{font-size:10.5pt}
   body{font-size:10.5pt;line-height:1.6}
-  .toolbar,.sidebar,.right-panel,.banner,.statusbar,#editor,#findBar,dialog,.app-menu,.blk-bar,.table-bar,.sec-tools,.code-more,.erd-side,.erd-dialect{display:none!important}
+  .toolbar,.sidebar,.right-panel,.banner,.statusbar,#editor,#findBar,dialog,.app-menu,.blk-bar,.table-bar,.sec-tools,.code-more,.erd-side,.erd-dialect,.git-tools{display:none!important}
+  #docBody > .git-add::after,#docBody > .git-mod::after,#docBody > .git-del-after::before,#docBody > .git-del-top::before{display:none!important}
   .erd-body{display:block;min-height:auto}
   .code-card.is-folded pre{max-height:none!important;overflow:visible!important}
   .sec-hidden{display:block!important}

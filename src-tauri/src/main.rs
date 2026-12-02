@@ -70,6 +70,11 @@ fn main() {
             session::session_load,
             session::session_save,
             session::session_open_recent,
+            search::get_backlinks,
+            search::check_broken_links,
+            search::cancel_link_check,
+            gitdiff::git_doc_diff,
+            export::prepare_export_html,
             commands::debug_report,
             commands::debug_unpermitted,
         ])

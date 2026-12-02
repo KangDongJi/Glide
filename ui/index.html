@@ -19,6 +19,7 @@
 <script src="editor.js" defer></script>
 <script src="editing.js" defer></script>
 <script src="p4.js" defer></script>
+<script src="p5.js" defer></script>
 <script src="p2-selftest.js" defer></script>
 <script src="app.js" defer></script>
 </head>
@@ -64,6 +65,9 @@
     </div>
     <span class="spacer"></span>
     <span class="status" id="status"></span>
+    <div id="gitTools" class="git-tools" hidden>
+      <button id="btnGitDiff" class="pill git-pill" aria-pressed="true" title="Git HEAD 대비 변경 여백 표시 토글">Git</button>
+    </div>
     <div id="diffTools" class="diff-tools" hidden>
       <button id="btnDiffToggle" class="pill diff-pill" aria-pressed="true" title="변경 하이라이트 토글">변경 0곳</button>
       <button id="btnDiffPrev" class="icon-btn" title="이전 변경점 (Shift+F7)" aria-label="이전 변경점"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
@@ -134,6 +138,7 @@
       <div class="rp-tabs" role="tablist">
         <button id="tabToc" class="rp-tab" role="tab" aria-selected="true" aria-controls="tocPane">목차</button>
         <button id="tabMinimap" class="rp-tab" role="tab" aria-selected="false" aria-controls="minimapPane">미니맵</button>
+        <button id="tabLinks" class="rp-tab" role="tab" aria-selected="false" aria-controls="linksPane">링크</button>
       </div>
       <div id="tocPane" class="rp-body" role="tabpanel"></div>
       <div id="minimapPane" class="rp-body minimap-pane" role="tabpanel" aria-labelledby="tabMinimap" hidden>
@@ -143,6 +148,24 @@
             <div id="minimapContent" class="minimap-content"></div>
           </div>
         </div>
+      </div>
+      <div id="linksPane" class="rp-body p5-links-pane" role="tabpanel" aria-labelledby="tabLinks" hidden>
+        <section class="p5-section" aria-label="백링크">
+          <div class="p5-head">
+            <span class="p5-title">백링크</span>
+            <span id="backlinksCount" class="p5-count">0</span>
+          </div>
+          <div id="backlinksList" class="p5-list"></div>
+        </section>
+        <section class="p5-section" aria-label="깨진 링크 검사">
+          <div class="p5-head">
+            <span class="p5-title">깨진 링크</span>
+            <span id="brokenLinksCount" class="p5-count">-</span>
+            <button type="button" id="btnCheckLinks" class="blk-btn p5-head-btn">검사</button>
+            <button type="button" id="btnCancelLinks" class="blk-btn p5-head-btn" hidden>취소</button>
+          </div>
+          <div id="brokenLinksList" class="p5-list"></div>
+        </section>
       </div>
     </aside>
   </main>

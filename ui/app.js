@@ -165,6 +165,7 @@ function renderAppMenu() {
     { label: '파일 열기', kbd: shortcutLabel('O'), action: () => invoke('pick_open') },
     { label: '폴더 열기', kbd: shortcutLabel('⇧O'), action: () => invoke('pick_folder') },
     { label: '인쇄 / PDF 저장', kbd: shortcutLabel('P'), action: printDoc, disabled: !hasDoc },
+    { label: '단일 HTML로 내보내기', kbd: '', action: () => { if (typeof P5 !== 'undefined') P5.exportSingleHtml(); }, disabled: !hasDoc },
     { sep: true },
     { label: '사이드바 표시/숨기기', kbd: shortcutLabel('\\'), action: toggleSidebar },
     { label: '우측 패널 (목차·미니맵)', kbd: shortcutLabel('⇧\\'), action: () => Enhance.toggleRightPanel() },
@@ -244,6 +245,7 @@ async function openFolder(req) {
     Editing.adopt(null);
     $('#writing').hidden = true;
     showEmpty('왼쪽 목록에서 문서를 선택하세요.');
+    if (typeof P5 !== 'undefined') P5.onWorkspaceCleared();
     setStatus('');
     if (state.selftest && !state.p2Case) SelfTest.onFolderOpen(res);
   } catch (err) {
@@ -290,6 +292,7 @@ async function loadDoc(cmd, args, label, opts = {}) {
       $('#content').scrollTop = 0;
     }
     if (typeof P4 !== 'undefined') P4.recordDocVisit(d, opts);
+    if (typeof P5 !== 'undefined') P5.onDocLoaded();
     DocTree.setActive(d.rel);
     setStatus('');
     if (state.p2Case) P2SelfTest.run(state.p2Case);
@@ -345,6 +348,7 @@ function renderDoc(anchorInfo, opts = {}) {
       },
     });
   }
+  if (typeof P5 !== 'undefined') P5.applyGitMarkers();
   renderStatusbar();
   if (anchorInfo && !(typeof Enhance !== 'undefined' && Enhance.isTailFollow())) {
     return Viewer.restoreAnchor(anchorInfo.anchor, anchorInfo.lineMap);
@@ -411,6 +415,7 @@ function rewriteImages(root, d) {
       continue;
     }
     try {
+      img.dataset.origSrc = src;
       img.src = new URL(src, base).href;
     } catch { img.removeAttribute('src'); }
     img.addEventListener('error', () => {
@@ -453,6 +458,7 @@ function onExternalChange(ch) {
   Object.assign(state.doc, { html: ch.html, frontmatter: ch.frontmatter, diskHash: ch.diskHash, textInfo: ch.textInfo, previewText: ch.text, modifiedAt: ch.modifiedAt ?? state.doc.modifiedAt });
   state.missing = false;
   const el = renderDoc({ anchor, lineMap: ch.lineMap }, { changedRanges: ch.changedRanges || ch.lineMap?.changedRanges || null, isExternal: true });
+  if (typeof P5 !== 'undefined') P5.onDocChanged();
   const renderedAt = Date.now() / 1000;
   setStatus(`외부 변경 반영 ${new Date().toLocaleTimeString()}`);
   if (state.selftest && !state.p2Case) SelfTest.onChange(anchor, el, { emittedAt: ch.emittedAt ?? null, receivedAt, renderedAt });
@@ -1448,6 +1454,9 @@ const SelfTest = (() => {
       applySidebarHidden: setSidebarHidden,
     });
   }
+  if (typeof P5 !== 'undefined') {
+    await P5.init({ openInRoot });
+  }
   DocTree.init({
     onOpen: openInRoot,
     onToggleHidden: (show) => {
@@ -1478,7 +1487,8 @@ const SelfTest = (() => {
       state.writing = !!ev.payload.active;
       $('#writing').hidden = !state.writing;
       if (typeof Enhance !== 'undefined') Enhance.onWritingChange(state.writing);
-      renderStatusbar();
+      if (typeof P5 !== 'undefined') P5.applyGitMarkers();
+  renderStatusbar();
     }
     if (state.selftest && !state.p2Case) SelfTest.onWriting();
   });

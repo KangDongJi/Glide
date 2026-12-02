@@ -31,6 +31,11 @@ fn main() {
             "session_load",
             "session_save",
             "session_open_recent",
+            "get_backlinks",
+            "check_broken_links",
+            "cancel_link_check",
+            "git_doc_diff",
+            "prepare_export_html",
             "debug_report",
             // 등록하되 capability에서 허용하지 않는다: 거부되는지 시험 (SPEC §10 P1a)
             "debug_unpermitted",

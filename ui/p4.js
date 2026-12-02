@@ -87,7 +87,7 @@ const P4 = (() => {
         if (view.docWidth && typeof applyDocWidth === 'function') applyDocWidth(view.docWidth, false);
         if (view.sideWidth) $('#layout')?.style.setProperty('--side-w', view.sideWidth);
         if (typeof view.sidebarHidden === 'boolean') hooks.applySidebarHidden(view.sidebarHidden, false);
-        if (view.rightTab === 'toc' || view.rightTab === 'minimap') Enhance.setRightTab(view.rightTab);
+        if (view.rightTab === 'toc' || view.rightTab === 'minimap' || view.rightTab === 'links') Enhance.setRightTab(view.rightTab);
         if (typeof view.rightHidden === 'boolean') Enhance.setRightHidden(view.rightHidden, true);
         if (typeof view.showHidden === 'boolean') DocTree.setShowHidden(view.showHidden, true);
 

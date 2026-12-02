@@ -555,12 +555,16 @@ const Enhance = (() => {
     rightTab = tab;
     document.getElementById('tabToc')?.setAttribute('aria-selected', String(tab === 'toc'));
     document.getElementById('tabMinimap')?.setAttribute('aria-selected', String(tab === 'minimap'));
+    document.getElementById('tabLinks')?.setAttribute('aria-selected', String(tab === 'links'));
     const tocEl = document.getElementById('tocPane');
     const mmEl = document.getElementById('minimapPane');
+    const lkEl = document.getElementById('linksPane');
     if (tocEl) tocEl.hidden = tab !== 'toc';
     if (mmEl) mmEl.hidden = tab !== 'minimap';
+    if (lkEl) lkEl.hidden = tab !== 'links';
     if (tab === 'minimap') renderMinimap();
     else clearMinimap();
+    if (tab === 'links' && typeof P5 !== 'undefined') P5.onLinksTabActivated();
     if (persist && typeof P4 !== 'undefined') P4.saveSession({ rightTab: tab });
   }
 
@@ -860,8 +864,10 @@ const Enhance = (() => {
     if (btnRight) btnRight.onclick = toggleRightPanel;
     const tabToc = document.getElementById('tabToc');
     const tabMm = document.getElementById('tabMinimap');
+    const tabLinks = document.getElementById('tabLinks');
     if (tabToc) tabToc.onclick = () => setRightTab('toc');
     if (tabMm) tabMm.onclick = () => setRightTab('minimap');
+    if (tabLinks) tabLinks.onclick = () => setRightTab('links');
 
     const btnDiffToggle = document.getElementById('btnDiffToggle');
     const btnDiffPrev = document.getElementById('btnDiffPrev');

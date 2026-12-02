@@ -120,10 +120,23 @@
         return null;
       }
       case 'cancel_search':
+      case 'cancel_link_check':
       case 'reveal_path':
       case 'reveal_recovery':
       case 'session_save':
         return null;
+      case 'get_backlinks':
+        return { rel: args.rel || current, items: [], indexedDocs: Object.keys(byRel).length };
+      case 'check_broken_links':
+        return { reqId: args.reqId || 1, cancelled: false, totalDocs: Object.keys(byRel).length, items: [] };
+      case 'git_doc_diff':
+        return { available: false, status: 'unavailable', added: [], modified: [], deleted: [] };
+      case 'prepare_export_html':
+        return {
+          html: `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${String(args.title || 'md-viewer')}</title></head><body><article class="doc">${String(args.bodyHtml || '')}</article></body></html>`,
+          embeddedImages: 0,
+          skippedImages: 0,
+        };
       case 'create_doc':
         return loaded(current);
       case 'session_load':

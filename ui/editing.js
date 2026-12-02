@@ -143,8 +143,10 @@ const Editing = (() => {
         if (d !== state.doc) return false;
         if (as) {
           adopt(saved); renderDoc(null); DocTree.setActive(saved.rel);
+          if (typeof P5 !== 'undefined') P5.onDocLoaded();
         } else {
           applySaved(d,saved,text);
+          if (typeof P5 !== 'undefined') P5.onDocSaved();
         }
         setStatus('저장했습니다');
         return true;

@@ -141,6 +141,7 @@ pub fn set_show_hidden(show: bool, app: AppHandle, state: State<'_, AppState>) {
         let app2 = app.clone();
         std::thread::spawn(move || {
             crate::watcher::emit_tree(&app2, &root, root_gen);
+            let _ = tauri::Emitter::emit_to(&app2, "main", "workspace://links-updated", serde_json::json!({}));
         });
     }
 }
@@ -396,6 +397,15 @@ pub async fn create_doc(
         }
     })?;
     let canon = target.canonicalize().map_err(|_| CmdError::new("IoError", "새 문서 경로 확인 실패"))?;
+    {
+        let (root_gen, show_hidden) = {
+            let inner = state.0.lock().unwrap();
+            (inner.root_gen, inner.show_hidden)
+        };
+        if app.state::<crate::search::SearchState>().on_fs_paths(&root, root_gen, show_hidden, &[canon.clone()]) {
+            let _ = tauri::Emitter::emit_to(&app, "main", "workspace://links-updated", serde_json::json!({}));
+        }
+    }
     load(&app, canon, false, &state).await
 }
 
