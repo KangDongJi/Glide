@@ -12,6 +12,8 @@ fn main() {
             "recover_doc",
             "resolve_conflict",
             "paste_image",
+            "copy_png",
+            "export_file",
             "open_link",
             "open_folder",
             "open_in_root",

@@ -4,9 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>md-viewer</title>
-<!-- 편집 모드를 열 때 내장 CodeMirror 번들을 불러온다 (SPEC §1.2). -->
+<!-- 내장 라이브러리 (SPEC §1.2, 오프라인) -->
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
 <link rel="stylesheet" href="app.css">
+<script src="vendor/highlight/highlight.min.js" defer></script>
+<script src="vendor/katex/katex.min.js" defer></script>
+<script src="vendor/svg-pan-zoom/svg-pan-zoom.min.js" defer></script>
+<script src="vendor/mermaid/mermaid.min.js" defer></script>
 <script src="viewer.js" defer></script>
+<script src="diagram.js" defer></script>
+<script src="enhance.js" defer></script>
 <script src="tree.js" defer></script>
 <script src="editor.js" defer></script>
 <script src="editing.js" defer></script>
@@ -29,6 +36,8 @@
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.01"/></symbol>
+  <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></symbol>
+  <symbol id="i-tail" viewBox="0 0 24 24"><path d="M12 4v13"/><path d="M7 12l5 5 5-5"/><path d="M5 20h14"/></symbol>
 </svg>
 <div class="app">
   <header class="toolbar">
@@ -40,6 +49,12 @@
     </div>
     <span class="spacer"></span>
     <span class="status" id="status"></span>
+    <div id="diffTools" class="diff-tools" hidden>
+      <button id="btnDiffToggle" class="pill diff-pill" aria-pressed="true" title="변경 하이라이트 토글">변경 0곳</button>
+      <button id="btnDiffPrev" class="icon-btn" title="이전 변경점 (Shift+F7)" aria-label="이전 변경점">↑</button>
+      <button id="btnDiffNext" class="icon-btn" title="다음 변경점 (F7)" aria-label="다음 변경점">↓</button>
+    </div>
+    <button id="btnTail" class="icon-btn" aria-pressed="false" title="꼬리 추적 모드" aria-label="꼬리 추적"><svg aria-hidden="true"><use href="#i-tail"/></svg></button>
     <button id="btnConflict" class="pill warn" hidden>충돌 해결</button>
     <button id="btnSync" class="icon-btn" aria-pressed="true" title="스크롤 연동" aria-label="스크롤 연동" hidden><svg aria-hidden="true"><use href="#i-link"/></svg></button>
     <div class="seg" role="group" aria-label="보기 모드">
@@ -52,6 +67,7 @@
     <button id="btnPrint" class="icon-btn" data-shortcut="P" title="인쇄 / PDF로 저장" aria-label="인쇄"><svg aria-hidden="true"><use href="#i-print"/></svg></button>
     <button id="btnFolder" class="icon-btn" data-shortcut="⇧O" title="폴더 열기" aria-label="폴더 열기"><svg aria-hidden="true"><use href="#i-folder"/></svg></button>
     <button id="btnOpen" class="icon-btn" data-shortcut="O" title="파일 열기" aria-label="파일 열기"><svg aria-hidden="true"><use href="#i-file"/></svg></button>
+    <button id="btnRight" class="icon-btn" data-shortcut="⇧\" title="목차 / 미니맵" aria-label="우측 패널" aria-expanded="true" aria-controls="rightPanel"><svg aria-hidden="true"><use href="#i-panel-right"/></svg></button>
   </header>
   <main class="layout" id="layout">
     <aside class="sidebar" id="sidebar">
@@ -79,6 +95,17 @@
         </div>
       </article>
     </section>
+    <aside class="right-panel" id="rightPanel" aria-label="목차 및 미니맵">
+      <div class="rp-tabs" role="tablist">
+        <button id="tabToc" class="rp-tab" role="tab" aria-selected="true" aria-controls="tocPane">목차</button>
+        <button id="tabMinimap" class="rp-tab" role="tab" aria-selected="false" aria-controls="minimapPane">미니맵</button>
+      </div>
+      <div id="tocPane" class="rp-body" role="tabpanel"></div>
+      <div id="minimapPane" class="rp-body minimap-pane" role="tabpanel" hidden>
+        <div id="minimapViewport" class="minimap-viewport"></div>
+        <div id="minimapContent" class="minimap-content"></div>
+      </div>
+    </aside>
   </main>
   <form id="findBar" hidden role="search"><input id="findText" type="search" aria-label="문서 검색" placeholder="문서에서 찾기"><span id="findCount"></span><button type="button" id="findPrev">이전</button><button>다음</button><button type="button" id="findClose">닫기</button></form>
   <dialog id="choiceDialog" aria-labelledby="choiceTitle"><h2 id="choiceTitle"></h2><pre id="choiceDetail"></pre><div id="choiceButtons"></div></dialog>

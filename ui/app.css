@@ -74,9 +74,12 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .app:has(.layout.editing) #btnSave,body.has-unsaved #btnSave{display:inline-block}
 
 /* ---------- 레이아웃 (영역 이름으로 고정, SPEC §3.1) ---------- */
-.layout{--side-w:264px;display:grid;grid-template-columns:var(--side-w) 1fr;grid-template-areas:"side content";min-height:0}
-.layout.no-side{grid-template-columns:1fr;grid-template-areas:"content"}
+.layout{--side-w:264px;--right-w:232px;display:grid;grid-template-columns:var(--side-w) minmax(0,1fr) var(--right-w);grid-template-areas:"side content right";min-height:0}
+.layout.no-side{grid-template-columns:minmax(0,1fr) var(--right-w);grid-template-areas:"content right"}
+.layout.no-right{grid-template-columns:var(--side-w) minmax(0,1fr);grid-template-areas:"side content"}
+.layout.no-side.no-right{grid-template-columns:minmax(0,1fr);grid-template-areas:"content"}
 .layout.no-side .sidebar{display:none}
+.layout.no-right .right-panel,.layout.editing .right-panel{display:none}
 
 /* ---------- 사이드바 ---------- */
 .sidebar{grid-area:side;position:relative;background:var(--sidebar);border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
@@ -153,9 +156,110 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .doc .footnotes{margin-top:3em;padding-top:1em;border-top:1px solid var(--border);font-size:13.5px;color:var(--muted)}
 .doc .footnotes ol{padding-left:1.2em}
 .doc sup a{border:0}
-/* 수식: KaTeX(P3a) 전까지는 원문을 코드처럼 표시 */
+/* 수식: KaTeX 렌더링 완료 시 코드 폴백 박스 해제 (SPEC §4.3) */
 .doc [data-math-style]{font-family:var(--mono);font-size:.86em;color:var(--text);background:var(--code-bg);border:1px dashed var(--border-strong);border-radius:6px;padding:.1em .4em}
 .doc [data-math-style="display"]{display:block;text-align:center;padding:.8em;margin:1em 0}
+.doc [data-math-style].math-rendered{font-family:inherit;font-size:inherit;background:none;border:0;padding:0;color:var(--text)}
+.doc [data-math-style="display"].math-rendered{overflow-x:auto;padding:.5em 0}
+.doc [data-math-style].math-deferred::after{content:" 작성 중";font-size:11px;color:var(--pink);margin-left:6px}
+
+/* ---------- P3a 코드 블록·Mermaid·표·섹션·변경 내역·우측 패널 ---------- */
+.blk-bar{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--border);background:var(--panel);font-size:12px;color:var(--muted)}
+.blk-meta{display:flex;align-items:center;gap:8px;min-width:0}
+.blk-lang{font-family:var(--mono);font-size:11.5px;font-weight:600;color:var(--muted);text-transform:lowercase}
+.blk-file{font-family:var(--mono);font-size:11.5px;color:var(--text-2);background:var(--accent-soft);padding:1px 7px;border-radius:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.blk-actions{margin-left:auto;display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+.blk-btn{height:24px;padding:0 8px;font-size:11.5px;border-radius:6px;border:1px solid var(--border);color:var(--text-2);background:var(--bg)}
+.blk-btn:hover:not(:disabled){border-color:var(--accent-line);background:var(--accent-soft);color:var(--text)}
+.blk-btn[aria-pressed="true"]{border-color:var(--accent-line);color:var(--accent);background:var(--accent-soft)}
+
+/* 코드 블록 (SPEC §4.5) */
+.code-card{margin:1.15em 0;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--code-bg)}
+.doc .code-card pre{margin:0;border:0;border-radius:0;padding:10px 0;background:transparent}
+.code-numbered{display:block;min-width:max-content}
+.code-line{display:flex;padding:0 16px 0 0;min-height:1.6em}
+.code-ln{flex:none;width:3.4em;padding:0 12px 0 8px;text-align:right;color:var(--muted);opacity:.65;user-select:none;-webkit-user-select:none;font-variant-numeric:tabular-nums}
+.code-txt{flex:1;white-space:pre}
+.code-line.diff-add{background:color-mix(in srgb,var(--tip) 16%,transparent)}
+.code-line.diff-del{background:color-mix(in srgb,var(--caution) 16%,transparent)}
+.code-line.diff-hunk{background:color-mix(in srgb,var(--note) 14%,transparent);color:var(--note)}
+.code-card.is-folded pre{max-height:360px;overflow-y:hidden;position:relative}
+.code-more{display:block;width:100%;height:32px;border:0;border-top:1px solid var(--border);border-radius:0;background:var(--panel);color:var(--accent);font-size:12px;font-weight:500}
+.code-more:hover{background:var(--accent-soft)}
+
+/* highlight.js 토큰 색 (라이트/다크 디자인 토큰 통일) */
+.hljs-comment,.hljs-quote{color:var(--muted);font-style:italic}
+.hljs-keyword,.hljs-selector-tag,.hljs-subst{color:var(--accent-2);font-weight:500}
+.hljs-string,.hljs-doctag,.hljs-regexp,.hljs-addition{color:var(--tip)}
+.hljs-number,.hljs-literal,.hljs-variable,.hljs-template-variable,.hljs-tag .hljs-attr{color:var(--warning)}
+.hljs-title,.hljs-section,.hljs-selector-id,.hljs-function{color:var(--note)}
+.hljs-type,.hljs-class .hljs-title,.hljs-built_in,.hljs-attribute{color:var(--accent)}
+.hljs-symbol,.hljs-bullet,.hljs-link,.hljs-meta,.hljs-deletion{color:var(--caution)}
+
+/* Mermaid 다이어그램 (SPEC §4.4, §5.1) */
+.mermaid-card{margin:1.25em 0;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--elev)}
+.mermaid-badge{font-size:11px;padding:1px 8px;border-radius:999px;font-weight:600}
+.mermaid-writing .mermaid-badge{color:var(--pink);background:color-mix(in srgb,var(--pink) 14%,transparent)}
+.mermaid-error .mermaid-badge{color:var(--caution);background:color-mix(in srgb,var(--caution) 14%,transparent)}
+.mermaid-stage{position:relative;overflow:hidden;background:var(--bg);padding:8px}
+.mermaid-stage > svg{display:block;width:100%;height:100%}
+.mermaid-source{margin:0!important;border:0!important;border-radius:0!important;border-top:1px solid var(--border)!important;background:var(--code-bg)!important}
+.mermaid-err-msg{padding:12px 14px;font:12.5px/1.55 var(--mono);color:var(--caution);background:color-mix(in srgb,var(--caution) 8%,transparent);white-space:pre-wrap;word-break:break-word}
+.diagram-modal{width:min(92vw,1400px);height:86vh;max-width:none;padding:0;border:1px solid var(--border);border-radius:14px;background:var(--elev);color:var(--text);box-shadow:var(--shadow);overflow:hidden}
+.diagram-modal[open]{display:flex;flex-direction:column}
+.diagram-modal::backdrop{background:rgba(8,8,16,.55);backdrop-filter:blur(2px)}
+.diagram-modal-head{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--panel);font-size:13px;font-weight:600}
+.diagram-modal-tools{display:flex;gap:6px}
+.diagram-modal-stage{flex:1;min-height:0;background:var(--bg);overflow:hidden}
+.diagram-modal-stage > svg{width:100%;height:100%;display:block}
+
+/* 표 복사 (SPEC §4.6) */
+.table-wrap{margin:1.15em 0;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.table-bar{display:flex;justify-content:flex-end;gap:4px;padding:4px 8px;background:var(--panel);border-bottom:1px solid var(--border)}
+.table-scroll{overflow-x:auto}
+.doc .table-wrap table{border:0;border-radius:0;margin:0;width:100%;display:table}
+
+/* 섹션 도구·접기 (SPEC §5.4) */
+.sec-tools{display:inline-flex;align-items:center;gap:4px;margin-left:10px;vertical-align:middle;opacity:0;transition:opacity .12s}
+.doc h1:hover .sec-tools,.doc h2:hover .sec-tools,.doc h3:hover .sec-tools,
+.doc h1:focus-within .sec-tools,.doc h2:focus-within .sec-tools,.doc h3:focus-within .sec-tools,
+.doc .sec-folded .sec-tools{opacity:1}
+.sec-btn{height:22px;padding:0 7px;font-size:11px;font-weight:500;letter-spacing:0;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--muted)}
+.sec-btn:hover{border-color:var(--accent-line);color:var(--text);background:var(--accent-soft)}
+.sec-hidden{display:none!important}
+
+/* 변경 내역 하이라이트 (SPEC §5.5) */
+.diff-tools{display:inline-flex;align-items:center;gap:2px;margin-right:4px}
+.diff-pill{height:26px;padding:0 10px;font-size:12px;border-color:color-mix(in srgb,var(--tip) 45%,transparent);color:var(--tip)}
+.diff-pill[aria-pressed="false"]{border-color:var(--border-strong);color:var(--muted)}
+.doc .chg-add{border-left:3px solid var(--tip);padding-left:10px;margin-left:-13px;background:color-mix(in srgb,var(--tip) 8%,transparent);border-radius:0 6px 6px 0}
+.doc .chg-mod{border-left:3px solid var(--warning);padding-left:10px;margin-left:-13px;background:color-mix(in srgb,var(--warning) 9%,transparent);border-radius:0 6px 6px 0}
+.doc .chg-focus{outline:2px solid var(--accent-line);outline-offset:2px}
+#docBody.diff-off .chg-add,#docBody.diff-off .chg-mod{border-left:0;padding-left:0;margin-left:0;background:none;outline:none}
+
+/* 우측 패널: 목차·미니맵 (SPEC §3.3) */
+.right-panel{grid-area:right;background:var(--sidebar);border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.rp-tabs{display:flex;gap:2px;padding:8px 10px 6px;border-bottom:1px solid var(--border)}
+.rp-tab{flex:1;height:26px;font-size:12px;font-weight:500;color:var(--muted);border-radius:7px;padding:0 8px}
+.rp-tab[aria-selected="true"]{background:var(--elev);color:var(--text);border:1px solid var(--border)}
+.rp-body{flex:1;overflow:auto;min-height:0;padding:8px 8px 16px}
+.toc-list{list-style:none;margin:0;padding:0}
+.toc-item{margin:1px 0}
+.toc-l2{padding-left:10px}
+.toc-l3{padding-left:20px}
+.toc-l4{padding-left:30px}
+.toc-link{display:block;width:100%;text-align:left;padding:4px 8px;font-size:12px;line-height:1.4;color:var(--text-2);border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toc-link:hover{background:var(--accent-soft);color:var(--text)}
+.toc-link.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.minimap-pane{position:relative;overflow:hidden;cursor:pointer;padding:6px}
+.minimap-viewport{position:absolute;left:4px;right:4px;top:0;height:40px;background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:6px;pointer-events:none;z-index:2}
+.minimap-dom{transform:scale(.22);transform-origin:top left;width:454%;pointer-events:none;opacity:.75;user-select:none}
+.minimap-simple{display:flex;flex-direction:column;gap:3px;pointer-events:none}
+.mm-bar{height:4px;width:85%;border-radius:2px;background:color-mix(in srgb,var(--muted) 30%,transparent)}
+.mm-h1{height:7px;width:95%;background:color-mix(in srgb,var(--accent) 55%,transparent)}
+.mm-h2{height:6px;width:88%;background:color-mix(in srgb,var(--accent) 40%,transparent)}
+.mm-h3{height:5px;width:75%;background:color-mix(in srgb,var(--text-2) 35%,transparent)}
+.mm-code{height:10px;width:92%;background:color-mix(in srgb,var(--accent-2) 25%,transparent)}
 
 /* 콜아웃 (comrak alerts): 색 띠 + 옅은 배경 + 아이콘 */
 .markdown-alert{--c:var(--note);margin:1.3em 0;padding:12px 16px 12px 16px;border-radius:10px;border:1px solid color-mix(in srgb,var(--c) 28%,transparent);border-left:3px solid var(--c);background:color-mix(in srgb,var(--c) 8%,transparent);color:var(--text-2)}
@@ -238,7 +342,11 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
     --code-bg:#f3f4f8; --link:#1a3fb3; color-scheme: light; }
   html{font-size:10.5pt}
   body{font-size:10.5pt;line-height:1.6}
-  .toolbar,.sidebar,.banner,.statusbar,#editor,#findBar,dialog{display:none!important}
+  .toolbar,.sidebar,.right-panel,.banner,.statusbar,#editor,#findBar,dialog,.blk-bar,.table-bar,.sec-tools,.code-more{display:none!important}
+  .code-card.is-folded pre{max-height:none!important;overflow:visible!important}
+  .sec-hidden{display:block!important}
+  .code-card,.mermaid-card,.table-wrap{break-inside:avoid}
+  .mermaid-stage{height:auto!important}
   .app{display:block;height:auto}
   .layout{display:block} .content{overflow:visible}
   html,body{background:#fff;color:#000;height:auto}

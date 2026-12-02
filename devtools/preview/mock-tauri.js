@@ -81,6 +81,10 @@
           version: docVersion,
           textInfo: { ...byRel[current].textInfo },
         };
+      case 'copy_png':
+        return null;
+      case 'export_file':
+        return { name: args.suggestedName || `diagram.${args.kind || 'svg'}` };
       case 'mark_edited':
       case 'print_doc':
       case 'pick_open':

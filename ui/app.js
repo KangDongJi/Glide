@@ -12,8 +12,19 @@ const state = {
   selftest: false,
   doc: null,                 // DocLoaded + 갱신분 { docId, name, rel, dirRel, grant, html, frontmatter, diskHash, textInfo }
   missing: false,
+  writing: false,
   remoteImagesAllowed: false,
+  cspViolations: [],
 };
+
+document.addEventListener('securitypolicyviolation', (e) => {
+  state.cspViolations.push({
+    directive: e.violatedDirective || e.effectiveDirective,
+    blockedURI: e.blockedURI,
+    sourceFile: e.sourceFile,
+    lineNumber: e.lineNumber,
+  });
+});
 
 /* ---------- 단축키: Cmd(macOS)와 Ctrl(Windows) 모두 (SPEC §7) ---------- */
 function mod(e) { return e.metaKey || e.ctrlKey; }
@@ -32,7 +43,7 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === 'o' && e.shiftKey) { e.preventDefault(); invoke('pick_folder'); }
   else if (k === 'o') { e.preventDefault(); invoke('pick_open'); }
-  else if (k === '\\') { e.preventDefault(); toggleSidebar(); }
+  else if (k === '\\' && !e.shiftKey) { e.preventDefault(); toggleSidebar(); }
   else if (k === 'p') { e.preventDefault(); printDoc(); }
 });
 function toggleSidebar() {
@@ -40,8 +51,9 @@ function toggleSidebar() {
   $('#btnSidebar').setAttribute('aria-expanded', String(!hidden));
 }
 
-/* 인쇄: WKWebView는 window.print()를 무시하므로 네이티브 명령 사용 */
+/* 인쇄: WKWebView는 window.print()를 무시하므로 네이티브 명령 사용. 인쇄 전 다이어그램 줌 리셋 (SPEC §4.4) */
 function printDoc() {
+  if (typeof Diagram !== 'undefined') Diagram.resetAllZoom();
   invoke('print_doc').catch((err) => setStatus(`인쇄 실패: ${errText(err)}`));
 }
 
@@ -57,6 +69,7 @@ function applyTheme(t) {
   btn.title = `${THEME_LABEL[t]} (클릭해 전환)`;
   btn.setAttribute('aria-label', THEME_LABEL[t]);
   try { localStorage.setItem('mdv.theme', t); } catch {}
+  if (typeof Diagram !== 'undefined') Diagram.onThemeChange();
 }
 function cycleTheme() {
   const cur = document.documentElement.dataset.theme || 'system';
@@ -98,10 +111,12 @@ async function loadDoc(cmd, args, label) {
     if (seq !== openSeq) return;           // 더 최근 열기 요청이 있음
     Editing.adopt(d);
     $('#writing').hidden = true;   // 이전 문서의 '작성 중' 표시가 남지 않게
+    state.writing = false;
     state.missing = false;
     state.remoteImagesAllowed = false;
+    if (typeof Enhance !== 'undefined') Enhance.setTailFollow(false);
     Viewer.resetAnchor();
-    renderDoc(null);
+    renderDoc(null, { resetDiff: true });
     $('#content').scrollTop = 0;
     DocTree.setActive(d.rel);
     setStatus('');
@@ -115,7 +130,8 @@ async function loadDoc(cmd, args, label) {
 }
 
 /** 본문만 교체한다 (location.reload 없음). anchor가 있으면 줄 대응표로 스크롤 복원 */
-function renderDoc(anchorInfo) {
+let lastRenderTask = Promise.resolve();
+function renderDoc(anchorInfo, opts = {}) {
   const d = state.doc;
   Editing.refresh();
 
@@ -132,8 +148,24 @@ function renderDoc(anchorInfo) {
 
   $('#docMeta').replaceChildren(...[Viewer.frontmatterNode(d.frontmatter)].filter(Boolean));
   $('#docBody').replaceChildren(tpl.content);
+  if (typeof Enhance !== 'undefined') {
+    lastRenderTask = Enhance.apply($('#docBody'), {
+      doc: d,
+      isWriting: state.writing,
+      changedRanges: opts.changedRanges || null,
+      resetDiff: !!opts.resetDiff,
+      isExternal: !!opts.isExternal,
+      onDiagramsReady: () => {
+        if (anchorInfo && !(typeof Enhance !== 'undefined' && Enhance.isTailFollow())) {
+          Viewer.restoreAnchor(anchorInfo.anchor, anchorInfo.lineMap);
+        }
+      },
+    });
+  }
   renderStatusbar();
-  if (anchorInfo) return Viewer.restoreAnchor(anchorInfo.anchor, anchorInfo.lineMap);
+  if (anchorInfo && !(typeof Enhance !== 'undefined' && Enhance.isTailFollow())) {
+    return Viewer.restoreAnchor(anchorInfo.anchor, anchorInfo.lineMap);
+  }
   return null;
 }
 
@@ -223,7 +255,7 @@ function onExternalChange(ch) {
   const anchor = Viewer.captureAnchor();
   Object.assign(state.doc, { html: ch.html, frontmatter: ch.frontmatter, diskHash: ch.diskHash, textInfo: ch.textInfo });
   state.missing = false;
-  const el = renderDoc({ anchor, lineMap: ch.lineMap });
+  const el = renderDoc({ anchor, lineMap: ch.lineMap }, { changedRanges: ch.changedRanges || ch.lineMap?.changedRanges || null, isExternal: true });
   const renderedAt = Date.now() / 1000;
   setStatus(`외부 변경 반영 ${new Date().toLocaleTimeString()}`);
   if (state.selftest && !state.p2Case) SelfTest.onChange(anchor, el, { emittedAt: ch.emittedAt ?? null, receivedAt, renderedAt });
@@ -278,6 +310,20 @@ const SelfTest = (() => {
       await invoke('debug_report', { report: { phase: 'ready', changes, top: reference } });
       return;
     }
+    if (d.name === 'p3a-core.md') { await p3aCoreReport(); return; }
+    if (d.name === 'p3a-diff.md') {
+      await lastRenderTask;
+      Enhance.setTailFollow(true);
+      await invoke('debug_report', { report: p3aLiveReport('ready') });
+      return;
+    }
+    if (d.name === 'p3a-perf.md') {
+      const t0 = performance.now();
+      const stats = await lastRenderTask;
+      const initialMs = Math.round(performance.now() - t0);
+      await invoke('debug_report', { report: { phase: 'ready', initialMs, stats, cacheSize: Diagram.cacheSize(), cspViolations: state.cspViolations } });
+      return;
+    }
     await securityReport();
   }
 
@@ -296,11 +342,174 @@ const SelfTest = (() => {
     };
   }
 
+  function p3aLiveReport(phase, extra = {}) {
+    const body = $('#docBody');
+    const c = $('#content');
+    return {
+      phase, changes,
+      writing: state.writing,
+      chgAdd: body.querySelectorAll('.chg-add').length,
+      chgMod: body.querySelectorAll('.chg-mod').length,
+      chgFocus: body.querySelectorAll('.chg-focus').length,
+      changedCount: Enhance.changedCount(),
+      tailFollow: Enhance.isTailFollow(),
+      atBottom: c.scrollTop + c.clientHeight >= c.scrollHeight - 40,
+      mermaidOk: body.querySelectorAll('.mermaid-card.mermaid-ok').length,
+      mermaidErr: body.querySelectorAll('.mermaid-card.mermaid-error').length,
+      mermaidWriting: body.querySelectorAll('.mermaid-card.mermaid-writing').length,
+      cspViolations: state.cspViolations,
+      ...extra,
+    };
+  }
+
+  async function p3aCoreReport() {
+    const stats = await lastRenderTask;
+    await new Promise((r) => setTimeout(r, 150));
+    const body = $('#docBody');
+
+    // 1. 코드 블록 도구 확인
+    const codeCards = [...body.querySelectorAll('.code-card')];
+    const rustCard = codeCards.find((c) => c.querySelector('.blk-lang')?.textContent === 'rust');
+    const longCard = codeCards.find((c) => c.querySelector('.blk-lang')?.textContent === 'python');
+    const diffCard = codeCards.find((c) => c.querySelector('.blk-lang')?.textContent === 'diff');
+    const longFoldedBefore = !!longCard?.classList.contains('is-folded');
+    longCard?.querySelector('.blk-actions .blk-btn')?.click();
+    const longFoldedAfter = !!longCard?.classList.contains('is-folded');
+
+    // 2. KaTeX 확인
+    const mathEls = [...body.querySelectorAll('[data-math-style]')];
+    const katexRendered = mathEls.filter((el) => el.querySelector('.katex')).length;
+    const katexJsHref = body.querySelectorAll('.katex a[href^="javascript:"]').length;
+
+    // 3. Mermaid 오류 격리·줌·내보내기·테마 캐시·인쇄 리셋
+    const okCards = [...body.querySelectorAll('.mermaid-card.mermaid-ok')];
+    const errCards = [...body.querySelectorAll('.mermaid-card.mermaid-error')];
+    let zoomExport = null;
+    let printResetOk = false;
+    if (okCards[0]) {
+      const snapBeforeZoom = await Diagram.exportSnapshot(okCards[0]);
+      const pz = Diagram.ensurePanZoom(okCards[0]);
+      if (pz) {
+        pz.zoom(3);
+        pz.pan({ x: 80, y: 60 });
+      }
+      const zoomBefore = pz ? pz.getZoom() : null;
+      zoomExport = await Diagram.exportSnapshot(okCards[0]);
+      zoomExport.zoomBefore = zoomBefore;
+      zoomExport.sameSizeAfterZoom =
+        snapBeforeZoom.pngWidth === zoomExport.pngWidth &&
+        snapBeforeZoom.pngHeight === zoomExport.pngHeight &&
+        snapBeforeZoom.svgLength === zoomExport.svgLength;
+      Diagram.resetAllZoom();
+      const zoomAfter = pz ? pz.getZoom() : null;
+      printResetOk = zoomBefore !== null && zoomAfter !== null && Math.abs(zoomAfter - zoomBefore) > 0.5;
+    }
+    const prevSavedTheme = (() => { try { return localStorage.getItem('mdv.theme') || 'system'; } catch { return 'system'; } })();
+    const initialEffective = (document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches)) ? 'dark' : 'light';
+    const oppositeTheme = initialEffective === 'dark' ? 'light' : 'dark';
+    const cacheBeforeTheme = Diagram.cacheSize();
+    applyTheme(oppositeTheme);
+    await new Promise((r) => setTimeout(r, 700));
+    const cacheAfterOpposite = Diagram.cacheSize();
+    applyTheme(initialEffective);
+    await new Promise((r) => setTimeout(r, 300));
+    const cacheAfterBack = Diagram.cacheSize();
+    applyTheme(prevSavedTheme);
+
+    // 4. 표 TSV/Markdown 복사 변환
+    const tbl = body.querySelector('.table-wrap table');
+    const tableTsv = tbl ? Enhance.tableToTsv(tbl) : '';
+    const tableMd = tbl ? Enhance.tableToMarkdown(tbl) : '';
+
+    // 5. 섹션 복사·앵커·접기
+    const h2 = body.querySelector('h2[data-sourcepos]');
+    const secMd = h2 ? Enhance.sectionMarkdown(h2, state.doc.text) : '';
+    const secFoldBtn = h2?.querySelector('.sec-btn');
+    secFoldBtn?.click();
+    const secHiddenCount = body.querySelectorAll('.sec-hidden').length;
+    secFoldBtn?.click();
+
+    // 6. 우측 패널 목차·미니맵
+    Enhance.setRightTab('toc');
+    await new Promise((r) => setTimeout(r, 80));
+    const tocItems = document.querySelectorAll('#tocPane .toc-link').length;
+    Enhance.setRightTab('minimap');
+    await new Promise((r) => setTimeout(r, 120));
+    const mmClone = $('#minimapContent').firstElementChild;
+    const mmDupIds = mmClone ? mmClone.querySelectorAll('[id]').length : -1;
+    const mmInert = mmClone ? !!mmClone.inert : false;
+    Enhance.toggleRightPanel();
+    await new Promise((r) => setTimeout(r, 80));
+    const mmClearedWhenHidden = $('#minimapContent').childElementCount === 0;
+
+    // 7. A4 #5: CM6 편집기까지 띄워 5개 라이브러리 전체의 CSP 위반 0건 확인
+    await Editing.toggle();
+    await new Promise((r) => setTimeout(r, 250));
+    const cmLoaded = Editor.isCM();
+    await Editing.toggle();
+
+    await invoke('debug_report', {
+      report: {
+        phase: 'p3a-core',
+        code: {
+          rustTitle: rustCard?.querySelector('.blk-file')?.textContent || '',
+          rustHighlighted: (rustCard?.querySelectorAll('.hljs-keyword').length || 0) > 0,
+          rustLineNumbers: rustCard?.querySelectorAll('.code-ln').length || 0,
+          longFoldedBefore,
+          longFoldedAfter,
+          diffAdd: diffCard?.querySelectorAll('.diff-add').length || 0,
+          diffDel: diffCard?.querySelectorAll('.diff-del').length || 0,
+        },
+        katex: {
+          total: mathEls.length,
+          rendered: katexRendered,
+          jsHref: katexJsHref,
+        },
+        mermaid: {
+          stats,
+          okCount: okCards.length,
+          errCount: errCards.length,
+          errHasCopyBtn: errCards.every((c) => [...c.querySelectorAll('.blk-btn')].some((b) => b.textContent === '오류 복사')),
+          errHasSource: errCards.every((c) => (c.querySelector('.mermaid-source code')?.textContent || '').trim().length > 0),
+          zoomExport,
+          printResetOk,
+          cacheBeforeTheme,
+          cacheAfterOpposite,
+          cacheAfterBack,
+        },
+        table: { hasWrap: !!body.querySelector('.table-wrap'), tsv: tableTsv, md: tableMd },
+        section: { md: secMd, anchorId: h2?.id || '', foldedCount: secHiddenCount },
+        rightPanel: { tocItems, mmDupIds, mmInert, mmClearedWhenHidden },
+        cmLoaded,
+        cspViolations: state.cspViolations,
+      },
+    });
+  }
+
   async function onChange(anchor, el, timing) {
     changes++;
     lastTiming = timing || { emittedAt: null, receivedAt: null, renderedAt: Date.now() / 1000 };
     lastCapture = { anchor, restoredStart: el ? Viewer.startLine(el) : null, scrollTop: $('#content').scrollTop };
     const n = changes;
+    if (state.doc?.name === 'p3a-diff.md') {
+      await lastRenderTask;
+      if (changes === 1) Enhance.jumpChange(1);
+      await invoke('debug_report', { report: p3aLiveReport('change') });
+      return;
+    }
+    if (state.doc?.name === 'p3a-perf.md') {
+      const stats = await lastRenderTask;
+      const doneAt = Date.now() / 1000;
+      const domMs = timing?.receivedAt ? Math.round((doneAt - timing.receivedAt) * 1000) : null;
+      const totalMs = timing?.emittedAt ? Math.round((doneAt - timing.emittedAt) * 1000) : null;
+      await invoke('debug_report', {
+        report: {
+          phase: 'change', changes, stats, domMs, totalMs,
+          renderedAt: doneAt, cacheSize: Diagram.cacheSize(), cspViolations: state.cspViolations,
+        },
+      });
+      return;
+    }
     clearTimeout(settleTimer);
     // 즉시 한 번(수렴 시간 측정), 보정(rAF·300ms) 이후 한 번 더(최종 스크롤 위치)
     await invoke('debug_report', { report: changeReport() });
@@ -315,6 +524,11 @@ const SelfTest = (() => {
   }
 
   async function onWriting() {
+    if (state.doc?.name === 'p3a-diff.md') {
+      await new Promise((r) => setTimeout(r, 120));
+      await invoke('debug_report', { report: p3aLiveReport('writing') });
+      return;
+    }
     if (changes > 0) await invoke('debug_report', { report: changeReport() });
   }
 
@@ -388,6 +602,7 @@ const SelfTest = (() => {
   try { savedTheme = localStorage.getItem('mdv.theme') || 'system'; } catch {}
   applyTheme(THEMES.includes(savedTheme) ? savedTheme : 'system');
   await Editing.init();
+  if (typeof Enhance !== 'undefined') Enhance.init();
   DocTree.init({ onOpen: openInRoot });
 
   // 리스너를 먼저 등록한 뒤 app_ready를 부른다: 준비 전 요청은 응답으로, 이후 요청은 이벤트로 정확히 한 번 (SPEC §8.1)
@@ -405,7 +620,11 @@ const SelfTest = (() => {
     if (state.selftest && !state.p2Case) SelfTest.onMissing();
   });
   await listen('doc://writing', (ev) => {
-    if (state.doc && ev.payload.docId === state.doc.docId) $('#writing').hidden = !ev.payload.active;
+    if (state.doc && ev.payload.docId === state.doc.docId) {
+      state.writing = !!ev.payload.active;
+      $('#writing').hidden = !state.writing;
+      if (typeof Enhance !== 'undefined') Enhance.onWritingChange(state.writing);
+    }
     if (state.selftest && !state.p2Case) SelfTest.onWriting();
   });
 

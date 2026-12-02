@@ -74,6 +74,7 @@ struct ExternalChange {
     html: String,
     frontmatter: Option<crate::frontmatter::FrontMatter>,
     line_map: crate::anchor::LineMap,
+    changed_ranges: Vec<crate::anchor::ChangedRange>,
     text_info: fileio::TextInfo,
     #[cfg(debug_assertions)]
     emitted_at: f64,
@@ -380,6 +381,7 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
             version,
             html: rendered.html,
             frontmatter: rendered.frontmatter,
+            changed_ranges: line_map.changed_ranges.clone(),
             line_map,
             text_info: d.info,
             #[cfg(debug_assertions)]

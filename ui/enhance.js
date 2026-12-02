@@ -1,0 +1,731 @@
+// P3a 렌더링 확장: 코드 블록(§4.5), KaTeX(§4.3), 표 복사(§4.6),
+// 섹션 도구(§5.4), 변경 내역 하이라이트(§5.5), 미니맵·목차(§3.3), 꼬리 추적(§5.2).
+'use strict';
+
+const Enhance = (() => {
+  const FOLD_THRESHOLD = 30;
+  const SIMPLE_MINIMAP_BYTES = 1024 * 1024; // 1MB 초과 시 간이 미니맵 (SPEC §3.3)
+
+  let diffEnabled = true;
+  let changedBlocks = [];
+  let diffIdx = -1;
+  let tailFollow = false;
+  let ignoringScroll = false;
+  let rightTab = 'toc'; // 'toc' | 'minimap'
+  let rightManual = null; // 사용자가 직접 열거나 닫은 상태
+  let minimapTimer = null;
+  let spyRaf = 0;
+
+  async function copyText(text, okMsg) {
+    try {
+      await navigator.clipboard.writeText(text);
+      if (typeof setStatus === 'function') setStatus(okMsg);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); if (typeof setStatus === 'function') setStatus(okMsg); } catch {}
+      ta.remove();
+    }
+  }
+
+  function makeBtn(label, title, onClick, cls = 'blk-btn') {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = cls;
+    b.textContent = label;
+    if (title) b.title = title;
+    b.onclick = onClick;
+    return b;
+  }
+
+  function parseRange(el) {
+    const sp = el?.dataset?.sourcepos;
+    if (!sp) return null;
+    const [a, b] = sp.split('-');
+    const start = parseInt(a, 10) || 0;
+    const end = parseInt(b, 10) || start;
+    return start > 0 ? { start, end } : null;
+  }
+
+  function extractTitleMeta(meta) {
+    if (!meta) return '';
+    const m = meta.match(/(?:^|\s)title=(?:"([^"]+)"|'([^']+)'|(\S+))/);
+    return m ? (m[1] ?? m[2] ?? m[3] ?? '') : '';
+  }
+
+  /* ---------- 1. 코드 블록 도구 (SPEC §4.5) ---------- */
+  function enhanceCodeBlocks(root) {
+    for (const pre of [...root.querySelectorAll('pre')]) {
+      const code = pre.querySelector(':scope > code');
+      if (!code || code.classList.contains('language-mermaid')) continue;
+      if (pre.closest('.code-card')) continue;
+
+      const langMatch = (code.className || '').match(/\blanguage-([a-zA-Z0-9_+#.-]+)/);
+      const lang = langMatch ? langMatch[1].toLowerCase() : '';
+      const filename = extractTitleMeta(code.dataset.meta || '');
+      const raw = code.textContent || '';
+      const trimmedEnd = raw.endsWith('\n') ? raw.slice(0, -1) : raw;
+      const rawLines = trimmedEnd.length ? trimmedEnd.split('\n') : [''];
+      const lineCount = rawLines.length;
+      const isDiff = lang === 'diff';
+
+      // 구문 강조: 등록된 언어만 hljs.highlight 호출 (추측 금지, 원문은 textContent 기반)
+      let highlightedHtmlLines = null;
+      if (lang && typeof window.hljs !== 'undefined' && window.hljs.getLanguage(lang)) {
+        try {
+          const res = window.hljs.highlight(trimmedEnd, { language: lang, ignoreIllegals: true });
+          highlightedHtmlLines = splitHighlightedLines(res.value);
+        } catch {}
+      }
+
+      // 줄 번호(자체 구현) + diff 줄 배경색
+      const linesFrag = document.createDocumentFragment();
+      for (let i = 0; i < lineCount; i++) {
+        const row = document.createElement('span');
+        row.className = 'code-line';
+        if (isDiff) {
+          const ln = rawLines[i];
+          if (ln.startsWith('+') && !ln.startsWith('+++')) row.classList.add('diff-add');
+          else if (ln.startsWith('-') && !ln.startsWith('---')) row.classList.add('diff-del');
+          else if (ln.startsWith('@@')) row.classList.add('diff-hunk');
+        }
+        const num = document.createElement('span');
+        num.className = 'code-ln';
+        num.setAttribute('aria-hidden', 'true');
+        num.textContent = String(i + 1);
+
+        const body = document.createElement('span');
+        body.className = 'code-txt';
+        if (highlightedHtmlLines && highlightedHtmlLines[i] !== undefined) {
+          // hljs.highlight 출력은 원문을 HTML 이스케이프하고 <span class="hljs-*">만 감싼 결과
+          body.innerHTML = highlightedHtmlLines[i] || ' ';
+        } else {
+          body.textContent = rawLines[i] || ' ';
+        }
+        row.append(num, body);
+        linesFrag.appendChild(row);
+      }
+      code.replaceChildren(linesFrag);
+      code.classList.add('hljs', 'code-numbered');
+
+      const card = document.createElement('div');
+      card.className = 'code-card';
+      if (pre.dataset.sourcepos) card.dataset.sourcepos = pre.dataset.sourcepos;
+
+      const bar = document.createElement('div');
+      bar.className = 'blk-bar';
+      const metaGroup = document.createElement('div');
+      metaGroup.className = 'blk-meta';
+      const langLabel = document.createElement('span');
+      langLabel.className = 'blk-lang';
+      langLabel.textContent = lang || 'text';
+      metaGroup.appendChild(langLabel);
+      if (filename) {
+        const fnEl = document.createElement('span');
+        fnEl.className = 'blk-file';
+        fnEl.textContent = filename;
+        metaGroup.appendChild(fnEl);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'blk-actions';
+
+      let foldBtn = null;
+      let expandFooter = null;
+      if (lineCount > FOLD_THRESHOLD) {
+        card.classList.add('is-folded');
+        const toggleFold = () => {
+          const folded = card.classList.toggle('is-folded');
+          foldBtn.textContent = folded ? `펼치기 (${lineCount}줄)` : '접기';
+          if (expandFooter) expandFooter.hidden = !folded;
+        };
+        foldBtn = makeBtn(`펼치기 (${lineCount}줄)`, '긴 코드 블록 접기/펼치기', toggleFold);
+        actions.appendChild(foldBtn);
+        expandFooter = makeBtn(`나머지 ${lineCount - FOLD_THRESHOLD}줄 더 보기`, '전체 코드 펼치기', toggleFold, 'code-more');
+      }
+
+      const copyBtn = makeBtn('복사', '코드 원문 복사', () => copyText(raw, '코드를 복사했습니다'));
+      actions.appendChild(copyBtn);
+      bar.append(metaGroup, actions);
+
+      pre.replaceWith(card);
+      card.append(bar, pre);
+      if (expandFooter) card.appendChild(expandFooter);
+    }
+  }
+
+  /** hljs HTML 문자열을 줄 단위로 나눌 때 여러 줄에 걸친 <span> 태그를 안전하게 닫고 다시 연다 */
+  function splitHighlightedLines(html) {
+    const rawLines = html.split('\n');
+    const out = [];
+    let openTags = [];
+    for (const line of rawLines) {
+      const prefix = openTags.join('');
+      const nextOpen = [...openTags];
+      const tagRe = /<(\/?)span(\s+class="[^"]*")?>/g;
+      let m;
+      while ((m = tagRe.exec(line)) !== null) {
+        if (m[1] === '/') nextOpen.pop();
+        else nextOpen.push(`<span${m[2] || ''}>`);
+      }
+      const suffix = '</span>'.repeat(nextOpen.length);
+      out.push(prefix + line + suffix);
+      openTags = nextOpen;
+    }
+    return out;
+  }
+
+  /* ---------- 2. KaTeX 수식 (SPEC §4.3, §5.2) ---------- */
+  function enhanceMath(root, opts = {}) {
+    if (typeof window.katex === 'undefined') return;
+    const isWriting = !!opts.isWriting;
+    const lastBlock = opts.lastBlock || null;
+    for (const el of root.querySelectorAll('[data-math-style]')) {
+      const inLast = !!(lastBlock && (el === lastBlock || lastBlock.contains(el)));
+      const raw = el.dataset.mathRaw ?? el.textContent ?? '';
+      el.dataset.mathRaw = raw;
+      if (isWriting && inLast) {
+        el.dataset.mathDeferred = '1';
+        el.classList.add('math-deferred');
+        el.textContent = raw;
+        continue;
+      }
+      delete el.dataset.mathDeferred;
+      el.classList.remove('math-deferred');
+      renderMathEl(el, raw);
+    }
+  }
+
+  function renderMathEl(el, raw) {
+    const displayMode = el.dataset.mathStyle === 'display';
+    try {
+      window.katex.render(raw.trim(), el, {
+        displayMode,
+        throwOnError: false,
+        trust: false,
+        strict: 'ignore',
+      });
+      el.classList.add('math-rendered');
+    } catch {
+      el.textContent = raw;
+    }
+  }
+
+  function flushDeferredMath() {
+    if (typeof window.katex === 'undefined') return;
+    const body = document.getElementById('docBody');
+    if (!body) return;
+    for (const el of body.querySelectorAll('[data-math-deferred]')) {
+      delete el.dataset.mathDeferred;
+      el.classList.remove('math-deferred');
+      renderMathEl(el, el.dataset.mathRaw || el.textContent || '');
+    }
+  }
+
+  /* ---------- 3. 표 복사 (SPEC §4.6) ---------- */
+  function tableToTsv(table) {
+    const rows = [];
+    for (const tr of table.querySelectorAll('tr')) {
+      const cells = [...tr.children].map((c) => (c.textContent || '').replace(/[\t\r\n]+/g, ' ').trim());
+      rows.push(cells.join('\t'));
+    }
+    return rows.join('\n');
+  }
+
+  function tableToMarkdown(table) {
+    const trs = [...table.querySelectorAll('tr')];
+    if (!trs.length) return '';
+    const esc = (s) => (s || '').replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|').trim();
+    const headCells = [...trs[0].children];
+    const alignFor = (cell) => {
+      const a = (cell.getAttribute('align') || '').toLowerCase();
+      if (a === 'center') return ':---:';
+      if (a === 'right') return '---:';
+      if (a === 'left') return ':---';
+      return '---';
+    };
+    const lines = [
+      '| ' + headCells.map((c) => esc(c.textContent)).join(' | ') + ' |',
+      '| ' + headCells.map(alignFor).join(' | ') + ' |',
+    ];
+    for (let i = 1; i < trs.length; i++) {
+      const cells = [...trs[i].children].map((c) => esc(c.textContent));
+      while (cells.length < headCells.length) cells.push('');
+      lines.push('| ' + cells.join(' | ') + ' |');
+    }
+    return lines.join('\n');
+  }
+
+  function enhanceTables(root) {
+    for (const table of [...root.querySelectorAll('table')]) {
+      if (table.closest('.table-wrap')) continue;
+      const wrap = document.createElement('div');
+      wrap.className = 'table-wrap';
+      if (table.dataset.sourcepos) wrap.dataset.sourcepos = table.dataset.sourcepos;
+
+      const bar = document.createElement('div');
+      bar.className = 'table-bar';
+      const btnTsv = makeBtn('TSV 복사', '스프레드시트용 TSV로 복사', () => copyText(tableToTsv(table), '표를 TSV로 복사했습니다'));
+      const btnMd = makeBtn('Markdown 복사', 'Markdown 표로 복사', () => copyText(tableToMarkdown(table), '표를 Markdown으로 복사했습니다'));
+      bar.append(btnTsv, btnMd);
+
+      const scroll = document.createElement('div');
+      scroll.className = 'table-scroll';
+      table.replaceWith(wrap);
+      scroll.appendChild(table);
+      wrap.append(bar, scroll);
+    }
+  }
+
+  /* ---------- 4. 섹션 복사·앵커·접기 (SPEC §5.4) ---------- */
+  function headingLevel(el) {
+    if (!el || !el.tagName) return 0;
+    const m = el.tagName.match(/^H([1-6])$/);
+    return m ? parseInt(m[1], 10) : 0;
+  }
+
+  function sectionSiblings(heading) {
+    const level = headingLevel(heading);
+    const out = [];
+    for (let cur = heading.nextElementSibling; cur; cur = cur.nextElementSibling) {
+      const lv = headingLevel(cur);
+      if (lv > 0 && lv <= level) break;
+      out.push(cur);
+    }
+    return out;
+  }
+
+  function sectionMarkdown(heading, docText) {
+    const start = parseRange(heading)?.start;
+    if (!start || !docText) return '';
+    const level = headingLevel(heading);
+    let endLine = null;
+    for (let cur = heading.nextElementSibling; cur; cur = cur.nextElementSibling) {
+      const lv = headingLevel(cur);
+      if (lv > 0 && lv <= level) {
+        const nextStart = parseRange(cur)?.start;
+        if (nextStart && nextStart > start) endLine = nextStart - 1;
+        break;
+      }
+    }
+    const lines = docText.split('\n');
+    const slice = endLine ? lines.slice(start - 1, endLine) : lines.slice(start - 1);
+    return slice.join('\n').trimEnd();
+  }
+
+  function enhanceSections(root, doc) {
+    const headings = [...root.children].filter((el) => {
+      const lv = headingLevel(el);
+      return lv >= 1 && lv <= 3 && el.dataset.sourcepos;
+    });
+    for (const h of headings) {
+      const tools = document.createElement('span');
+      tools.className = 'sec-tools';
+      tools.setAttribute('contenteditable', 'false');
+
+      const btnFold = makeBtn('▾', '섹션 접기/펼치기', (e) => {
+        e.stopPropagation();
+        const folded = h.classList.toggle('sec-folded');
+        btnFold.textContent = folded ? '▸' : '▾';
+        btnFold.setAttribute('aria-expanded', String(!folded));
+        for (const sib of sectionSiblings(h)) {
+          sib.classList.toggle('sec-hidden', folded);
+          // 중첩된 접기 상태 정리
+          if (!folded && sib.classList.contains('sec-folded')) {
+            for (const nested of sectionSiblings(sib)) nested.classList.add('sec-hidden');
+          }
+        }
+      }, 'sec-btn');
+      btnFold.setAttribute('aria-expanded', 'true');
+
+      const btnCopySec = makeBtn('섹션 복사', '이 섹션의 Markdown 원문 복사', (e) => {
+        e.stopPropagation();
+        const md = sectionMarkdown(h, state.doc?.text || doc?.text || '');
+        copyText(md, '섹션 원문을 복사했습니다');
+      }, 'sec-btn');
+
+      const btnAnchor = makeBtn('앵커', '상대경로#앵커 링크 복사', (e) => {
+        e.stopPropagation();
+        const rel = state.doc?.rel || doc?.rel || '';
+        const ref = h.id ? `${rel}#${h.id}` : rel;
+        copyText(ref, `앵커 링크 복사: ${ref}`);
+      }, 'sec-btn');
+
+      tools.append(btnFold, btnCopySec, btnAnchor);
+      h.appendChild(tools);
+    }
+  }
+
+  /* ---------- 5. 변경 내역 하이라이트·이전/다음 변경점 (SPEC §5.5) ---------- */
+  function applyChangedRanges(root, ranges) {
+    changedBlocks = [];
+    diffIdx = -1;
+    const list = Array.isArray(ranges) ? ranges : [];
+    if (list.length > 0) {
+      for (const el of root.children) {
+        const r = parseRange(el);
+        if (!r) continue;
+        let hitKind = null;
+        for (const ch of list) {
+          const cs = ch.start;
+          const ce = ch.start + Math.max(1, ch.len) - 1;
+          if (r.start <= ce && r.end >= cs) {
+            hitKind = hitKind === 'mod' || ch.kind === 'mod' ? 'mod' : 'add';
+          }
+        }
+        if (hitKind) {
+          el.classList.add(hitKind === 'add' ? 'chg-add' : 'chg-mod');
+          changedBlocks.push(el);
+        }
+      }
+    }
+    syncDiffUi();
+  }
+
+  function syncDiffUi() {
+    const body = document.getElementById('docBody');
+    if (body) body.classList.toggle('diff-off', !diffEnabled);
+    const group = document.getElementById('diffTools');
+    if (!group) return;
+    const count = changedBlocks.length;
+    group.hidden = count === 0;
+    const badge = document.getElementById('btnDiffToggle');
+    if (badge) {
+      badge.textContent = diffIdx >= 0 ? `변경 ${diffIdx + 1}/${count}` : `변경 ${count}곳`;
+      badge.setAttribute('aria-pressed', String(diffEnabled));
+    }
+  }
+
+  function jumpChange(dir) {
+    if (!changedBlocks.length) return;
+    if (!diffEnabled) { diffEnabled = true; }
+    for (const b of changedBlocks) b.classList.remove('chg-focus');
+    if (diffIdx < 0) diffIdx = dir > 0 ? 0 : changedBlocks.length - 1;
+    else diffIdx = (diffIdx + dir + changedBlocks.length) % changedBlocks.length;
+    const el = changedBlocks[diffIdx];
+    if (el && el.isConnected) {
+      el.classList.add('chg-focus');
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    syncDiffUi();
+  }
+
+  function clearDiff() {
+    changedBlocks = [];
+    diffIdx = -1;
+    syncDiffUi();
+  }
+
+  /* ---------- 6. 미니맵 / 목차 우측 패널 (SPEC §3.3, §5.3) ---------- */
+  function isRightVisible() {
+    const layout = document.getElementById('layout');
+    if (!layout) return false;
+    return !layout.classList.contains('no-right') && !layout.classList.contains('editing');
+  }
+
+  function setRightHidden(hidden, isManual = false) {
+    const layout = document.getElementById('layout');
+    const btn = document.getElementById('btnRight');
+    if (!layout) return;
+    if (isManual) rightManual = !hidden;
+    layout.classList.toggle('no-right', hidden);
+    if (btn) btn.setAttribute('aria-expanded', String(!hidden));
+    if (!hidden) scheduleRightRefresh();
+    else clearMinimap();
+  }
+
+  function toggleRightPanel() {
+    const layout = document.getElementById('layout');
+    if (!layout) return;
+    const currentlyHidden = layout.classList.contains('no-right');
+    setRightHidden(!currentlyHidden, true);
+  }
+
+  function handleResize() {
+    if (rightManual !== null) return;
+    // SPEC §3.1: 창 너비 900px 미만이면 우측 패널 자동 접힘
+    setRightHidden(window.innerWidth < 900, false);
+  }
+
+  function setRightTab(tab) {
+    rightTab = tab;
+    document.getElementById('tabToc')?.setAttribute('aria-selected', String(tab === 'toc'));
+    document.getElementById('tabMinimap')?.setAttribute('aria-selected', String(tab === 'minimap'));
+    const tocEl = document.getElementById('tocPane');
+    const mmEl = document.getElementById('minimapPane');
+    if (tocEl) tocEl.hidden = tab !== 'toc';
+    if (mmEl) mmEl.hidden = tab !== 'minimap';
+    if (tab === 'minimap') renderMinimap();
+    else clearMinimap();
+  }
+
+  function renderToc() {
+    const toc = document.getElementById('tocPane');
+    const body = document.getElementById('docBody');
+    if (!toc || !body) return;
+    toc.replaceChildren();
+    const headings = [...body.querySelectorAll('h1, h2, h3, h4')];
+    if (!headings.length) {
+      const p = document.createElement('p');
+      p.className = 'muted side-empty';
+      p.textContent = '제목이 없습니다';
+      toc.appendChild(p);
+      return;
+    }
+    const ul = document.createElement('ul');
+    ul.className = 'toc-list';
+    for (const h of headings) {
+      const li = document.createElement('li');
+      const lv = headingLevel(h);
+      li.className = `toc-item toc-l${lv}`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toc-link';
+      // 섹션 도구 버튼 문구를 제외하고 순수 제목 텍스트만 추출
+      const clone = h.cloneNode(true);
+      clone.querySelectorAll('.sec-tools, .anchor').forEach((n) => n.remove());
+      btn.textContent = (clone.textContent || '').trim();
+      btn.dataset.targetId = h.id || '';
+      btn.onclick = () => h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      li.appendChild(btn);
+      ul.appendChild(li);
+    }
+    toc.appendChild(ul);
+    updateTocSpy();
+  }
+
+  function updateTocSpy() {
+    const content = document.getElementById('content');
+    const body = document.getElementById('docBody');
+    const toc = document.getElementById('tocPane');
+    if (!content || !body || !toc || !isRightVisible()) return;
+    const top = content.getBoundingClientRect().top + 24;
+    const headings = [...body.querySelectorAll('h1, h2, h3, h4')];
+    let activeIdx = -1;
+    for (let i = 0; i < headings.length; i++) {
+      if (headings[i].getBoundingClientRect().top <= top) activeIdx = i;
+      else break;
+    }
+    const links = toc.querySelectorAll('.toc-link');
+    links.forEach((l, i) => l.classList.toggle('active', i === activeIdx));
+  }
+
+  function clearMinimap() {
+    const mm = document.getElementById('minimapContent');
+    if (mm) mm.replaceChildren();
+  }
+
+  /** SPEC §3.3: 패널이 접혀 있거나 미니맵 탭이 아니면 아예 만들지 않는다. 1MB 초과는 간이 윤곽 */
+  function renderMinimap() {
+    const mm = document.getElementById('minimapContent');
+    const body = document.getElementById('docBody');
+    if (!mm || !body) return;
+    if (!isRightVisible() || rightTab !== 'minimap') {
+      mm.replaceChildren();
+      return;
+    }
+    mm.replaceChildren();
+    const docBytes = state.doc?.text ? state.doc.text.length : 0;
+    if (docBytes > SIMPLE_MINIMAP_BYTES) {
+      // 간이 미니맵: 블록 윤곽만 그림
+      const frag = document.createDocumentFragment();
+      for (const el of body.children) {
+        const bar = document.createElement('div');
+        const lv = headingLevel(el);
+        bar.className = lv ? `mm-bar mm-h${Math.min(lv, 3)}` : el.classList.contains('code-card') || el.classList.contains('mermaid-card') ? 'mm-bar mm-code' : 'mm-bar';
+        frag.appendChild(bar);
+      }
+      mm.className = 'minimap-content minimap-simple';
+      mm.appendChild(frag);
+      updateMinimapViewport();
+      return;
+    }
+
+    // DOM 축소 복제: id, href="#…", SVG 내부 참조(url(#…), <use href>, marker) 제거
+    const clone = body.cloneNode(true);
+    clone.removeAttribute('id');
+    clone.setAttribute('aria-hidden', 'true');
+    clone.inert = true;
+    clone.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+    clone.querySelectorAll('a[href^="#"]').forEach((n) => n.removeAttribute('href'));
+    clone.querySelectorAll('svg').forEach((svg) => {
+      svg.querySelectorAll('use').forEach((u) => u.remove());
+      svg.querySelectorAll('marker').forEach((m) => m.remove());
+      svg.querySelectorAll('*').forEach((el) => {
+        for (const attr of [...el.attributes]) {
+          if (attr.value.includes('url(#')) el.removeAttribute(attr.name);
+        }
+      });
+    });
+    clone.querySelectorAll('.sec-tools, .blk-actions, .table-bar').forEach((n) => n.remove());
+
+    mm.className = 'minimap-content minimap-dom';
+    mm.appendChild(clone);
+    updateMinimapViewport();
+  }
+
+  function updateMinimapViewport() {
+    const content = document.getElementById('content');
+    const pane = document.getElementById('minimapPane');
+    const vp = document.getElementById('minimapViewport');
+    if (!content || !pane || !vp || !isRightVisible() || rightTab !== 'minimap') return;
+    const total = Math.max(1, content.scrollHeight);
+    const paneH = pane.clientHeight || 1;
+    const ratio = content.clientHeight / total;
+    const topRatio = content.scrollTop / total;
+    vp.style.top = `${Math.round(topRatio * paneH)}px`;
+    vp.style.height = `${Math.max(24, Math.round(ratio * paneH))}px`;
+  }
+
+  function scheduleRightRefresh() {
+    clearTimeout(minimapTimer);
+    // SPEC §5.3: 스크롤 앵커 복원 후 갱신 (레이아웃 점프 방지)
+    minimapTimer = setTimeout(() => {
+      if (!isRightVisible()) { clearMinimap(); return; }
+      renderToc();
+      if (rightTab === 'minimap') renderMinimap();
+    }, 60);
+  }
+
+  /* ---------- 7. 꼬리 추적 모드 (SPEC §5.2) ---------- */
+  function setTailFollow(on) {
+    tailFollow = !!on;
+    const btn = document.getElementById('btnTail');
+    if (btn) btn.setAttribute('aria-pressed', String(tailFollow));
+    if (tailFollow) scrollToBottom();
+  }
+
+  function scrollToBottom() {
+    const content = document.getElementById('content');
+    if (!content) return;
+    ignoringScroll = true;
+    content.scrollTop = content.scrollHeight;
+    requestAnimationFrame(() => { ignoringScroll = false; });
+  }
+
+  /* ---------- 통합 적용 진입점 ---------- */
+  function apply(root, opts = {}) {
+    const isWriting = !!opts.isWriting;
+    const blocks = [...root.children].filter((el) => el.dataset && el.dataset.sourcepos);
+    const lastBlock = blocks[blocks.length - 1] || null;
+
+    enhanceCodeBlocks(root);
+    enhanceMath(root, { isWriting, lastBlock });
+    enhanceTables(root);
+    enhanceSections(root, opts.doc);
+
+    if (opts.changedRanges) applyChangedRanges(root, opts.changedRanges);
+    else if (opts.resetDiff) clearDiff();
+
+    const mermaidPromise = typeof Diagram !== 'undefined'
+      ? Diagram.renderAll(root, {
+          isWriting,
+          lastBlock,
+          onComplete: () => {
+            if (typeof opts.onDiagramsReady === 'function') opts.onDiagramsReady();
+            scheduleRightRefresh();
+            if (tailFollow) scrollToBottom();
+          },
+        })
+      : Promise.resolve({ total: 0, ok: 0, error: 0, deferred: 0, cacheHits: 0 });
+
+    if (tailFollow && opts.isExternal) scrollToBottom();
+    scheduleRightRefresh();
+    return mermaidPromise;
+  }
+
+  function onWritingChange(active) {
+    if (!active) {
+      flushDeferredMath();
+      if (typeof Diagram !== 'undefined') Diagram.flushDeferred();
+      scheduleRightRefresh();
+    }
+  }
+
+  function init() {
+    const btnRight = document.getElementById('btnRight');
+    if (btnRight) btnRight.onclick = toggleRightPanel;
+    const tabToc = document.getElementById('tabToc');
+    const tabMm = document.getElementById('tabMinimap');
+    if (tabToc) tabToc.onclick = () => setRightTab('toc');
+    if (tabMm) tabMm.onclick = () => setRightTab('minimap');
+
+    const btnDiffToggle = document.getElementById('btnDiffToggle');
+    const btnDiffPrev = document.getElementById('btnDiffPrev');
+    const btnDiffNext = document.getElementById('btnDiffNext');
+    if (btnDiffToggle) btnDiffToggle.onclick = () => { diffEnabled = !diffEnabled; syncDiffUi(); };
+    if (btnDiffPrev) btnDiffPrev.onclick = () => jumpChange(-1);
+    if (btnDiffNext) btnDiffNext.onclick = () => jumpChange(1);
+
+    const btnTail = document.getElementById('btnTail');
+    if (btnTail) btnTail.onclick = () => setTailFollow(!tailFollow);
+
+    // 미니맵 클릭 이동
+    const mmPane = document.getElementById('minimapPane');
+    if (mmPane) {
+      mmPane.addEventListener('pointerdown', (e) => {
+        const content = document.getElementById('content');
+        if (!content) return;
+        const rect = mmPane.getBoundingClientRect();
+        const ratio = Math.min(1, Math.max(0, (e.clientY - rect.top) / Math.max(1, rect.height)));
+        content.scrollTop = ratio * Math.max(0, content.scrollHeight - content.clientHeight);
+      });
+    }
+
+    // 스크롤: 목차 스파이 + 미니맵 뷰포트 + 꼬리 추적 자동 해제
+    const content = document.getElementById('content');
+    let lastScrollTop = 0;
+    if (content) {
+      content.addEventListener('scroll', () => {
+        const cur = content.scrollTop;
+        if (!ignoringScroll && tailFollow && cur < lastScrollTop - 8) {
+          setTailFollow(false);
+        }
+        lastScrollTop = cur;
+        if (!spyRaf) {
+          spyRaf = requestAnimationFrame(() => {
+            spyRaf = 0;
+            updateTocSpy();
+            updateMinimapViewport();
+          });
+        }
+      }, { passive: true });
+    }
+
+    // 단축키: Cmd/Ctrl+Shift+\ (우측 패널), F7 / Shift+F7 (다음/이전 변경점)
+    document.addEventListener('keydown', (e) => {
+      if (document.getElementById('choiceDialog')?.open) return;
+      if (e.key === 'F7') {
+        e.preventDefault();
+        jumpChange(e.shiftKey ? -1 : 1);
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === '\\') {
+        e.preventDefault();
+        toggleRightPanel();
+      }
+    });
+
+    window.addEventListener('resize', handleResize);
+    handleResize();
+  }
+
+  return {
+    init,
+    apply,
+    onWritingChange,
+    clearDiff,
+    jumpChange,
+    setTailFollow,
+    isTailFollow: () => tailFollow,
+    toggleRightPanel,
+    setRightTab,
+    isRightVisible,
+    tableToTsv,
+    tableToMarkdown,
+    sectionMarkdown,
+    changedCount: () => changedBlocks.length,
+  };
+})();
