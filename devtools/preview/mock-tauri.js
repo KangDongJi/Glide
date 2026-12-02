@@ -27,6 +27,7 @@
   };
   const handlers = {};
   let docId = 0;
+  let docVersion = 0;
   let current = 'docs/architecture.md';
   const emit = (event, payload) => handlers[event] && handlers[event]({ payload });
 
@@ -34,11 +35,12 @@
     const s = byRel[rel] || byRel['docs/architecture.md'];
     current = byRel[rel] ? rel : 'docs/architecture.md';
     docId += 1;
+    docVersion = 0;
     const parts = current.split('/');
     return {
       docId, name: parts[parts.length - 1], rel: current, dirRel: parts.slice(0, -1).join('/'),
       grant: 'preview', html: s.html, frontmatter: s.frontmatter, diskHash: `h${docId}`,
-      text: s.text, textInfo: s.textInfo, lineCount: s.lineCount,
+      text: s.text, textInfo: { ...s.textInfo }, lineCount: s.lineCount,
     };
   }
 
@@ -64,9 +66,21 @@
         return loaded(base.join('/'));
       }
       case 'render_preview':
-        return { docId: args.docId, rev: args.rev, html: byRel[current].html };
+        return {
+          docId: args.docId,
+          rev: args.rev,
+          html: byRel[current].html,
+          frontmatter: byRel[current].frontmatter,
+        };
       case 'save_doc':
-        return { docId: args.docId, rev: args.rev, diskHash: `saved${args.rev}` };
+        docVersion += 1;
+        return {
+          docId: args.docId,
+          rev: args.rev,
+          diskHash: `saved${args.rev}`,
+          version: docVersion,
+          textInfo: { ...byRel[current].textInfo },
+        };
       case 'mark_edited':
       case 'print_doc':
       case 'pick_open':

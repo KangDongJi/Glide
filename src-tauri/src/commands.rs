@@ -98,15 +98,16 @@ pub fn open_folder(request_id: u64, app: AppHandle, state: State<'_, AppState>) 
     if !path.is_dir() {
         return Err(CmdError::new("PathDenied", "폴더가 아닙니다"));
     }
-    let changed = {
+    let (changed, root_gen) = {
         let mut inner = state.0.lock().unwrap();
         inner.docs.clear();
-        inner.set_root(path.clone())
+        let changed = inner.set_root(path.clone());
+        (changed, inner.root_gen)
     };
     if changed {
-        crate::watcher::activate(&app, path.clone());
+        crate::watcher::activate(&app, path.clone(), root_gen);
     } else {
-        crate::watcher::emit_tree(&app, &path);
+        crate::watcher::emit_tree(&app, &path, root_gen);
     }
     Ok(FolderOpened { root_name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() })
 }
@@ -199,10 +200,10 @@ pub(crate) async fn load(app: &AppHandle, path: PathBuf, may_switch_root: bool, 
             text_info,
             line_count: rendered.line_count,
         };
-        (loaded, switched.then_some(root))
+        (loaded, switched.then_some((root, inner.root_gen)))
     };
-    if let Some(root) = activate_root {
-        crate::watcher::activate(app, root);
+    if let Some((root, root_gen)) = activate_root {
+        crate::watcher::activate(app, root, root_gen);
     }
     Ok(loaded)
 }

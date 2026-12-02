@@ -4,6 +4,7 @@
 
 use comrak::nodes::NodeValue;
 use comrak::{format_html, parse_document, Arena, Options};
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 pub struct Rendered {
@@ -63,22 +64,65 @@ fn strip_delimiters(raw: &str) -> String {
     body.join("\n")
 }
 
+/// SPEC §2.6.4: comrak 출력에 필요한 클래스만 요소별로 허용한다.
+fn is_allowed_class(element: &str, cls: &str) -> bool {
+    match (element, cls) {
+        ("div", c) => c == "markdown-alert" || c.starts_with("markdown-alert-"),
+        ("p", "markdown-alert-title") => true,
+        ("code", c) => c.strip_prefix("language-").is_some_and(|lang| !lang.is_empty()),
+        ("a", "anchor" | "footnote-backref") => true,
+        ("sup", "footnote-ref") => true,
+        ("section", "footnotes") => true,
+        _ => false,
+    }
+}
+
+/// SPEC §2.6.4: 헤더(`h-`)와 각주(`fn-`, `fnref-`) 접두사 id만 허용해 앱 UI id와 충돌을 막는다.
+fn is_allowed_id(element: &str, value: &str) -> bool {
+    match element {
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => value.starts_with("h-"),
+        "li" => value.starts_with("fn-"),
+        "a" => value.starts_with("fnref-"),
+        _ => false,
+    }
+}
+
 /// ammonia 허용 목록. 스크립트, 이벤트 핸들러, `javascript:` URL은 어떤 경우에도 남지 않는다.
 fn sanitize(html: &str) -> String {
-    let generic: HashSet<&str> = ["data-sourcepos", "class", "id", "data-math-style", "title", "align"]
-        .into_iter()
-        .collect();
-    ammonia::Builder::default()
+    let generic: HashSet<&str> = ["data-sourcepos", "title", "align"].into_iter().collect();
+    let mut builder = ammonia::Builder::default();
+    builder
         .add_tags(["input", "section", "sup", "details", "summary"])
         .add_tag_attributes("input", ["type", "checked", "disabled"])
-        .add_tag_attributes("a", ["data-footnote-ref", "data-footnote-backref"])
+        .add_tag_attributes("span", ["data-math-style"])
+        .add_tag_attributes("div", ["data-math-style", "class"])
+        .add_tag_attributes("p", ["class"])
+        .add_tag_attributes("code", ["class"])
+        .add_tag_attributes("sup", ["class"])
+        .add_tag_attributes("section", ["class"])
+        .add_tag_attributes("a", ["class", "id", "data-footnote-ref", "data-footnote-backref"])
+        .add_tag_attributes("li", ["id"])
         .generic_attributes(generic)
+        .attribute_filter(|element, attribute, value| match attribute {
+            "id" => is_allowed_id(element, value).then_some(Cow::Borrowed(value)),
+            "class" => {
+                let kept: Vec<&str> = value
+                    .split_ascii_whitespace()
+                    .filter(|cls| is_allowed_class(element, cls))
+                    .collect();
+                (!kept.is_empty()).then(|| Cow::Owned(kept.join(" ")))
+            }
+            "data-math-style" => matches!(value, "inline" | "display").then_some(Cow::Borrowed(value)),
+            _ => Some(Cow::Borrowed(value)),
+        })
         .url_schemes(["http", "https", "mailto"].into_iter().collect())
         // 상대 URL은 그대로 둔다. 이미지는 UI가 mdlocal로 바꾸고, 링크는 UI가 가로챈다.
         .url_relative(ammonia::UrlRelative::PassThrough)
-        .link_rel(Some("noopener noreferrer"))
-        .clean(html)
-        .to_string()
+        .link_rel(Some("noopener noreferrer"));
+    for h in ["h1", "h2", "h3", "h4", "h5", "h6"] {
+        builder.add_tag_attributes(h, ["id"]);
+    }
+    builder.clean(html).to_string()
 }
 
 #[cfg(test)]
@@ -138,5 +182,36 @@ mod tests {
         assert!(html.contains("markdown-alert"), "alert: {html}");
         assert!(html.contains("type=\"checkbox\""), "tasklist: {html}");
         assert!(html.contains("data-math-style"), "math: {html}");
+    }
+
+    #[test]
+    fn sanitize_restricts_classes_and_ids_to_allowed_prefixes() {
+        let raw = concat!(
+            r##"<div class="markdown-alert markdown-alert-note evil-ui" id="btnSave">"##,
+            r##"<h1 id="h-ok">ok</h1>"##,
+            r##"<h2 id="docBody">spoof</h2>"##,
+            r##"<p class="toolbar">p</p>"##,
+            r##"<sup class="footnote-ref evil"><a id="fnref-1" class="anchor evil" href="#fn-1">1</a></sup>"##,
+            r##"<a id="evil-id" class="footnote-backref" href="#fnref-1">back</a>"##,
+            r##"<section class="footnotes evil"><ol><li id="fn-1">f</li><li id="app">x</li></ol></section>"##,
+            r##"<code class="language-rust evil">fn</code>"##,
+            r##"<span class="chip" id="writing" data-math-style="inline">x</span>"##,
+            r##"</div>"##,
+        );
+        let cleaned = sanitize(raw);
+        assert!(cleaned.contains(r#"class="markdown-alert markdown-alert-note""#), "{cleaned}");
+        assert!(cleaned.contains(r#"id="h-ok""#), "{cleaned}");
+        assert!(cleaned.contains(r#"id="fnref-1""#), "{cleaned}");
+        assert!(cleaned.contains(r#"id="fn-1""#), "{cleaned}");
+        assert!(cleaned.contains(r#"class="anchor""#), "{cleaned}");
+        assert!(cleaned.contains(r#"class="footnote-ref""#), "{cleaned}");
+        assert!(cleaned.contains(r#"class="footnote-backref""#), "{cleaned}");
+        assert!(cleaned.contains(r#"class="footnotes""#), "{cleaned}");
+        assert!(cleaned.contains(r#"class="language-rust""#), "{cleaned}");
+        assert!(cleaned.contains(r#"data-math-style="inline""#), "{cleaned}");
+
+        for forbidden in ["evil-ui", "evil", "btnSave", "docBody", "toolbar", "evil-id", "id=\"app\"", "class=\"chip\"", "id=\"writing\"", "class=\"\""] {
+            assert!(!cleaned.contains(forbidden), "허용되지 않은 속성 `{forbidden}`이 남음: {cleaned}");
+        }
     }
 }

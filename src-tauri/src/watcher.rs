@@ -12,7 +12,7 @@ use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, Recom
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -22,15 +22,39 @@ type FsDebouncer = Debouncer<notify::RecommendedWatcher, RecommendedCache>;
 #[derive(Default)]
 pub struct WatchState {
     debouncer: Mutex<Option<FsDebouncer>>,
+    tree_emit: Mutex<()>,
     writing: Mutex<WritingTracker>,
-    tree_pending: Arc<AtomicBool>,
+    tree_pending_gen: Arc<AtomicU64>,
 }
 
 #[derive(Default)]
 struct WritingTracker {
+    doc_id: Option<u64>,
     recent: VecDeque<Instant>,
     active: bool,
     last: Option<Instant>,
+}
+
+impl WritingTracker {
+    /// 외부 변경 1건을 기록한다. 3초 안에 2회를 넘으면 작성 중 상태가 시작된다 (SPEC §5.2).
+    fn record(&mut self, doc_id: u64, now: Instant) -> bool {
+        if self.doc_id != Some(doc_id) {
+            self.doc_id = Some(doc_id);
+            self.recent.clear();
+            self.active = false;
+            self.last = None;
+        }
+        self.recent.push_back(now);
+        while self.recent.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(3)) {
+            self.recent.pop_front();
+        }
+        self.last = Some(now);
+        let activate = !self.active && self.recent.len() > 2;
+        if activate {
+            self.active = true;
+        }
+        activate
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -61,47 +85,112 @@ struct Writing {
 }
 
 /// 루트가 바뀌었을 때: 트리를 스캔해 보내고 감시자를 새 루트로 교체한다.
-pub fn activate(app: &AppHandle, root: PathBuf) {
+pub fn activate(app: &AppHandle, root: PathBuf, root_gen: u64) {
     let app = app.clone();
     std::thread::spawn(move || {
-        emit_tree(&app, &root);
+        emit_tree(&app, &root, root_gen);
+        let state = app.state::<AppState>();
         let watch = app.state::<WatchState>();
-        let mut slot = watch.debouncer.lock().unwrap();
-        *slot = None; // 이전 루트 감시 종료
-        match start(&app, &root) {
-            Ok(d) => *slot = Some(d),
-            Err(e) => {
-                let _ = app.emit_to("main", "workspace://status", format!("파일 감시를 시작하지 못했습니다: {e}"));
-            }
+        if let Err(e) = install_debouncer(&state, &watch.debouncer, &root, root_gen, |r| start(&app, r, root_gen)) {
+            let _ = app.emit_to("main", "workspace://status", format!("파일 감시를 시작하지 못했습니다: {e}"));
         }
     });
 }
 
-pub fn emit_tree(app: &AppHandle, root: &Path) {
-    let tree = crate::tree::scan(root);
-    let _ = app.emit_to("main", "workspace://tree", tree);
+pub fn emit_tree(app: &AppHandle, root: &Path, root_gen: u64) {
+    let state = app.state::<AppState>();
+    let watch = app.state::<WatchState>();
+    apply_tree(&state, &watch, root, root_gen, crate::tree::scan, |tree| {
+        let _ = app.emit_to("main", "workspace://tree", tree);
+    });
 }
 
-fn start(app: &AppHandle, root: &Path) -> notify::Result<FsDebouncer> {
+fn apply_tree<F: FnOnce(crate::tree::Tree)>(
+    state: &AppState,
+    watch: &WatchState,
+    root: &Path,
+    root_gen: u64,
+    scan: impl FnOnce(&Path) -> crate::tree::Tree,
+    emit: F,
+) -> bool {
+    if !state.0.lock().unwrap().is_current_root(root, root_gen) {
+        return false;
+    }
+    let tree = scan(root);
+    let _guard = watch.tree_emit.lock().unwrap();
+    if !state.0.lock().unwrap().is_current_root(root, root_gen) {
+        return false;
+    }
+    emit(tree);
+    true
+}
+
+fn install_debouncer<T, E>(
+    state: &AppState,
+    slot: &Mutex<Option<T>>,
+    root: &Path,
+    root_gen: u64,
+    start: impl FnOnce(&Path) -> Result<T, E>,
+) -> Result<bool, E> {
+    let mut guard = slot.lock().unwrap();
+    if !state.0.lock().unwrap().is_current_root(root, root_gen) {
+        return Ok(false);
+    }
+    *guard = None; // 이전 루트 감시 종료
+    match start(root) {
+        Ok(debouncer) => {
+            if !state.0.lock().unwrap().is_current_root(root, root_gen) {
+                return Ok(false);
+            }
+            *guard = Some(debouncer);
+            Ok(true)
+        }
+        Err(e) => {
+            if !state.0.lock().unwrap().is_current_root(root, root_gen) {
+                return Ok(false);
+            }
+            Err(e)
+        }
+    }
+}
+
+fn claim_tree_schedule(pending_gen: &AtomicU64, root_gen: u64) -> bool {
+    let mut cur = pending_gen.load(Ordering::SeqCst);
+    loop {
+        if cur >= root_gen {
+            return false;
+        }
+        match pending_gen.compare_exchange(cur, root_gen, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => return true,
+            Err(next) => cur = next,
+        }
+    }
+}
+
+fn release_tree_schedule(pending_gen: &AtomicU64, root_gen: u64) {
+    let _ = pending_gen.compare_exchange(root_gen, 0, Ordering::SeqCst, Ordering::SeqCst);
+}
+
+fn start(app: &AppHandle, root: &Path, root_gen: u64) -> notify::Result<FsDebouncer> {
     let app2 = app.clone();
     let root2 = root.to_path_buf();
     let mut debouncer = new_debouncer(Duration::from_millis(250), None, move |res: DebounceEventResult| {
-        on_events(&app2, &root2, res);
+        on_events(&app2, &root2, root_gen, res);
     })?;
     debouncer.watch(root, RecursiveMode::Recursive)?;
     Ok(debouncer)
 }
 
-fn on_events(app: &AppHandle, root: &Path, res: DebounceEventResult) {
+fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResult) {
     // 이 콜백이 오래된 루트의 것이면 무시
-    if app.state::<AppState>().0.lock().unwrap().root.as_deref() != Some(root) {
+    if !app.state::<AppState>().0.lock().unwrap().is_current_root(root, root_gen) {
         return;
     }
     let events = match res {
         Ok(ev) => ev,
         Err(errors) => {
             log::warn(&format!("감시 오류 {}건 → 재스캔", errors.len()));
-            schedule_tree(app, root);
+            schedule_tree(app, root, root_gen);
             recheck_doc(app);
             return;
         }
@@ -124,48 +213,56 @@ fn on_events(app: &AppHandle, root: &Path, res: DebounceEventResult) {
         }
     }
     if tree_touched {
-        schedule_tree(app, root);
+        schedule_tree(app, root, root_gen);
     }
     if doc_touched {
-        note_write(app);
         recheck_doc(app);
     }
 }
 
-fn schedule_tree(app: &AppHandle, root: &Path) {
-    let flag = app.state::<WatchState>().tree_pending.clone();
-    if flag.swap(true, Ordering::SeqCst) {
+fn schedule_tree(app: &AppHandle, root: &Path, root_gen: u64) {
+    let pending = app.state::<WatchState>().tree_pending_gen.clone();
+    if !claim_tree_schedule(&pending, root_gen) {
         return; // 이미 예약됨
     }
     let app = app.clone();
     let root = root.to_path_buf();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(500));
-        flag.store(false, Ordering::SeqCst);
-        emit_tree(&app, &root);
+        release_tree_schedule(&pending, root_gen);
+        emit_tree(&app, &root, root_gen);
     });
 }
 
-fn current_doc(app: &AppHandle) -> Option<(u64, PathBuf)> {
-    let inner = app.state::<AppState>();
-    let inner = inner.0.lock().unwrap();
+fn current_doc_in(state: &AppState) -> Option<(u64, PathBuf)> {
+    let inner = state.0.lock().unwrap();
     inner.docs.iter().next().map(|(id, d)| (*id, d.path.clone()))
 }
 
-/// 열린 문서를 다시 읽어, 실제로 바뀌었으면 렌더링 결과와 줄 대응표를 보낸다.
-pub fn recheck_doc(app: &AppHandle) {
-    let Some((doc_id, path)) = current_doc(app) else { return };
-    let state = app.state::<AppState>();
+fn current_doc(app: &AppHandle) -> Option<(u64, PathBuf)> {
+    current_doc_in(&app.state::<AppState>())
+}
+
+enum RecheckOutcome {
+    Ignored,
+    Missing { doc_id: u64 },
+    ReadError { doc_id: u64, message: String },
+    WritingInProgress { doc_id: u64, message: String },
+    Changed { conflict: bool, change: ExternalChange },
+}
+
+fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcome {
     let gate = {
         let inner = state.0.lock().unwrap();
-        let Some(d) = inner.docs.get(&doc_id) else { return };
+        let Some(d) = inner.docs.get(&doc_id) else { return RecheckOutcome::Ignored };
         d.gate.clone()
     };
     let _guard = gate.lock().unwrap();
     let (old_hash, old_encoding, last_save, root) = {
         let inner = state.0.lock().unwrap();
-        let Some(d) = inner.docs.get(&doc_id) else { return };
-        (d.disk_hash.clone(), d.info.encoding, d.last_save.clone(), inner.root.clone().unwrap())
+        let Some(d) = inner.docs.get(&doc_id) else { return RecheckOutcome::Ignored };
+        let Some(root) = inner.root.clone() else { return RecheckOutcome::Ignored };
+        (d.disk_hash.clone(), d.info.encoding, d.last_save.clone(), root)
     };
     // 최대 3회: 읽기가 불안정하거나, UTF-8이던 문서가 갑자기 다른 인코딩으로 보이면(멀티바이트 중간 절단) 재시도
     let mut decoded = None;
@@ -174,11 +271,11 @@ pub fn recheck_doc(app: &AppHandle) {
         if attempt > 0 {
             std::thread::sleep(Duration::from_millis(100));
         }
-        match crate::paths::session_file(&root, &path).and_then(|p| fileio::read_stable(&p, 1)) {
+        match crate::paths::session_file(&root, path).and_then(|p| fileio::read_stable(&p, 1)) {
             Ok(Some(bytes)) => {
                 let h = blake3::hash(&bytes).to_hex().to_string();
                 if h == old_hash && last_save.as_ref().map_or(true, |(t, saved)| saved == &h && t.elapsed() <= Duration::from_secs(2)) {
-                    return; // 내용 변화 없음
+                    return RecheckOutcome::Ignored; // 내용 변화 없음 또는 자기 저장
                 }
                 let d = fileio::decode(&bytes);
                 let suspicious = old_encoding == TextEncoding::Utf8 && d.info.encoding != TextEncoding::Utf8;
@@ -191,33 +288,37 @@ pub fn recheck_doc(app: &AppHandle) {
             Ok(None) => continue,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && attempt < 2 => continue,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let _ = app.emit_to("main", "doc://missing", DocStatus { doc_id, message: "파일이 삭제되었거나 이름이 바뀌었습니다".into() });
-                return;
+                return RecheckOutcome::Missing { doc_id };
             }
             Err(e) => {
-                status(app, doc_id, format!("다시 읽기 실패: {e} (마지막 정상본 표시 중)"));
-                return;
+                return RecheckOutcome::ReadError {
+                    doc_id,
+                    message: format!("다시 읽기 실패: {e} (마지막 정상본 표시 중)"),
+                };
             }
         }
     }
     let Some(d) = decoded else {
-        status(app, doc_id, "파일이 계속 바뀌는 중입니다 (마지막 정상본 표시 중)".into());
-        return;
+        return RecheckOutcome::WritingInProgress {
+            doc_id,
+            message: "파일이 계속 바뀌는 중입니다 (마지막 정상본 표시 중)".into(),
+        };
     };
     if old_encoding == TextEncoding::Utf8 && d.info.encoding != TextEncoding::Utf8 {
         let dirty = state.0.lock().unwrap().docs.get(&doc_id)
             .is_some_and(|doc| doc.edited_rev > doc.saved_rev);
         if !dirty {
-            status(app, doc_id, "작성 중인 파일을 읽는 중입니다 (마지막 정상본 표시 중)".into());
-            return;
+            return RecheckOutcome::WritingInProgress {
+                doc_id,
+                message: "작성 중인 파일을 읽는 중입니다 (마지막 정상본 표시 중)".into(),
+            };
         }
     }
 
     let rendered = crate::render::render(&d.text);
     let (line_map, dirty, version) = {
-        let s = app.state::<AppState>();
-        let mut inner = s.0.lock().unwrap();
-        let Some(sess) = inner.docs.get_mut(&doc_id) else { return };
+        let mut inner = state.0.lock().unwrap();
+        let Some(sess) = inner.docs.get_mut(&doc_id) else { return RecheckOutcome::Ignored };
         let m = crate::anchor::line_map(&sess.text, &d.text);
         let dirty = sess.is_dirty();
         // 편집 중이면 충돌: 저장 형식(info)은 편집본 기준 유지, 디스크 기준 해시·텍스트만 갱신
@@ -225,10 +326,9 @@ pub fn recheck_doc(app: &AppHandle) {
         sess.observe_disk(bytes_hash.clone(), d.text.clone(), d.info.clone(), policy);
         (m, dirty, sess.version)
     };
-    let _ = app.emit_to(
-        "main",
-        if dirty { "doc://conflict" } else { "doc://external-change" },
-        ExternalChange {
+    RecheckOutcome::Changed {
+        conflict: dirty,
+        change: ExternalChange {
             doc_id,
             disk_hash: bytes_hash,
             text: d.text,
@@ -238,50 +338,237 @@ pub fn recheck_doc(app: &AppHandle) {
             line_map,
             text_info: d.info,
         },
-    );
+    }
+}
+
+fn process_doc_event(state: &AppState, watch: &WatchState, now: Instant) -> (RecheckOutcome, Option<u64>) {
+    let Some((doc_id, path)) = current_doc_in(state) else {
+        return (RecheckOutcome::Ignored, None);
+    };
+    let outcome = recheck_doc_core(state, doc_id, &path);
+    // 실제 외부 변경(또는 외부 연속 쓰기 중)으로 확인된 뒤에만 작성 중 카운터에 기록한다.
+    let started = match &outcome {
+        RecheckOutcome::Changed { .. } | RecheckOutcome::WritingInProgress { .. } => {
+            watch.writing.lock().unwrap().record(doc_id, now).then_some(doc_id)
+        }
+        _ => None,
+    };
+    (outcome, started)
+}
+
+/// 열린 문서를 다시 읽어, 실제로 바뀌었으면 렌더링 결과와 줄 대응표를 보낸다.
+pub fn recheck_doc(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let watch = app.state::<WatchState>();
+    let (outcome, writing_started) = process_doc_event(&state, &watch, Instant::now());
+    if let Some(doc_id) = writing_started {
+        spawn_writing_idle(app, doc_id);
+    }
+    match outcome {
+        RecheckOutcome::Ignored => {}
+        RecheckOutcome::Missing { doc_id } => {
+            let _ = app.emit_to("main", "doc://missing", DocStatus { doc_id, message: "파일이 삭제되었거나 이름이 바뀌었습니다".into() });
+        }
+        RecheckOutcome::ReadError { doc_id, message } | RecheckOutcome::WritingInProgress { doc_id, message } => {
+            status(app, doc_id, message);
+        }
+        RecheckOutcome::Changed { conflict, change } => {
+            let _ = app.emit_to("main", if conflict { "doc://conflict" } else { "doc://external-change" }, change);
+        }
+    }
 }
 
 fn status(app: &AppHandle, doc_id: u64, message: String) {
     let _ = app.emit_to("main", "doc://status", DocStatus { doc_id, message });
 }
 
-fn note_write(app: &AppHandle) {
-    let Some((doc_id, _)) = current_doc(app) else { return };
-    let ws = app.state::<WatchState>();
-    let now = Instant::now();
-    let became_active = {
+fn spawn_writing_idle(app: &AppHandle, doc_id: u64) {
+    let _ = app.emit_to("main", "doc://writing", Writing { doc_id, active: true });
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let ws = app.state::<WatchState>();
         let mut w = ws.writing.lock().unwrap();
-        w.recent.push_back(now);
-        while w.recent.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(3)) {
-            w.recent.pop_front();
+        if w.doc_id != Some(doc_id) || !w.active {
+            break;
         }
-        w.last = Some(now);
-        let activate = !w.active && w.recent.len() > 2;
-        if activate {
-            w.active = true;
+        if w.last.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)) {
+            w.active = false;
+            w.recent.clear();
+            drop(w);
+            let _ = app.emit_to("main", "doc://writing", Writing { doc_id, active: false });
+            break;
         }
-        activate
-    };
-    if became_active {
-        let _ = app.emit_to("main", "doc://writing", Writing { doc_id, active: true });
-        let app = app.clone();
-        std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_millis(500));
-            let ws = app.state::<WatchState>();
-            let mut w = ws.writing.lock().unwrap();
-            if w.last.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)) {
-                w.active = false;
-                w.recent.clear();
-                drop(w);
-                let _ = app.emit_to("main", "doc://writing", Writing { doc_id, active: false });
-                break;
-            }
-        });
-    }
+    });
 }
 
 mod log {
     pub fn warn(msg: &str) {
         eprintln!("[md-viewer] {msg}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    struct TempRoot(PathBuf);
+    impl TempRoot {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("mdv-watch-{}", uuid::Uuid::new_v4()));
+            fs::create_dir(&dir).unwrap();
+            Self(dir.canonicalize().unwrap())
+        }
+    }
+    impl Drop for TempRoot {
+        fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+    }
+
+    #[test]
+    fn rapid_self_saves_do_not_trigger_external_writing_badge() {
+        let ws = TempRoot::new();
+        let path = ws.0.join("note.md");
+        fs::write(&path, b"# v0\n").unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let hash = blake3::hash(&bytes).to_hex().to_string();
+        let decoded = fileio::decode(&bytes);
+
+        let state = AppState::default();
+        let doc_id = {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws.0.clone());
+            inner.new_doc(path.clone(), hash, decoded.text, decoded.info)
+        };
+        let watch = WatchState::default();
+
+        // 사용자가 3초 안에 4번 빠르게 저장하고, 각 저장마다 감시 이벤트가 도착하는 상황
+        let t0 = Instant::now();
+        for i in 1..=4 {
+            let body = format!("# v{i}\n");
+            fs::write(&path, body.as_bytes()).unwrap();
+            let h = blake3::hash(body.as_bytes()).to_hex().to_string();
+            {
+                let mut inner = state.0.lock().unwrap();
+                let doc = inner.docs.get_mut(&doc_id).unwrap();
+                doc.save_gen += 1;
+                doc.disk_hash = h.clone();
+                doc.text = body;
+                doc.last_save = Some((Instant::now(), h));
+            }
+            let (outcome, started) = process_doc_event(&state, &watch, t0 + Duration::from_millis(i * 100));
+            assert!(matches!(outcome, RecheckOutcome::Ignored), "자기 저장은 무시되어야 함");
+            assert!(started.is_none(), "자기 저장 {i}회차에 '외부에서 작성 중'이 켜지면 안 됨");
+        }
+        let w = watch.writing.lock().unwrap();
+        assert!(!w.active);
+        assert!(w.recent.is_empty(), "자기 저장은 작성 중 이력에 쌓이면 안 됨");
+    }
+
+    #[test]
+    fn rapid_external_writes_activate_writing_badge() {
+        let ws = TempRoot::new();
+        let path = ws.0.join("stream.md");
+        fs::write(&path, b"# v0\n").unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let hash = blake3::hash(&bytes).to_hex().to_string();
+        let decoded = fileio::decode(&bytes);
+
+        let state = AppState::default();
+        let doc_id = {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws.0.clone());
+            inner.new_doc(path.clone(), hash, decoded.text, decoded.info)
+        };
+        let watch = WatchState::default();
+
+        let t0 = Instant::now();
+        let mut activated = false;
+        for i in 1..=3 {
+            let body = format!("# ext {i}\n");
+            fs::write(&path, body.as_bytes()).unwrap();
+            let (outcome, started) = process_doc_event(&state, &watch, t0 + Duration::from_millis(i * 200));
+            assert!(matches!(outcome, RecheckOutcome::Changed { conflict: false, .. }));
+            if started == Some(doc_id) {
+                activated = true;
+            }
+        }
+        assert!(activated, "3초 안에 3회 외부 변경 시 '외부에서 작성 중'이 켜져야 함");
+        assert!(watch.writing.lock().unwrap().active);
+    }
+
+    #[test]
+    fn stale_root_thread_does_not_overwrite_newer_tree_or_watcher() {
+        let ws_a = TempRoot::new();
+        let ws_b = TempRoot::new();
+        fs::write(ws_a.0.join("a.md"), b"# A\n").unwrap();
+        fs::write(ws_b.0.join("b.md"), b"# B\n").unwrap();
+
+        let state = AppState::default();
+        let watch = WatchState::default();
+        let gen_a = {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws_a.0.clone());
+            inner.root_gen
+        };
+
+        // 루트 A 스캔 도중에 사용자가 빠르게 루트 B로 전환한 상황
+        let emitted = Mutex::new(Vec::<String>::new());
+        let debouncer_slot = Mutex::new(Option::<PathBuf>::None);
+
+        let gen_b = {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws_b.0.clone());
+            inner.root_gen
+        };
+
+        // B가 먼저 트리와 감시자를 반영함
+        assert!(apply_tree(&state, &watch, &ws_b.0, gen_b, crate::tree::scan, |t| {
+            emitted.lock().unwrap().push(t.root_name);
+        }));
+        assert!(install_debouncer::<_, ()>(&state, &debouncer_slot, &ws_b.0, gen_b, |r| Ok(r.to_path_buf())).unwrap());
+
+        // 뒤늦게 끝난 A 스레드가 트리와 감시자 반영을 시도함 → 무시되어야 함
+        assert!(!apply_tree(&state, &watch, &ws_a.0, gen_a, crate::tree::scan, |t| {
+            emitted.lock().unwrap().push(t.root_name);
+        }), "이전 루트 A의 트리가 최신 루트 B를 덮어쓰면 안 됨");
+        assert!(!install_debouncer::<_, ()>(&state, &debouncer_slot, &ws_a.0, gen_a, |r| Ok(r.to_path_buf())).unwrap(),
+            "이전 루트 A가 감시자를 되돌리면 안 됨");
+
+        assert_eq!(emitted.lock().unwrap().len(), 1);
+        assert_eq!(debouncer_slot.lock().unwrap().as_deref(), Some(ws_b.0.as_path()));
+
+        // A → B → A로 다시 돌아온 경우에도 오래된 gen_a 스레드는 무시되어야 함
+        let gen_a2 = {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws_a.0.clone());
+            inner.root_gen
+        };
+        assert_ne!(gen_a, gen_a2);
+        assert!(!install_debouncer::<_, ()>(&state, &debouncer_slot, &ws_a.0, gen_a, |r| Ok(r.to_path_buf())).unwrap());
+        assert!(install_debouncer::<_, ()>(&state, &debouncer_slot, &ws_a.0, gen_a2, |r| Ok(r.to_path_buf())).unwrap());
+
+        // 스캔 도중에 루트가 바뀐 경우에도 스캔 완료 후 emit이 차단되어야 함
+        let mut emitted_during_race = false;
+        assert!(!apply_tree(&state, &watch, &ws_a.0, gen_a2, |r| {
+            let tree = crate::tree::scan(r);
+            state.0.lock().unwrap().set_root(ws_b.0.clone());
+            tree
+        }, |_| { emitted_during_race = true; }));
+        assert!(!emitted_during_race);
+    }
+
+    #[test]
+    fn tree_schedule_for_new_root_is_not_blocked_by_previous_root() {
+        let pending = AtomicU64::new(0);
+        // 루트 1이 트리 갱신을 예약한 직후 루트 2로 전환되어 갱신이 필요해진 상황
+        assert!(claim_tree_schedule(&pending, 1));
+        assert!(!claim_tree_schedule(&pending, 1), "같은 루트의 중복 예약은 합쳐야 함");
+        assert!(claim_tree_schedule(&pending, 2), "새 루트 세대의 예약이 이전 루트 때문에 막히면 안 됨");
+        // 이전 루트(1) 타이머가 뒤늦게 끝나도 루트 2의 예약 플래그를 지우면 안 됨
+        release_tree_schedule(&pending, 1);
+        assert!(!claim_tree_schedule(&pending, 2), "루트 2의 예약이 아직 유효해야 함");
+        release_tree_schedule(&pending, 2);
+        assert!(claim_tree_schedule(&pending, 2));
     }
 }

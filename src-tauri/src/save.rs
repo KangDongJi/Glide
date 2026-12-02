@@ -106,8 +106,8 @@ pub fn replace(
     let permissions = fs::metadata(path)?.permissions();
     if permissions.readonly() { return Err(CmdError::new("ReadOnly", "파일에 쓰기 권한이 없습니다")); }
     if bytes.len() as u64 > fileio::MAX_DOC_BYTES { return Err(CmdError::new("TooLarge", "문서가 32MB를 넘습니다")); }
-    let name = path.file_name().unwrap().to_string_lossy();
-    let tmp = path.with_file_name(format!(".{name}.mdv-{}.tmp", uuid::Uuid::new_v4()));
+    // 원본 파일명 길이와 무관하게 255바이트 한도를 넘지 않도록 고정 길이 임시 이름을 쓴다 (SPEC §6.1.1).
+    let tmp = temp_path(path);
     write_new(&tmp, bytes)?;
     let result = (|| {
         fs::set_permissions(&tmp, permissions)?;
@@ -165,10 +165,30 @@ fn replace_windows(root: &Path, path: &Path, base: &str, tmp: &Path) -> Result<(
     unreachable!()
 }
 
+/// 복구 사본 파일명 stem의 UTF-8 바이트 상한 (`-{doc_id}-{n}.md`를 붙여도 255바이트 이하).
+const RECOVERY_STEM_MAX_BYTES: usize = 100;
+
+fn temp_path(path: &Path) -> PathBuf {
+    path.with_file_name(format!(".mdv-{}.tmp", uuid::Uuid::new_v4()))
+}
+
+/// UTF-8 문자 경계를 지키면서 `max_bytes` 이하의 접두사를 반환한다.
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
 pub fn recovery(data_dir: &Path, path: &Path, doc_id: u64, text: &str) -> Result<String> {
     let dir = data_dir.join("recovery").join(chrono::Local::now().format("%Y-%m-%d").to_string());
     fs::create_dir_all(&dir)?;
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let raw_stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let stem = truncate_utf8_bytes(&raw_stem, RECOVERY_STEM_MAX_BYTES);
     // 다시 실행해도 이전 복구 사본을 덮어쓰지 않는다.
     for n in 0.. {
         let suffix = if n == 0 { String::new() } else { format!("-{n}") };
@@ -310,5 +330,32 @@ mod tests {
             assert!(crate::paste::store(&ws.0,&path,image(),"20261202-100000").is_err());
             assert_eq!(fs::read_dir(&outside.0).unwrap().count(),0);
         }
+    }
+    #[test]
+    fn long_filename_saves_and_recovers_within_255_bytes() {
+        let ws = Workspace::new();
+        // 1) ASCII 220자 + ".md" = 223바이트: 모든 OS에서 유효하지만, 접미사(+46바이트)가 붙으면 255 초과
+        // 2) 한글 80자(240바이트) + ".md" = 243바이트: UTF-8 바이트 상한(255) 기준 초과
+        for long_name in [format!("{}.md", "a".repeat(220)), format!("{}.md", "가".repeat(80))] {
+            let path = ws.0.join(&long_name);
+            fs::write(&path, b"base\n").unwrap();
+            let hash = blake3::hash(b"base\n").to_hex().to_string();
+
+            replace(&ws.0, &path, &hash, b"updated\n", |_| ()).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"updated\n");
+
+            let recovered = recovery(&ws.0, &path, 987654321, "draft\n").unwrap();
+            let rec_path = PathBuf::from(&recovered);
+            assert_eq!(fs::read(&rec_path).unwrap(), b"draft\n");
+            let rec_name = rec_path.file_name().unwrap().to_string_lossy();
+            assert!(rec_name.len() <= 255, "복구 파일명이 255바이트를 넘음({}바이트): {rec_name}", rec_name.len());
+            assert!(rec_name.ends_with("-987654321.md"), "복구 파일명 형식 불일치: {rec_name}");
+            let tmp_name = temp_path(&path).file_name().unwrap().to_string_lossy().into_owned();
+            assert_eq!(tmp_name.len(), 45, "임시 파일명은 고정 길이(.mdv-<uuid>.tmp): {tmp_name}");
+        }
+        // 멀티바이트(한글 3바이트, 이모지 4바이트) 경계 절단 검증
+        assert_eq!(truncate_utf8_bytes("가나다", 5), "가");
+        assert_eq!(truncate_utf8_bytes("a😀b", 4), "a");
+        assert_eq!(truncate_utf8_bytes("a😀b", 5), "a😀");
     }
 }
