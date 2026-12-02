@@ -126,11 +126,13 @@ const THEME_ICON = { system: '#i-system', light: '#i-sun', dark: '#i-moon' };
 function applyTheme(t, persist = true) {
   if (t === 'system') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.dataset.theme = t;
-  const btn = $('#btnTheme');
-  btn.querySelector('use').setAttribute('href', THEME_ICON[t]);
-  btn.dataset.baseTitle = THEME_LABEL[t];
-  btn.title = btn.dataset.shortcut ? `${THEME_LABEL[t]} (${shortcutLabel(btn.dataset.shortcut)})` : THEME_LABEL[t];
-  btn.setAttribute('aria-label', THEME_LABEL[t]);
+  const btn = $('#btnTheme');   // 툴바에서 문서 메뉴로 옮김(SPEC §6.5). 버튼이 없으면 건너뜀
+  if (btn) {
+    btn.querySelector('use').setAttribute('href', THEME_ICON[t]);
+    btn.dataset.baseTitle = THEME_LABEL[t];
+    btn.title = btn.dataset.shortcut ? `${THEME_LABEL[t]} (${shortcutLabel(btn.dataset.shortcut)})` : THEME_LABEL[t];
+    btn.setAttribute('aria-label', THEME_LABEL[t]);
+  }
   if (persist) {
     try { localStorage.setItem('mdv.theme', t); } catch {}
     if (typeof P4 !== 'undefined') P4.saveSession({ theme: t });
@@ -174,7 +176,7 @@ function renderAppMenu() {
     { sep: true },
     { label: `본문 폭 전환 (${DOC_WIDTH_LABEL[curWidth].replace('본문 폭: ', '')})`, kbd: shortcutLabel('⇧L'), action: cycleDocWidth },
     { label: `테마 전환 (${THEME_LABEL[curTheme].replace('테마: ', '')})`, kbd: shortcutLabel('⇧D'), action: cycleTheme },
-    { label: Enhance.isTailFollow() ? '꼬리 추적 끄기' : '꼬리 추적 켜기', kbd: shortcutLabel('⇧B'), action: () => Enhance.setTailFollow(!Enhance.isTailFollow()), disabled: !hasDoc },
+    { label: Enhance.isTailFollow() ? '새 내용 따라가기 끄기' : '새 내용 따라가기', kbd: shortcutLabel('⇧B'), action: () => Enhance.setTailFollow(!Enhance.isTailFollow()), disabled: !hasDoc },
     { label: Editing.isSync() ? '스크롤 연동 끄기' : '스크롤 연동 켜기', kbd: shortcutLabel('⇧Y'), action: () => Editing.toggleSync(), disabled: !Editing.isEditing() },
     { sep: true },
     { label: '현재 섹션 접기/펼치기', kbd: '', action: () => Enhance.toggleCurrentSectionFold(), disabled: !hasSec },
@@ -306,6 +308,7 @@ async function loadDoc(cmd, args, label, opts = {}) {
     if (state.selftest && !state.p2Case) {
       invoke('debug_report', { report: { phase: 'open-error', code: err?.code || null, message: errText(err), hasDoc: !!state.doc } });
     }
+    return false;   // 열기 실패: 뒤로/앞으로 기록 위치를 바꾸지 않는다
   }
 }
 
@@ -1714,14 +1717,9 @@ const SelfTest = (() => {
 
 /* ---------- 시작 ---------- */
 (async function init() {
-  $('#btnOpen').onclick = () => invoke('pick_open');
-  $('#btnFolder').onclick = () => invoke('pick_folder');
   $('#emptyOpen')?.addEventListener('click', () => invoke('pick_open'));
   $('#emptyFolder')?.addEventListener('click', () => invoke('pick_folder'));
   $('#btnSidebar').onclick = toggleSidebar;
-  $('#btnPrint').onclick = printDoc;
-  $('#btnTheme').onclick = cycleTheme;
-  $('#btnWidth').onclick = cycleDocWidth;
   $('#btnMenu').onclick = toggleAppMenu;
   let savedTheme = 'system';
   try { savedTheme = localStorage.getItem('mdv.theme') || 'system'; } catch {}

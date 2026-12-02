@@ -9,9 +9,13 @@ const Editing = (() => {
       const dialog = $('#choiceDialog');
       $('#choiceTitle').textContent = title;
       $('#choiceDetail').textContent = detail;
-      const buttons = choices.map(([value,label]) => {
+      // 세 번째 값은 버튼 역할('primary'·'danger'). 지정이 없으면 첫 선택지를 주 버튼으로 둔다
+      const anyRole = choices.some(c => c[2]);
+      const buttons = choices.map(([value,label,role],i) => {
         const b = document.createElement('button');
         b.textContent = label;
+        const r = anyRole ? role : (i === 0 ? 'primary' : '');
+        if (r) b.className = r;
         b.onclick = () => dialog.close(value);
         return b;
       });
@@ -223,7 +227,7 @@ const Editing = (() => {
     let detail = '디스크의 변경 내용과 편집 중인 내용이 다릅니다.';
     while (d === state.doc && d.conflict) {
       const reviewed = d.conflict;
-      const choice = await ask('외부 변경 충돌',detail,[['takeDisk','외부 변경 반영'],['keepMine','내 변경 유지'],['showDiff','Diff 보기'],['','취소']]);
+      const choice = await ask('외부 변경 충돌',detail,[['keepMine','내 변경 유지','primary'],['takeDisk','내 편집 버리고 디스크 내용 사용','danger'],['showDiff','변경 비교'],['','취소']]);
       if (!choice || state.doc !== d) return;
       if (reviewed !== d.conflict) { detail = '선택하는 동안 디스크가 다시 바뀌었습니다.'; continue; }
       try {
@@ -278,9 +282,9 @@ const Editing = (() => {
       if (d && (dirty(d) || d.conflict)) {
         if (closing && d.conflict) await invoke('recover_doc',{docId:d.docId,text:value(d)});
         const answer = await ask('변경 내용을 저장할까요?',d.name,[['save','저장'],['discard','저장 안 함'],['','취소']]);
-        if (!answer || (answer === 'save' && (!await save() || dirty(d) || d.conflict))) return;
+        if (!answer || (answer === 'save' && (!await save() || dirty(d) || d.conflict))) return false;   // 취소: 호출자(뒤로/앞으로)가 기록을 바꾸지 않게
       }
-      await action();
+      return await action();
     });
   }
   function pasteAtCursor(fallbackText = '') {
