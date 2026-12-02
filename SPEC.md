@@ -222,7 +222,7 @@ md-viewer/
 | `reveal_path` | P4 | 트리·로컬 파일 | `rel` | `()` | 현재 워크스페이스 안 경로만 파일 탐색기에서 표시 |
 | `create_doc` | P4 | 트리 새 문서 | `dirRel`, `name` | `DocLoaded` | 현재 루트 안 배타 생성(`create_new`) 후 열기 |
 | `search_workspace` / `cancel_search` | P4 | 전체 검색 | `reqId`, `query` / `reqId` | `()` | 경량 역색인 + 스트리밍(`search://result`, `search://done`), 취소·교체 가능 |
-| `session_load` / `session_save` | P4 | 시작·종료·상태 변경 | — / `SessionData` | `SessionData` / `()` | 최근 파일·창·패널·스크롤 앵커·테마(전체 경로는 Rust만 보관) |
+| `session_load` / `session_save` / `session_open_recent` | P4 | 시작·종료·상태 변경·최근 열기 | — / `SessionPatch` / `id` | `SessionView` / `()` / `OpenRequest` | 최근 파일·창·패널·스크롤 앵커·테마(전체 경로는 Rust만 보관) |
 
 **이벤트 (Rust → JS, `emit_to("main")`)**
 
@@ -694,7 +694,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 | **P3a 렌더링 확장** | macOS 통과(원격 이미지 결정 대기) / Windows 미검증 | ① 오류 Mermaid 5개 혼재 문서에서 정상 다이어그램 모두 렌더링 ② 줌 후 저장 SVG/PNG가 원본 기준으로 잘리지 않음 ③ 1MB·다이어그램 30개 문서에서 **캐시 적중 시 UI 반영 `domMs < 500ms`**(종단 간 `wallMs`도 실측 기록, 감시 디바운스 250ms 제외 실질 `< 500ms`) 및 **편집기 입력 지연(dispatch→rAF) `p95 < 50ms`** ④ 작성 중 오류 깜빡임 없음 ⑤ 5개 내장 라이브러리 동시 실행 시 CSP 위반 0건 |
 | **P3a+ 읽기 화면 다듬기·결함 수정** | macOS 통과 / Windows 미검증 | ① `.claude/`·`.github/`·`.cursor/` 기본 표시·토글·`.git/` 항상 제외·숨김 폴더 열린 문서 외부 변경 반영, 새 루트 초기 스캔 중 1회 외부 변경 미유실 ② 하위 폴더 문서에서 복사한 `/경로#h-slug` 앵커 링크를 다른 하위 폴더 문서에서 눌러 해당 제목으로 스크롤·도착 강조, 편집 미리보기에서 줄 추가 후 섹션 원문 복사 일치 ③ `--root <dir>` 단독/파일/루트 밖 거부(§8.2 표) ④ 목차·앵커 사용자 이동 도착 강조·현재 제목 표시(한글 포함, §5.3 비충돌) ⑤ Mermaid `Ctrl/Cmd+휠` 확대 분리, 정상 렌더 상태에서 KaTeX·Mermaid 원문은 요청 시에만(오류·작성 중 예외) ⑥ 본문 폭 3단계(640/780/1080px) 화면·인쇄(`min(var(--doc-max-w), 100%)`) 공용 및 설정 유지 ⑦ `ui/app.css` `:root` 밖 하드코딩 색 0건, 라이트·다크 셸/문서 층 분리 ⑧ 아이콘 버튼 누름 영역 24×24 이상·`aria-label`·SVG만, 숨은·주요 동작의 메뉴/단축키 경로, `Cmd/Ctrl+Shift+\` 편집기 포커스 1회 동작 |
 | **P3b ERD** | macOS 통과 / Windows 미검증 | 기대값 표(§4.7): ① 일반 NOT NULL FK → `\|\|..o{` ② 일반 nullable FK → `\|o..o{` ③ NOT NULL UNIQUE 비식별 FK → `\|\|..o\|`, nullable UNIQUE 비식별 FK → `\|o..o\|`, 자식 PK 구성 식별 FK → `--`(예: PG/MySQL `\|\|--o\|`, SQLite 일반 `INT PK` `\|o--o\|`, SQLite `INTEGER PK`·`WITHOUT ROWID`·`STRICT` `\|\|--o\|`) ④ 복합 FK 1관계 및 복합 FK 진부분집합 UNIQUE(`o\|`) ⑤ 자기참조 ⑥ 두 테이블 사이 FK 2개 ⑦ 한글·인용 식별자·쉼표 SQL 타입(`NUMERIC(12, 2)`) ⑧ 미지원 구문 표시·정상 문장 보존·방언 자동 추정 ⑨ 모호 매핑 시 강조만 꺼짐, 원본 `erDiagram` 열 미지정 시 상세 안내 |
-| **P4 편의·배포** | 진행 예정 | ① 네트워크 차단·빈 캐시에서 내장 기능(Mermaid, KaTeX 폰트, highlight.js, CM6) 각각 동작 ② 빠른 열기(`Cmd/Ctrl+K`), 전체 검색(요청 교체·취소 후 이전 `reqId` 결과 0건, 루트 전환 시 인덱스 폐기), 히스토리(뒤로/앞으로, 편집기 `Cmd+[`/`]` 비충돌), 세션 복원(명시 열기 우선), 복수 파일 열기 대기 목록, 상태 바 보강 ③ 편집기 미니맵 처리 확정(§12/§13 #4) ④ Windows 두 번째 실행 기존 창 열기·미저장 확인(P1a 단일 인스턴스 배포본 회귀) ⑤ 설치·제거 후 파일 연결 정리(설정·문서 확인, 실기는 Windows) ⑥ 실행 파일·설치기 크기 실측 기록 ⑦ 서명·공증 설정·안내 문서화(실제 서명·깨끗한 Mac 첫 실행은 인증서 확보 후) |
+| **P4 편의·배포** | macOS 기능·오프라인·크기 실측 통과 / 서명·공증·Windows 미검증 / 편집기 미니맵 결정 대기 | ① 네트워크 차단·빈 캐시에서 내장 기능(Mermaid, KaTeX 폰트, highlight.js, CM6) 각각 동작 ② 빠른 열기(`Cmd/Ctrl+K`), 전체 검색(요청 교체·취소 후 이전 `reqId` 결과 0건, 루트 전환 시 인덱스 폐기), 히스토리(뒤로/앞으로, 편집기 `Cmd+[`/`]` 비충돌), 세션 복원(명시 열기 우선), 복수 파일 열기 대기 목록, 상태 바 보강 ③ 편집기 미니맵 처리 확정(§12/§13 #4) ④ Windows 두 번째 실행 기존 창 열기·미저장 확인(P1a 단일 인스턴스 배포본 회귀) ⑤ 설치·제거 후 파일 연결 정리(설정·문서 확인, 실기는 Windows) ⑥ 실행 파일·설치기 크기 실측 기록 ⑦ 서명·공증 설정·안내 문서화(실제 서명·깨끗한 Mac 첫 실행은 인증서 확보 후) |
 | **P5 확장** | 미착수 | ① 1,000문서·100MB에서 인덱스 초기 구축 < 10초, 변경 반영 < 1초, 검색 중 UI 응답 유지(취소 가능) ② 시험 문서 집합의 깨진 파일·깨진 앵커·역링크·이름 변경 기대 목록 일치 ③ Git 변경 표시 기준 및 비저장소 동작(착수 전 결정) ④ 단일 HTML 내보내기: 앱 종료·오프라인 단독 열기에서 로컬 이미지·다이어그램 표시, 스크립트·`mdlocal`·grant·절대 경로 미포함 |
 
 **검색 인덱스 소유**: P4 전체 검색에서 경량 역색인(단어 → 문서·줄)을 도입하고, P5의 백링크와 깨진 링크 검사가 이를 재사용한다. 인덱스는 메모리에 두고, 감시 이벤트로 증분 갱신하며 루트 전환 시 즉시 폐기한다.
@@ -713,6 +713,14 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 ---
 
 ## 12. 변경 이력
+
+### P4 편의·배포 구현 및 크기 실측 (2026-12-02)
+
+| 변경 | 근거 |
+|---|---|
+| `session_open_recent` 명령을 §2.5에 추가, `search_workspace`·`cancel_search`·`session_load`·`session_save`·`reveal_path`·`create_doc` 구현 및 4곳 등록 | 전체 경로를 JS에 노출하지 않고 최근 파일·마지막 세션을 일회성 요청 ID로 복원(§8.1·§8.2) |
+| 편집기 미니맵(§13 #4)을 "결정 필요(npm 없이 CM6 확장 번들 불가)"로 확정 기록 | `codemirror.bundle.js` 6.0.2가 내부 모듈을 노출하지 않아 `@replit/codemirror-minimap` 단일 인스턴스 공유 불가 |
+| macOS 릴리스 크기 실측 기록(§13 #12) 및 배포 설정·문서(`tauri.conf.json`, `docs/RELEASE.md`) 정비 | 실행 파일 7.71 MiB, `.app` 8.43 MiB, `.tar.gz` 5.25 MiB. 실제 서명·공증·Windows 실기는 자격 증명·환경 확보 후 진행 |
 
 ### 미니맵 스크롤바 조작 강화 (2026-12-02, 사용자 요청)
 
@@ -827,7 +835,7 @@ CodeMirror 6.0.2의 단일 ESM 배포본을 고정했다. 미니맵 0.5.2의 번
 | 1 | ~~고정할 comrak 버전과 필드 이름·타입~~ | **완료**: 1.2.0, P1a 컴파일·단위 테스트 통과 | §4.1 |
 | 2 | `yaml-rust2`의 유지보수·RustSec 상태 (대안: `saphyr`) | RustSec DB, 저장소 활동 | §1.1 |
 | 3 | ~~GHSA-7rqq-prvp-x9jh가 수정된 Mermaid 최신 패치 버전~~ | **완료**: `11.10.0` 수정(후속 11.x 공지 9건 `11.16.1` 수정) → **`11.17.2` 고정** (`ui/vendor/VENDOR.md`) | §1.2 |
-| 4 | CM6 + `@replit/codemirror-minimap` 단일 번들 생성 가능 여부(npm 없이) | CM6 6.0.2 내장 및 로컬 브라우저 로드 확인. 미니맵 0.5.2는 외부 import가 남아 P4로 이관 (§12) | §1.2 |
+| 4 | CM6 + `@replit/codemirror-minimap` 단일 번들 생성 가능 여부(npm 없이) | **결정 필요 (npm 없이 불가 확인)**: `codemirror.bundle.js` 6.0.2는 `{EditorView, basicSetup, minimalSetup}`만 공개하고 `@replit/codemirror-minimap`은 별도 `@codemirror/state`·`@codemirror/view` import를 가져 단일 인스턴스를 공유할 수 없음. 뷰어 미니맵(§3.3 스크롤바 조작)으로 대체 유지할지, npm 없는 자체 캔버스 오버레이를 둘지 제품 결정 필요 | §1.2 |
 | 5 | ~~CM6·KaTeX·highlight.js·Mermaid가 `script-src 'self'`(eval 없음)에서 동작하는지~~ | **완료(macOS)**: 실제 WKWebView 앱(`tauri.conf.json` CSP)에서 5개 라이브러리(`svg-pan-zoom` 포함) 동시 실행 시 `securitypolicyviolation` 0건 (`p3a_acceptance.py` ⑧). Windows WebView2 실기 확인 남음 | §2.6.2 |
 | 6 | Windows에서 `mdlocal` 실제 URL 동작 (`useHttpsScheme=false`로 결정) | Windows 실기 P1a 셸 | §2.4 |
 | 7 | ~~앱 명령 매니페스트와 capability로 자체 명령 제한~~ | **완료(macOS)**: 허용 안 된 명령 호출 거부 확인 | §2.6.1 |
@@ -835,7 +843,7 @@ CodeMirror 6.0.2의 단일 ESM 배포본을 고정했다. 미니맵 0.5.2의 번
 | 9 | 열린 핸들 기준 경로 재확인 API(macOS `F_GETPATH`, Windows `GetFinalPathNameByHandleW`) 적용 범위 | P1a | §2.6.3 |
 | 10 | Markdown UTI 인식(최소 지원 macOS) → `UTImportedTypeDeclarations` 필요 여부 | 깨끗한 Mac에서 파일 연결 | §9.2 |
 | 11 | Windows `ReplaceFileW` vs `MoveFileExW` 선택(권한·ACL·공유 위반 동작) | P2 저장 테스트 | §6.1.1 |
-| 12 | 실행 파일·설치기 크기 실측 ("초경량" 목표치 설정) | P4 | §9.3 |
+| 12 | 실행 파일·설치기 크기 실측 ("초경량" 목표치 설정) | **macOS 실측 완료**(2026-12-02, Apple Silicon 릴리스 미서명): 실행 파일 `7.71 MiB`(8,088,944 B), `.app` `8.43 MiB`, `.app.tar.gz` `5.25 MiB`(5,501,719 B). Windows NSIS 설치기 실측 남음 (`docs/RELEASE.md`) | §9.3 |
 
 ---
 

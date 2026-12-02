@@ -1,21 +1,23 @@
 # 인계 문서 — md-viewer
 
 - 작성: 2026-12-02 (Claude Code → Codex 인계용)
-- 기준 스펙: `SPEC.md` v3.1
+- 기준 스펙: `SPEC.md` v3.2
 - 작업 규칙: `AGENTS.md`
 
 ## 1. 현재 상태 요약
 
 | 단계 | 상태 | 근거 |
 |---|---|---|
-| 기획·설계 | **v3.1 확정** | Codex 검증 3회(`reviews/`) 반영 |
+| 기획·설계 | **v3.2 확정** | Codex 검증 4회(`reviews/`) 반영 |
 | P1a 셸 검증 | **macOS 완료**, Windows 미검증 | 자체 보고서: 보안 경계 전 항목 통과, 콜드·웜 스타트·한글 경로 통과, 인쇄·테마는 사용자 확인 |
-| P1b 뷰어 코어 | **macOS 완료** (2분 연속 쓰기·rename 보강 포함) | `cargo test` 45/45, `scripts/p1b_acceptance.py` 14/14 (`--burst-seconds 120` 통과) |
-| P2 편집 | **macOS 완료** (Windows·시스템 클립보드 미검증) | `p2_acceptance.py` 12/12, P1b 회귀 14/14 (GUI 세션) |
-| P3a 렌더링 확장 | **macOS 완료** (Windows·원격 이미지 방식 결정 대기) | `p3a_acceptance.py` 11/11 (CSP 위반 0건, 1MB·30다이어그램 캐시 적중 < 500ms) |
-| P3a+ 읽기 화면 다듬기·결함 수정 | **macOS 완료** (Windows 미검증) | `p3a_plus_acceptance.py` 8/8, `cargo test` 58/58, 하드코딩 색 0건, CSP 위반 0건 |
-| P3b ERD | **macOS 완료** (Windows 미검증) | `erd.rs` 기대값 표 단위 테스트 + `p3b_acceptance.py` 5/5 (CSP 위반 0건), P1b·P2·P3a·P3a+ 전체 회귀 통과 |
-| P4 / P5 | 미착수 | |
+| P1b 뷰어 코어 | **macOS 완료** (2분 연속 쓰기·rename 보강 포함) | `scripts/p1b_acceptance.py` 14/14 통과 (`pkill` 제거) |
+| P2 편집 | **macOS 완료** (Windows·시스템 클립보드 미검증) | `p2_acceptance.py` 14/14 통과 (형식만 다른 keepMine·Dirty 삭제→재생성 포함) |
+| P3a 렌더링 확장 + 미니맵 스크롤바 | **macOS 완료** (Windows·원격 이미지 결정 대기) | `p3a_acceptance.py` 13/13 통과 (1MB·30다이어그램 입력 지연 `p95=24ms < 50ms`, 캐시 적중 `dom=419ms`, 미니맵 스크롤바 조작 통과, CSP 위반 0건) |
+| P3a+ 읽기 화면 다듬기·결함 수정 | **macOS 완료** (Windows 미검증) | `p3a_plus_acceptance.py` 9/9 통과 (초기 스캔 경쟁·하위 폴더 앵커·`--root` 밖 거부 포함, 하드코딩 색 0건, CSP 위반 0건) |
+| P3b ERD | **macOS 완료** (Windows 미검증) | `erd.rs` 기대값 표 단위 테스트 + `p3b_acceptance.py` 5/5 통과 (식별 `--`/비식별 `..`·복합 FK 부분 유일·SQLite `STRICT` 반영) |
+| A6+ Codex 기획서 검토 반영 | **완료** (원격 이미지 §13 #8 결정 대기 유지) | `reviews/codex-review-v3.2.md` ①~⑦ 전부 반영, `cargo test` 71/71, 전체 수용 시험 통과 |
+| P4 편의·배포 | **macOS 기능·오프라인·설정/문서·크기 실측 완료** (서명·공증·Windows·편집기 미니맵 남음) | `p4_acceptance.py` 8/8 통과, 릴리스 `.app` `8.43 MiB` (바이너리 `7.71 MiB`), `docs/RELEASE.md` 작성, 전체 회귀 63/63 통과 |
+| P5 확장 | 미착수 | |
 
 **환경**: Rust 1.100.1, tauri-cli 2.13.0. 의존성: tauri 2.x, comrak 1.2.0, ammonia 4.2.5, notify 8.2 + debouncer-full 0.6, yaml-rust2 0.11.1, sqlparser 0.64.0.
 
@@ -38,9 +40,11 @@
 | `tree.rs` | `ignore` 기반 스캔, 제외 목록(`.git` 항상 제외·`.claude`/`.github`/`.cursor` 기본 표시·숨김 폴더 토글), 제목·status | §3.2 |
 | `watcher.rs` | 루트 재귀 감시(250ms), 열린 문서 경로 우선 일치·비동기 재검사 대기열·재시도(최초+3회)·작성 중 보정·Missing 해제·트리 재스캔 | §5.2, §6.2 |
 | `anchor.rs` | `similar` 줄 대응표 + `changed_ranges`(추가/변경 구분) + `map_line` | §5.3, §5.5 |
-| `erd.rs` | `sqlparser 0.64.0` 기반 DDL(PostgreSQL·MySQL·SQLite) → Rust 소유 ERD 모델 + `erDiagram` 생성, `ddl_to_erd` 명령 | §4.7 |
+| `erd.rs` | `sqlparser 0.64.0` 기반 DDL(PostgreSQL·MySQL·SQLite) → Rust 소유 ERD 모델(식별 `--`/비식별 `..`·복합 FK 부분 유일·SQLite `STRICT`) + `erDiagram` 생성, `ddl_to_erd` 명령 | §4.7 |
+| `search.rs` | 경량 메모리 역색인(토큰/2-gram → 문서·줄), 감시 증분 갱신, 루트 전환 즉시 폐기, 2MB 초과 제외, `search_workspace`·`cancel_search` 스트리밍 | §3.4, §10 |
+| `session.rs` | 최근 파일 20개, 창 크기·위치, 패널 상태, 문서별 스크롤 앵커 저장·복원(전체 경로 비노출), `session_load`·`session_save`·`session_open_recent` | §8.2 |
 
-UI(`ui/`): `app.js`(상태·이벤트·본문 폭·메뉴·SelfTest), `viewer.js`(앵커 캡처/복원, frontmatter 표), `diagram.js`(Mermaid 오류 격리·캐시·Ctrl/Cmd+휠 줌·원본 기준 내보내기·Mermaid 11.17.x `MermaidAdapter`·작성 중 유예), `erd.js`(직접 `erDiagram` 도구·SQL DDL 토글·검색/이동/강조/상세/미지원 표시), `enhance.js`(코드 블록·KaTeX 요청 시 원문·표 복사·섹션 도구·변경 하이라이트·도착 제목 강조/목차·미니맵·꼬리 추적), `tree.js`(트리·필터·숨김 폴더 토글·너비 조절), `app.css`(셸/문서 층 테마 토큰·하드코딩 색 0건·본문 폭 3단계 화면/인쇄 공용·인쇄 여백 20/18mm). 내장 라이브러리: `ui/vendor/`(`VENDOR.md`에 버전·SHA-256 기록).
+UI(`ui/`): `app.js`(상태·이벤트·캡처 단축키·본문 폭·메뉴·상태 바·SelfTest), `p4.js`(빠른 열기·전체 검색·이동 히스토리·복수 열기 대기 목록·세션 복원), `viewer.js`(앵커 캡처/복원, frontmatter 표), `diagram.js`(Mermaid 오류 격리·캐시·Ctrl/Cmd+휠 줌·원본 기준 내보내기·Mermaid 11.17.x `MermaidAdapter`·작성 중 유예), `erd.js`(직접 `erDiagram` 도구·SQL DDL 토글·검색/이동/강조/상세/미지원 표시), `enhance.js`(코드 블록·KaTeX 요청 시 원문·표 복사·섹션 도구·변경 하이라이트·도착 제목 강조/목차·스크롤바 방식 미니맵·꼬리 추적), `tree.js`(트리·필터·숨김 폴더 토글·우클릭 메뉴·너비 조절), `app.css`(셸/문서 층 테마 토큰·하드코딩 색 0건·본문 폭 3단계 화면/인쇄 공용·인쇄 여백 20/18mm). 내장 라이브러리: `ui/vendor/`(`VENDOR.md`에 버전·SHA-256 기록). 배포 안내: `docs/RELEASE.md`.
 
 ## 3. 다음 작업 (우선순위 순)
 
@@ -61,12 +65,13 @@ UI(`ui/`): `app.js`(상태·이벤트·본문 폭·메뉴·SelfTest), `viewer.js
 ### 3.2 그 밖의 남은 항목
 - **Windows 실기 검증**(P1a·P1b·P2·P3a): 개발 NSIS 설치기, `.md`/`.markdown` 콜드·웜 열기, single-instance 정확히 한 번 전달, `http://mdlocal.localhost` 이미지, WebView2 CSP·Mermaid PNG 내보내기. macOS에서는 할 수 없다.
 - ~~P1b 연속 쓰기 2분 시험 및 rename 범위 보강(A3)~~: **완료(macOS)** — `p1b_acceptance.py --burst-seconds 120` 14/14 통과(`app=0.77s`), ④-b/④-c/④-d 추가 및 `watcher.rs` 보정 완료.
-- `SPEC.md` §13 확인 항목: #3(Mermaid `11.17.2` 고정)·#5(macOS WKWebView 5개 라이브러리 CSP 위반 0건) **완료**, #8(원격 이미지 허용 방식: Rust 프록시 vs CSP) **결정 필요**, #2(`yaml-rust2` RustSec)·#6·#9~#12 남음.
-- **P3a 렌더링 확장(A5)**: macOS 구현·검증 **완료**(`p3a_acceptance.py` 11/11). 남은 것: Windows WebView2 확인, 원격 이미지 허용 버튼(§13 #8 결정 후), 편집기 입력 지연 `< 50ms` 실측(1MB·30다이어그램 문서).
-- **P3a+ 읽기 화면 다듬기·결함 수정(A5+)**: macOS 구현·검증 **완료**(`p3a_plus_acceptance.py` 8/8). 숨김 폴더 감시·트리 정책(`.claude`·`.github`·`.cursor` 기본 표시 + 토글 + `.git` 항상 제외), 상대 `.md#fragment` 스크롤, CLI `--root <dir>`, 목차·앵커 도착 강조, Mermaid `Ctrl/Cmd+휠` 확대 분리, KaTeX·Mermaid 요청 시 원문 보기, 본문 폭 3단계(640/780/1080px, 화면·인쇄 공용), 셸/문서 층 테마 변수(하드코딩 색 0건), 아이콘 버튼 UI 규칙(24×24 이상·`aria-label`·균일 선 굵기 SVG·문서 메뉴/단축키 경로) 반영.
-- **P3b ERD(A6)**: macOS 구현·검증 **완료**(`cargo test` 58/58, `p3b_acceptance.py` 5/5). `sqlparser 0.64.0` 기반 Rust ERD 모델·카디널리티(SQLite PK NULL 방언별 판정 포함)·복합 FK 1관계·한글/인용 식별자 보존·미지원 구문 표시·`ddl_to_erd` 4곳 등록·`diagram.js` Mermaid 11.17.x 어댑터(모호 시 강조만 끄기)·`ui/erd.js` 완료.
-- **다음: Codex 기획서 검토 반영(A6+, P3 완료 후·P4 전)**: `reviews/codex-review-v3.2.md`(판정 "수정 후 진행"). 상세 항목은 `docs/plan-v3.2-additions.md` §2.1 A6+. 먼저 할 것: 수용 시험이 사용자가 쓰는 앱까지 종료하는 문제(`scripts/p1b_acceptance.py`·`p3a_acceptance.py`의 `pkill -f md-viewer.app/Contents/MacOS`), "내 변경 유지" 후 형식만 다른 저장이 생략되는 문제(`save.rs` `text == doc.text`), 복구 목록의 전체 경로 노출(`edit.rs` `recoveries`). **P3a+·P3b 진행 중에 확인할 것**: 하위 폴더 문서 사이 앵커 링크의 경로 기준(복사는 루트 기준, 해석은 문서 폴더 기준)과 ERD 기대값 오류(복합 FK 부분 유일, 식별/비식별 관계선, SQLite nullable PK)는 지금 작업과 겹친다.
-- **그다음: P4 편의·배포(A7)** 및 **Windows 실기 검증(A1·A2)**.
+- `SPEC.md` §13 확인 항목: #3(Mermaid `11.17.2` 고정)·#5(macOS WKWebView 5개 라이브러리 CSP 위반 0건)·#12(macOS 릴리스 크기 실측: 바이너리 `7.71 MiB`, `.app` `8.43 MiB`) **완료**, #4(편집기 미니맵: npm 없이 CM6 확장 불가 → **결정 필요**)·#8(원격 이미지 허용 방식 → **결정 필요**), #2(`yaml-rust2` RustSec)·#6·#9~#11 남음.
+- ~~**P3a 렌더링 확장(A5)**~~ + ~~**미니맵 스크롤바 조작**~~: macOS 구현·검증 **완료**(`p3a_acceptance.py` 13/13, 1MB·30다이어그램 CM6 입력 지연 `p95=24ms < 50ms`·캐시 적중 `dom=419ms` 실측 완료, 미니맵 클릭 가운데 정렬·연속 끌기·휠·긴 문서 슬라이딩·접근성 통과). 남음: Windows 실기, 원격 이미지(§13 #8 결정 후).
+- ~~**P3a+ 읽기 화면 다듬기·결함 수정(A5+)**~~: macOS 구현·검증 **완료**(`p3a_plus_acceptance.py` 9/9).
+- ~~**P3b ERD(A6)**~~: macOS 구현·검증 **완료**(`p3b_acceptance.py` 5/5).
+- ~~**Codex 기획서 검토 반영(A6+)**~~: **완료**(`ed90b84`, `d16427b`). 수용 시험 `pkill` 전면 제거, 형식만 다른 `keepMine` 저장·`Dirty` 삭제→재생성·초기 스캔 감시 선등록·루트 기준 앵커 링크·ERD 식별(`--`)/비식별(`..`)·복합 FK 부분 유일·SQLite `STRICT`·복구/오류 경로 비노출(`RecoveryItem`, `reveal_recovery`)·`is_app_origin` 강화·캡처 단축키·SPEC v3.2 문서 구조 정합화 완료.
+- **P4 편의·배포(A7)**: **macOS 기능·오프라인·설정/문서·크기 실측 완료**(`p4_acceptance.py` 8/8, `cargo test` 71/71, 전체 회귀 63/63). 빠른 열기(`Cmd/Ctrl+K`), 전체 검색(`Cmd/Ctrl+Shift+F` + 경량 역색인·증분 갱신·취소·2MB 제외), 이동 히스토리(`Alt+←/→`·`Cmd+[/]`), 복수 열기 대기 목록, 세션 복원(명시 열기 우선), 상태 바 보강, 트리 우클릭 메뉴(`reveal_path`·`create_doc`), 배포 설정(`tauri.conf.json`·`docs/RELEASE.md`) 완료. **남음**: macOS 서명·공증·깨끗한 Mac 첫 실행(자격 증명 필요), Windows 실기 검증(NSIS·단일 인스턴스), 편집기 미니맵(§13 #4 결정 필요).
+- **그다음: P5 확장(A8)** 및 **Windows 실기 검증(A1·A2)**.
 - **MVP 이후 추가 개발**: 2026-12-02 논의한 신규 기능은 `SPEC.md` §14(P6a~P6c)와 이 문서 §7에 있다. **MVP(P5)까지 끝낸 뒤** 착수한다.
 
 ## 4. 알려진 함정 (실제로 겪은 것)
