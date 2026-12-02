@@ -312,6 +312,24 @@ pub fn open_external(url: String, app: AppHandle) -> Result<(), CmdError> {
         .map_err(|e| CmdError::new("IoError", e.to_string()))
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteImages {
+    /// 이 문서의 원격 이미지 주소 접두사: `<mdlocal base>/r-<grant>/<docId>/` + 퍼센트 인코딩한 원격 URL
+    base: String,
+}
+
+/// 사용자가 배너에서 "원격 이미지 보기"를 누른 문서 세션에서만 원격 이미지를 허용한다 (SPEC §2.4, §13 #8 안 A).
+/// 문서를 다시 열면 새 세션이라 다시 차단된다.
+#[tauri::command]
+pub fn allow_remote_images(doc_id: u64, state: State<'_, AppState>) -> Result<RemoteImages, CmdError> {
+    let mut inner = state.0.lock().unwrap();
+    let grant = inner.grant.clone();
+    let doc = inner.docs.get_mut(&doc_id).ok_or_else(|| CmdError::new("NotFound", "닫힌 문서입니다"))?;
+    doc.allow_remote = true;
+    Ok(RemoteImages { base: format!("{}/r-{}/{}/", local_base(), grant, doc_id) })
+}
+
 /// 워크스페이스 안의 파일·폴더를 Finder/탐색기에서 표시한다 (SPEC §2.5, §3.2, §6.4).
 #[tauri::command]
 pub fn reveal_path(rel: String, app: AppHandle, state: State<'_, AppState>) -> Result<(), CmdError> {

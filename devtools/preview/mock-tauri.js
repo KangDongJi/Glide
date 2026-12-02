@@ -143,6 +143,8 @@
         return { recent: [], hasLastDoc: false, hasLastRoot: false, anchors: {} };
       case 'session_open_recent':
         return { requestId: 1, name: 'architecture.md', folder: false };
+      case 'allow_remote_images':
+        return { base: `${location.origin}/mdlocal/r-preview/${args.docId}/` };
       case 'mark_edited':
       case 'print_doc':
       case 'pick_open':

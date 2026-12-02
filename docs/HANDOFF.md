@@ -12,10 +12,10 @@
 | P1a 셸 검증 | **macOS 완료**, Windows 미검증 | 자체 보고서: 보안 경계 전 항목 통과, 콜드·웜 스타트·한글 경로 통과, 인쇄·테마는 사용자 확인 |
 | P1b 뷰어 코어 | **macOS 완료** (2분 연속 쓰기·rename 보강 포함) | `scripts/p1b_acceptance.py` 14/14 통과 (`pkill` 제거) |
 | P2 편집 | **macOS 완료** (Windows·시스템 클립보드 미검증) | `p2_acceptance.py` 14/14 통과 (형식만 다른 keepMine·Dirty 삭제→재생성 포함) |
-| P3a 렌더링 확장 + 미니맵 스크롤바 | **macOS 완료** (Windows·원격 이미지 결정 대기) | `p3a_acceptance.py` 13/13 통과 (1MB·30다이어그램 입력 지연 `p95=24ms < 50ms`, 캐시 적중 `dom=419ms`, 미니맵 스크롤바 조작 통과, CSP 위반 0건) |
+| P3a 렌더링 확장 + 미니맵 스크롤바 | **macOS 완료** (Windows 미검증. 원격 이미지는 Rust 프록시로 결정·구현) | `p3a_acceptance.py` 13/13 통과 (1MB·30다이어그램 입력 지연 `p95=24ms < 50ms`, 캐시 적중 `dom=419ms`, 미니맵 스크롤바 조작 통과, CSP 위반 0건) |
 | P3a+ 읽기 화면 다듬기·결함 수정 | **macOS 완료** (Windows 미검증) | `p3a_plus_acceptance.py` 9/9 통과 (초기 스캔 경쟁·하위 폴더 앵커·`--root` 밖 거부 포함, 하드코딩 색 0건, CSP 위반 0건) |
 | P3b ERD | **macOS 완료** (Windows 미검증) | `erd.rs` 기대값 표 단위 테스트 + `p3b_acceptance.py` 5/5 통과 (식별 `--`/비식별 `..`·복합 FK 부분 유일·SQLite `STRICT` 반영) |
-| A6+ Codex 기획서 검토 반영 | **완료** (원격 이미지 §13 #8 결정 대기 유지) | `reviews/codex-review-v3.2.md` ①~⑦ 전부 반영, `cargo test` 71/71, 전체 수용 시험 통과 |
+| A6+ Codex 기획서 검토 반영 | **완료** (§13 #8 원격 이미지는 2026-12-03 Rust 프록시로 결정) | `reviews/codex-review-v3.2.md` ①~⑦ 전부 반영, `cargo test` 71/71, 전체 수용 시험 통과 |
 | P4 편의·배포 | **macOS 기능·오프라인·설정/문서·크기 실측 완료** (서명·공증·Windows·편집기 미니맵 남음) | `p4_acceptance.py` 8/8 통과, 릴리스 `.app` `8.43 MiB` (바이너리 `7.71 MiB`), `docs/RELEASE.md` 작성, 전체 회귀 63/63 통과 |
 | P5 확장 | **macOS 완료** (Git 기본안 사용자 확인·Windows 미검증) | `p5_acceptance.py` 4/4 통과 (1,000문서·119.1 MiB 초기 구축+검색 `1.30~2.32s < 10s`, 증분 반영 `0.31~0.33s < 1s`, 깨진 링크·백링크·이름 변경 기대 목록 일치, Git HEAD 우측 여백/비저장소 숨김, 단일 HTML 오프라인 보안 누출 0건), `cargo test` 78/78 통과 |
 

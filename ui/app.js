@@ -169,6 +169,7 @@ function renderAppMenu() {
     { sep: true },
     { label: '사이드바 표시/숨기기', kbd: shortcutLabel('\\'), action: toggleSidebar },
     { label: '우측 패널 (목차·미니맵)', kbd: shortcutLabel('⇧\\'), action: () => Enhance.toggleRightPanel() },
+    { label: Enhance.isMinimapEnabled() ? '미니맵 숨기기' : '미니맵 표시', kbd: '', action: () => Enhance.setMinimapEnabled(!Enhance.isMinimapEnabled()) },
     { label: DocTree.isShowHidden() ? '숨김 폴더 숨기기' : '숨김 폴더 표시', kbd: shortcutLabel('⇧.'), action: () => DocTree.toggleShowHidden() },
     { sep: true },
     { label: `본문 폭 전환 (${DOC_WIDTH_LABEL[curWidth].replace('본문 폭: ', '')})`, kbd: shortcutLabel('⇧L'), action: cycleDocWidth },
@@ -264,6 +265,7 @@ async function loadDoc(cmd, args, label, opts = {}) {
     state.writing = false;
     state.missing = false;
     state.remoteImagesAllowed = false;
+    state.remoteBase = null;
     if (typeof Enhance !== 'undefined') Enhance.setTailFollow(false);
     Viewer.resetAnchor();
     renderDoc(null, { resetDiff: true });
@@ -401,13 +403,23 @@ function rewriteImages(root, d) {
   for (const img of root.querySelectorAll('img')) {
     const src = img.getAttribute('src') || '';
     if (/^https?:/i.test(src)) {
-      if (!state.remoteImagesAllowed) {
+      if (!state.remoteImagesAllowed || !state.remoteBase) {
         img.dataset.remoteSrc = src;
         img.removeAttribute('src');
         img.classList.add('blocked');
         img.alt = `원격 이미지 차단됨: ${src}`;
         remote++;
+        continue;
       }
+      // 허용한 문서: WebView가 직접 요청하지 않고 Rust 프록시(mdlocal)를 거친다 (SPEC §2.4, CSP 불변)
+      img.dataset.remoteSrc = src;
+      img.src = state.remoteBase + encodeURIComponent(src);
+      img.addEventListener('error', () => {
+        const ph = document.createElement('span');
+        ph.className = 'img-missing';
+        ph.textContent = `원격 이미지를 불러오지 못함: ${src}`;
+        img.replaceWith(ph);
+      }, { once: true });
       continue;
     }
     if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//')) {
@@ -438,7 +450,20 @@ function remoteBanner(n) {
   const b = banner(`이 문서의 원격 이미지 ${n}개를 차단했습니다. `);
   const btn = document.createElement('button');
   btn.textContent = '원격 이미지 보기';
-  btn.onclick = () => setStatus('원격 이미지 허용 방식은 결정 대기 중입니다 (기본 차단, SPEC §13 #8)');
+  btn.onclick = async () => {
+    const d = state.doc;
+    if (!d) return;
+    try {
+      const res = await invoke('allow_remote_images', { docId: d.docId });
+      if (state.doc !== d) return;
+      state.remoteImagesAllowed = true;
+      state.remoteBase = res.base;
+      renderDoc({ anchor: Viewer.captureAnchor(), lineMap: null });
+      setStatus('이 문서의 원격 이미지를 표시합니다 (앱이 대신 받아 전달)');
+    } catch (err) {
+      setStatus(`원격 이미지 허용 실패: ${errText(err)}`);
+    }
+  };
   b.appendChild(btn);
   return b;
 }
@@ -1665,6 +1690,22 @@ const SelfTest = (() => {
         probeImage(`${base}security.md`),
       ])).map((p) => p.loaded),
     };
+    // 원격 이미지 Rust 프록시 (SPEC §2.4): P1a 보안 문서에서만 확인(네트워크 필요)
+    if (d.name === 'security.md') {
+      const remoteUrl = 'https://www.rust-lang.org/logos/rust-logo-512x512.png';
+      const rbase = `${state.localBase}/r-${d.grant}/${d.docId}/`;
+      const before = (await probeImage(rbase + encodeURIComponent(remoteUrl))).loaded;
+      const allowed = await invoke('allow_remote_images', { docId: d.docId }).catch(() => null);
+      report.remote = {
+        beforeAllow: before,
+        base: allowed && allowed.base === rbase,
+        afterAllow: (await probeImage(rbase + encodeURIComponent(remoteUrl))).loaded,
+        privateAfterAllow: (await probeImage(rbase + encodeURIComponent('http://127.0.0.1:9/a.png'))).loaded,
+        metadataAfterAllow: (await probeImage(rbase + encodeURIComponent('http://169.254.169.254/latest/meta-data/'))).loaded,
+        wrongGrant: (await probeImage(`${state.localBase}/r-wrong/${d.docId}/` + encodeURIComponent(remoteUrl))).loaded,
+        otherDoc: (await probeImage(`${state.localBase}/r-${d.grant}/${d.docId + 999}/` + encodeURIComponent(remoteUrl))).loaded,
+      };
+    }
     await invoke('debug_report', { report });
   }
 

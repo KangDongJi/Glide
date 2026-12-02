@@ -5,6 +5,7 @@ fn main() {
         tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
             "app_ready",
             "open_doc",
+            "allow_remote_images",
             "render_preview",
             "mark_edited",
             "save_doc",

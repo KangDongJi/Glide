@@ -27,6 +27,8 @@ pub struct DocSession {
     pub missing: bool,
     /// 충돌 해결("내 변경 유지") 등으로 내용·형식과 무관하게 디스크 덮어쓰기가 필요한지
     pub must_write: bool,
+    /// 사용자가 이 문서 세션에서 "원격 이미지 보기"를 눌렀는지 (SPEC §2.4, 새 세션마다 false)
+    pub allow_remote: bool,
 }
 
 /// 디스크에서 읽은 새 내용을 세션에 반영할 때, 저장 형식(`info`)을 바꿀지 정한다.
@@ -147,6 +149,7 @@ impl Inner {
             last_save: None,
             missing: false,
             must_write: false,
+            allow_remote: false,
         });
         id
     }
@@ -185,7 +188,7 @@ mod tests {
         DocSession {
             path: PathBuf::from("/w/a.md"), disk_hash: "h0".into(), text: d.text, disk_info: d.info.clone(), info: d.info,
             gate: Default::default(), saves: Default::default(),
-            saved_rev: 0, edited_rev: 0, save_gen: 0, version: 0, last_save: None, missing: false, must_write: false,
+            saved_rev: 0, edited_rev: 0, save_gen: 0, version: 0, last_save: None, missing: false, must_write: false, allow_remote: false,
         }
     }
 
