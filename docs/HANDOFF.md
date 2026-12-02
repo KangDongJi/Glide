@@ -81,10 +81,10 @@ UI(`ui/`): `app.js`(상태·이벤트·SelfTest), `viewer.js`(앵커 캡처/복�
 | 심각도 | 위치 | 문제 | 제안 |
 |---|---|---|---|
 | ~~높음~~ **해결** | `watcher.rs`, `edit.rs` `resolve_conflict`, `state.rs` | 충돌·"내 변경 유지" 시 외부 파일의 `info`가 편집 세션을 덮어씀 → 저장 거부·인코딩 변질 | `DocSession::observe_disk` + `InfoPolicy`로 해결. 편집 중이거나 keepMine이면 저장 형식 유지, takeDisk·무편집이면 디스크 형식 채택. 단위 테스트 2개 + `p2_acceptance` ⑧ (수정 전 코드에서 실패 재현) |
-| 중간 | `watcher.rs` `on_events` | 자기 저장 필터 전에 `note_write` 호출 → 빠른 연속 저장 시 "외부에서 작성 중" 오표시 | 실제 외부 변경 확인 후 호출 |
-| 중간 | `watcher.rs` `activate`/`schedule_tree` | 빠른 루트 전환 시 늦게 끝난 스레드가 트리·감시자를 이전 루트로 되돌림 | 루트 세대 번호 확인 후 반영 |
-| 중간 | `save.rs` 임시·복구 파일명 | 긴 한글 파일명(약 70자+)에서 `ENAMETOOLONG` | 고정 길이 임시 이름, stem 바이트 절단 |
-| 낮음 | `render.rs` ammonia | `class`/`id` 무제한 허용 (SPEC §2.6.4는 접두사 제한) | 허용 클래스·id 접두사 명시 |
-| 낮음 | `tauri.conf.json` CSP | `useHttpsScheme=false`인데 `https://mdlocal.localhost` 포함 | 제거 |
-| 낮음 | `devtools/preview/mock-tauri.js` | `render_preview`·`save_doc` 응답 필드 누락 | `frontmatter`·`version`·`textInfo` 추가 |
+| ~~중간~~ **해결** | `watcher.rs` `on_events` | 자기 저장 필터 전에 `note_write` 호출 → 빠른 연속 저장 시 "외부에서 작성 중" 오표시 | `process_doc_event`/`recheck_doc_core`로 분리해 실제 외부 변경·외부 쓰기 중으로 확인된 뒤에만 `WritingTracker::record` 호출(`doc_id`별 추적). 단위 테스트 2개 (`deb04c6`) |
+| ~~중간~~ **해결** | `watcher.rs` `activate`/`schedule_tree`, `state.rs`, `commands.rs` | 빠른 루트 전환 시 늦게 끝난 스레드가 트리·감시자를 이전 루트로 되돌림 | `Inner::root_gen` + `is_current_root`로 `emit_tree`(`tree_emit` 잠금)·`activate`(`debouncer` 잠금)·`on_events`·`schedule_tree`(`AtomicU64`) 세대 검증. 단위 테스트 2개 (`90d3a81`) |
+| ~~중간~~ **해결** | `save.rs` 임시·복구 파일명 | 긴 파일명(한글 약 70자+·ASCII 약 210자+)에서 `ENAMETOOLONG` | 고정 길이 임시 이름(`.mdv-<uuid>.tmp`), 복구 사본 stem UTF-8 경계 100바이트 절단(`SPEC.md` §6.1.1·§6.1.2·§12 반영). 단위 테스트 1개 (`7d8e383`) |
+| ~~낮음~~ **해결** | `render.rs` ammonia | `class`/`id` 무제한 허용 (SPEC §2.6.4는 접두사 제한) | 태그별 허용 속성 + `attribute_filter`로 `markdown-alert*`·`language-*`·`anchor`·`footnote-*` 클래스 및 `h-`·`fn-`·`fnref-` id만 허용. 단위 테스트 1개 + 골든 5/5 유지 (`28f33dd`) |
+| ~~낮음~~ **해결** | `tauri.conf.json` CSP | `useHttpsScheme=false`인데 `https://mdlocal.localhost` 포함 | `img-src`에서 `https://mdlocal.localhost` 제거 + 설정 불변식 단위 테스트 1개 (`76682ba`) |
+| ~~낮음~~ **해결** | `devtools/preview/mock-tauri.js` | `render_preview`·`save_doc` 응답 필드 누락 | `render_preview`에 `frontmatter`, `save_doc`에 증가 `version`·`textInfo` 추가 (`jsc` 검증, `86ff466`) |
 | 확인 필요 | `watcher.rs`, `tree.rs` | Windows `\\?\` 정규 경로와 notify 이벤트 경로 비교 | Windows 실기 확인 |
