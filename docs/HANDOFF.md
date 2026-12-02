@@ -60,6 +60,7 @@ UI(`ui/`): `app.js`(상태·이벤트·SelfTest), `viewer.js`(앵커 캡처/복�
 - ~~P1b 연속 쓰기 2분 시험 및 rename 범위 보강(A3)~~: **완료(macOS)** — `p1b_acceptance.py --burst-seconds 120` 14/14 통과(`app=0.77s`), ④-b/④-c/④-d 추가 및 `watcher.rs` 보정 완료.
 - `SPEC.md` §13 확인 항목: #3(Mermaid `11.17.2` 고정)·#5(macOS WKWebView 5개 라이브러리 CSP 위반 0건) **완료**, #8(원격 이미지 허용 방식: Rust 프록시 vs CSP) **결정 필요**, #2(`yaml-rust2` RustSec)·#6·#9~#12 남음.
 - **P3a 렌더링 확장(A5)**: macOS 구현·검증 **완료**(`p3a_acceptance.py` 11/11). 남은 것: Windows WebView2 확인, 원격 이미지 허용 버튼(§13 #8 결정 후), 편집기 입력 지연 `< 50ms` 실측(1MB·30다이어그램 문서).
+- **다음: P3a+ 읽기 화면 다듬기·결함 수정(A5+, P3b 전)**: `SPEC.md` §10 P3a+ 행과 "P3a+ 상세". 결함 3건 — ① 숨김 폴더(`.claude/`·`.github/`) 안 문서의 외부 변경이 반영되지 않음(`tree.rs` `is_excluded`가 열린 문서 일치보다 먼저 적용) ② 상대 링크의 `#fragment`를 버림(`app.js` `href.split('#')`) ③ CLI `--root <dir>` 무시(`open_queue.rs`가 `-` 인수를 건너뛰어 `<dir>`이 문서로 열림). 다듬기 — 목차 도착 강조, Mermaid `Ctrl/Cmd+휠` 확대, 본문 폭 3단계, 테마 변수, UI 규칙. 출처: ColaMD `design.md`·`PRINCIPLES.md` 조사, `reviews/agy-ideas-v3.2.md`.
 - **MVP 이후 추가 개발**: 2026-12-02 논의한 신규 기능은 `SPEC.md` §14(P6a~P6c)와 이 문서 §7에 있다. **MVP(P5)까지 끝낸 뒤** 착수한다.
 
 ## 4. 알려진 함정 (실제로 겪은 것)
