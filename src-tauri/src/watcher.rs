@@ -110,7 +110,8 @@ pub fn activate(app: &AppHandle, root: PathBuf, root_gen: u64) {
 pub fn emit_tree(app: &AppHandle, root: &Path, root_gen: u64) {
     let state = app.state::<AppState>();
     let watch = app.state::<WatchState>();
-    apply_tree(&state, &watch, root, root_gen, crate::tree::scan, |tree| {
+    let show_hidden = state.0.lock().unwrap().show_hidden;
+    apply_tree(&state, &watch, root, root_gen, |r| crate::tree::scan_with_options(r, show_hidden), |tree| {
         let _ = app.emit_to("main", "workspace://tree", tree);
     });
 }
@@ -191,11 +192,50 @@ fn start(app: &AppHandle, root: &Path, root_gen: u64) -> notify::Result<FsDeboun
     Ok(debouncer)
 }
 
+fn classify_event_paths(
+    root: &Path,
+    doc_path: Option<&Path>,
+    show_hidden: bool,
+    paths: &[PathBuf],
+    kind: &EventKind,
+) -> (bool, bool) {
+    let mut doc_touched = false;
+    let mut tree_touched = false;
+    let structural = matches!(
+        kind,
+        EventKind::Create(_)
+            | EventKind::Remove(_)
+            | EventKind::Modify(notify::event::ModifyKind::Name(_))
+    );
+    for p in paths {
+        // .git/은 어떤 경우에도 항상 제외한다 (SPEC §3.2, §10 P3a+)
+        if crate::tree::is_in_git_dir(root, p) {
+            continue;
+        }
+        // 열린 문서 경로 일치를 제외 규칙보다 먼저 검사한다 (SPEC §6.2, §10 P3a+)
+        if doc_path.is_some_and(|dp| dp == p.as_path()) {
+            doc_touched = true;
+        }
+        if crate::tree::is_excluded_with_hidden(root, p, show_hidden) {
+            continue;
+        }
+        if structural && (crate::paths::is_markdown(p) || p.extension().is_none()) {
+            tree_touched = true;
+        }
+    }
+    (doc_touched, tree_touched)
+}
+
 fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResult) {
     // 이 콜백이 오래된 루트의 것이면 무시
-    if !app.state::<AppState>().0.lock().unwrap().is_current_root(root, root_gen) {
-        return;
-    }
+    let show_hidden = {
+        let state = app.state::<AppState>();
+        let inner = state.0.lock().unwrap();
+        if !inner.is_current_root(root, root_gen) {
+            return;
+        }
+        inner.show_hidden
+    };
     let events = match res {
         Ok(ev) => ev,
         Err(errors) => {
@@ -209,18 +249,9 @@ fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResu
     let mut doc_touched = false;
     let mut tree_touched = false;
     for ev in &events {
-        for p in &ev.event.paths {
-            if crate::tree::is_excluded(root, p) {
-                continue;
-            }
-            if doc_path.as_deref() == Some(p.as_path()) {
-                doc_touched = true;
-            }
-            let structural = matches!(ev.event.kind, EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(notify::event::ModifyKind::Name(_)));
-            if structural && (crate::paths::is_markdown(p) || p.extension().is_none()) {
-                tree_touched = true;
-            }
-        }
+        let (d, t) = classify_event_paths(root, doc_path.as_deref(), show_hidden, &ev.event.paths, &ev.event.kind);
+        doc_touched |= d;
+        tree_touched |= t;
     }
     if tree_touched {
         schedule_tree(app, root, root_gen);
@@ -730,5 +761,36 @@ mod tests {
             matches!(outcome2, RecheckOutcome::Changed { conflict: false, .. }),
             "삭제 후 같은 바이트로 재생성 시 Ignored가 아니라 Missing 해제 이벤트가 나와야 함"
         );
+    }
+
+    #[test]
+    fn hidden_folder_open_doc_is_watched_and_git_is_always_excluded() {
+        let root = Path::new("/ws");
+        let modify = EventKind::Modify(notify::event::ModifyKind::Data(notify::event::DataChange::Content));
+        let create = EventKind::Create(notify::event::CreateKind::File);
+
+        // 1. 숨김 폴더(.secret/) 안 열린 문서: show_hidden=false여도 열린 문서 감시는 동작해야 함
+        let secret_doc = PathBuf::from("/ws/.secret/plan.md");
+        let (doc_hit, tree_hit) = classify_event_paths(root, Some(&secret_doc), false, &[secret_doc.clone()], &modify);
+        assert!(doc_hit, "숨김 폴더 안 열린 문서는 제외 규칙보다 먼저 일치 검사되어 감시되어야 함");
+        assert!(!tree_hit);
+
+        // 2. .claude/·.github/·.cursor/ 문서: 열린 문서 감시 + 트리 갱신 모두 동작
+        let claude_doc = PathBuf::from("/ws/.claude/plans/p.md");
+        let (doc_hit, tree_hit) = classify_event_paths(root, Some(&claude_doc), false, &[claude_doc.clone()], &create);
+        assert!(doc_hit);
+        assert!(tree_hit, ".claude 폴더는 기본 표시 대상이므로 트리 갱신도 동작해야 함");
+
+        // 3. .secret/ 새 파일 생성: show_hidden=false면 트리 미갱신, show_hidden=true면 트리 갱신
+        let (_, tree_off) = classify_event_paths(root, None, false, &[secret_doc.clone()], &create);
+        let (_, tree_on) = classify_event_paths(root, None, true, &[secret_doc], &create);
+        assert!(!tree_off);
+        assert!(tree_on);
+
+        // 4. .git/ 내부는 열린 문서라도, show_hidden=true여도 항상 제외
+        let git_file = PathBuf::from("/ws/.git/hooks/note.md");
+        let (doc_hit, tree_hit) = classify_event_paths(root, Some(&git_file), true, &[git_file.clone()], &create);
+        assert!(!doc_hit, ".git/은 열린 문서라도 항상 제외");
+        assert!(!tree_hit, ".git/은 show_hidden=true여도 항상 제외");
     }
 }

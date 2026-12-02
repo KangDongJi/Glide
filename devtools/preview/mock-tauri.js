@@ -85,6 +85,9 @@
         return null;
       case 'export_file':
         return { name: args.suggestedName || `diagram.${args.kind || 'svg'}` };
+      case 'set_show_hidden':
+        setTimeout(() => emit('workspace://tree', tree), 0);
+        return null;
       case 'mark_edited':
       case 'print_doc':
       case 'pick_open':

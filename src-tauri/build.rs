@@ -17,6 +17,7 @@ fn main() {
             "open_link",
             "open_folder",
             "open_in_root",
+            "set_show_hidden",
             "pick_folder",
             "pick_open",
             "open_external",

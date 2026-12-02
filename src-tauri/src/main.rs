@@ -51,6 +51,7 @@ fn main() {
             commands::open_link,
             commands::open_folder,
             commands::open_in_root,
+            commands::set_show_hidden,
             commands::pick_folder,
             commands::pick_open,
             commands::open_external,

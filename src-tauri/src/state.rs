@@ -54,6 +54,13 @@ impl DocSession {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct OpenGrant {
+    pub path: PathBuf,
+    /// CLI `--root <dir>`로 명시한 워크스페이스 루트 (SPEC §8.2, §10 P3a+)
+    pub root: Option<PathBuf>,
+}
+
 #[derive(Default)]
 pub struct Inner {
     /// canonicalize된 활성 루트
@@ -65,27 +72,29 @@ pub struct Inner {
     pub docs: HashMap<u64, DocSession>,
     pub next_doc_id: u64,
     /// OS·대화상자가 승인한 경로. 요청 ID로 한 번만 꺼낼 수 있다.
-    pub open_grants: HashMap<u64, PathBuf>,
+    pub open_grants: HashMap<u64, OpenGrant>,
     pub next_request_id: u64,
     /// UI가 app_ready를 부르기 전에 들어온 열기 요청
     pub pending_opens: Vec<OpenRequest>,
     pub ui_ready: bool,
+    /// 트리에 숨김 폴더 표시 여부 (`.git`은 항상 제외, `.claude`·`.github`·`.cursor`는 기본 표시)
+    pub show_hidden: bool,
 }
 
 #[derive(Default)]
 pub struct AppState(pub Mutex<Inner>);
 
 impl Inner {
-    pub fn grant_open(&mut self, path: PathBuf) -> OpenRequest {
+    pub fn grant_open_with_root(&mut self, path: PathBuf, root: Option<PathBuf>) -> OpenRequest {
         self.next_request_id += 1;
         let id = self.next_request_id;
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let folder = path.is_dir();
-        self.open_grants.insert(id, path);
+        self.open_grants.insert(id, OpenGrant { path, root });
         OpenRequest { request_id: id, name, folder }
     }
 
-    pub fn take_open(&mut self, request_id: u64) -> Option<PathBuf> {
+    pub fn take_open(&mut self, request_id: u64) -> Option<OpenGrant> {
         self.open_grants.remove(&request_id)
     }
 
@@ -209,5 +218,17 @@ mod tests {
         assert!(tokens.contains(&"mdlocal:"), "macOS용 mdlocal 스킴 필요: {img_src}");
         assert!(tokens.contains(&"http://mdlocal.localhost"), "Windows용 http://mdlocal.localhost 필요: {img_src}");
         assert!(!tokens.contains(&"https://mdlocal.localhost"), "useHttpsScheme=false 고정이라 https://mdlocal.localhost는 불필요: {img_src}");
+    }
+
+    #[test]
+    fn open_grant_with_explicit_root_is_one_time() {
+        let mut inner = Inner::default();
+        let req = inner.grant_open_with_root(PathBuf::from("/ws/docs/a.md"), Some(PathBuf::from("/ws")));
+        assert!(!req.folder);
+        assert_eq!(req.name, "a.md");
+        let g = inner.take_open(req.request_id).expect("최초 1회 소비 성공");
+        assert_eq!(g.path, PathBuf::from("/ws/docs/a.md"));
+        assert_eq!(g.root, Some(PathBuf::from("/ws")));
+        assert!(inner.take_open(req.request_id).is_none(), "같은 요청 ID 재사용 거부");
     }
 }

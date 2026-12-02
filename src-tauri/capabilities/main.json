@@ -20,6 +20,7 @@
     "allow-open-link",
     "allow-open-folder",
     "allow-open-in-root",
+    "allow-set-show-hidden",
     "allow-pick-folder",
     "allow-pick-open",
     "allow-open-external",
