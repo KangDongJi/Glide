@@ -212,8 +212,18 @@ def main():
     time.sleep(0.45)  # 보정(rAF·300ms) 이후 최종 스크롤 위치 확인
     r_settled = read_report() or r
     check("④ 연속 쓰기 중 '작성 중' 표시", saw_writing)
+    breakdown = ""
+    if latency is not None:
+        parts = [f"app={latency:.2f}s", f"poll={poll_latency:.2f}s"]
+        if isinstance(r.get("emittedAt"), (int, float)):
+            parts.append(f"rust={r['emittedAt'] - stop:.2f}s")
+        if isinstance(r.get("receivedAt"), (int, float)) and isinstance(r.get("emittedAt"), (int, float)):
+            parts.append(f"ipc={r['receivedAt'] - r['emittedAt']:.2f}s")
+        if isinstance(r.get("renderedAt"), (int, float)) and isinstance(r.get("receivedAt"), (int, float)):
+            parts.append(f"dom={r['renderedAt'] - r['receivedAt']:.2f}s")
+        breakdown = " ".join(parts)
     check("④ 쓰기 종료 후 1초 안에 최종본 수렴", latency is not None and latency <= 1.0,
-          f"app={latency:.2f}s (poll={poll_latency:.2f}s)" if latency is not None else f"미수렴 (마지막 tail={r.get('tail')!r})")
+          breakdown if latency is not None else f"미수렴 (마지막 tail={r.get('tail')!r})")
     check("④ 연속 쓰기 후에도 최상단 유지", "문단 61 " in ((r_settled.get("top") or {}).get("text", "")),
           ((r_settled.get("top") or {}).get("text", ""))[:24])
     time.sleep(2.1)

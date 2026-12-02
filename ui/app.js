@@ -219,13 +219,14 @@ function remoteBanner(n) {
 function onExternalChange(ch) {
   if (!state.doc || ch.docId !== state.doc.docId) return;   // 다른 문서의 늦은 이벤트
   if (!Editing.external(ch)) return;
+  const receivedAt = Date.now() / 1000;
   const anchor = Viewer.captureAnchor();
   Object.assign(state.doc, { html: ch.html, frontmatter: ch.frontmatter, diskHash: ch.diskHash, textInfo: ch.textInfo });
   state.missing = false;
   const el = renderDoc({ anchor, lineMap: ch.lineMap });
   const renderedAt = Date.now() / 1000;
   setStatus(`외부 변경 반영 ${new Date().toLocaleTimeString()}`);
-  if (state.selftest && !state.p2Case) SelfTest.onChange(anchor, el, renderedAt);
+  if (state.selftest && !state.p2Case) SelfTest.onChange(anchor, el, { emittedAt: ch.emittedAt ?? null, receivedAt, renderedAt });
 }
 
 /* ---------- 링크 처리: WebView 안 이동은 하지 않는다 (SPEC §6.4) ---------- */
@@ -254,7 +255,7 @@ function errText(err) { return err && err.message ? err.message : String(err); }
 const SelfTest = (() => {
   let changes = 0;
   let missingCount = 0;
-  let lastRenderedAt = null;
+  let lastTiming = null;
   let settleTimer = null;
   let reference = null;   // 앵커 시험 기준: 화면 최상단 블록의 텍스트
 
@@ -287,14 +288,17 @@ const SelfTest = (() => {
       phase: 'change', changes, reference, top: topBlock(), captured: lastCapture,
       tail: (blocks[blocks.length - 1]?.textContent || '').trim().slice(-60),
       writing: !$('#writing').hidden, status: $('#status').textContent,
-      missing: state.missing, missingCount, renderedAt: lastRenderedAt,
+      missing: state.missing, missingCount,
+      emittedAt: lastTiming?.emittedAt ?? null,
+      receivedAt: lastTiming?.receivedAt ?? null,
+      renderedAt: lastTiming?.renderedAt ?? null,
       encoding: state.doc.textInfo,
     };
   }
 
-  async function onChange(anchor, el, renderedAt) {
+  async function onChange(anchor, el, timing) {
     changes++;
-    lastRenderedAt = renderedAt ?? (Date.now() / 1000);
+    lastTiming = timing || { emittedAt: null, receivedAt: null, renderedAt: Date.now() / 1000 };
     lastCapture = { anchor, restoredStart: el ? Viewer.startLine(el) : null, scrollTop: $('#content').scrollTop };
     const n = changes;
     clearTimeout(settleTimer);

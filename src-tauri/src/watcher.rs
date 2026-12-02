@@ -75,6 +75,8 @@ struct ExternalChange {
     frontmatter: Option<crate::frontmatter::FrontMatter>,
     line_map: crate::anchor::LineMap,
     text_info: fileio::TextInfo,
+    #[cfg(debug_assertions)]
+    emitted_at: f64,
 }
 
 #[derive(Serialize, Clone)]
@@ -380,6 +382,11 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
             frontmatter: rendered.frontmatter,
             line_map,
             text_info: d.info,
+            #[cfg(debug_assertions)]
+            emitted_at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0),
         },
     }
 }
@@ -429,18 +436,30 @@ fn spawn_writing_idle(app: &AppHandle, doc_id: u64) {
     let _ = app.emit_to("main", "doc://writing", Writing { doc_id, active: true });
     let app = app.clone();
     std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(500));
-        let ws = app.state::<WatchState>();
-        let mut w = ws.writing.lock().unwrap();
-        if w.doc_id != Some(doc_id) || !w.active {
-            break;
-        }
-        if w.last.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)) {
-            w.active = false;
-            w.recent.clear();
-            drop(w);
+        std::thread::sleep(Duration::from_millis(250));
+        let (done, should_recheck) = {
+            let ws = app.state::<WatchState>();
+            let mut w = ws.writing.lock().unwrap();
+            if w.doc_id != Some(doc_id) || !w.active {
+                break;
+            }
+            if w.last.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)) {
+                w.active = false;
+                w.recent.clear();
+                (true, false)
+            } else {
+                // macOS FSEvents가 긴 연속 쓰기 도중 이벤트를 지연·병합해도
+                // 작성 중에는 250ms 이상 조용하면 한 번 재확인해 1초 안에 최종본으로 수렴한다 (SPEC §6.2).
+                let quiet = w.last.is_some_and(|t| t.elapsed() >= Duration::from_millis(250));
+                (false, quiet)
+            }
+        };
+        if done {
             let _ = app.emit_to("main", "doc://writing", Writing { doc_id, active: false });
             break;
+        }
+        if should_recheck {
+            schedule_recheck(&app);
         }
     });
 }
