@@ -14,6 +14,7 @@ fn main() {
             "paste_image",
             "copy_png",
             "export_file",
+            "ddl_to_erd",
             "open_link",
             "open_folder",
             "open_in_root",

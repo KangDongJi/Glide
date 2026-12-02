@@ -17,6 +17,7 @@
     "allow-paste-image",
     "allow-copy-png",
     "allow-export-file",
+    "allow-ddl-to-erd",
     "allow-open-link",
     "allow-open-folder",
     "allow-open-in-root",
