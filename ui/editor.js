@@ -12,6 +12,7 @@ const Editor = (() => {
   let fallbackLines = [];
   let pending = new Set();
   let previous = '';
+  let silentChange = false;
 
   function init(parent, onChange, onScroll) {
     host = parent;
@@ -26,12 +27,8 @@ const Editor = (() => {
     pending.clear();
     host.replaceChildren();
   }
-  function setValue(text) {
-    dispose();
-    previous = text;
-    if (api) {
-      const { EditorView, basicSetup } = api;
-      view = new EditorView({parent:host});
+  function createState(text) {
+    const { EditorView, basicSetup } = api;
       // 단일 번들이 공개하는 뷰에서 같은 모듈의 상태 타입과 번역 facet을 얻는다.
       const State = view.state.constructor;
       const phrases = {
@@ -42,17 +39,42 @@ const Editor = (() => {
         unfold:'펼치기', 'Control character':'제어 문자', 'Selection deleted':'선택 영역을 삭제했습니다',
         'replaced $ matches':'$개를 바꿨습니다', 'replaced match on line $':'$번째 줄에서 바꿨습니다',
       };
-      view.setState(State.create({
+      return State.create({
         doc:text,
         extensions: [State.phrases.of(phrases), basicSetup, EditorView.lineWrapping, EditorView.contentAttributes.of({'aria-label':'Markdown 편집기'}),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
             for (const mark of pending) mark.pos = u.changes.mapPos(mark.pos, 1);
-            changed();
+            if (!silentChange) changed();
           })],
-      }));
-      view.scrollDOM.addEventListener('scroll', scrolled);
+      });
+  }
+  function snapshot() {
+    if (view) return {state: view.state, scroll: view.scrollDOM.scrollTop, left: view.scrollDOM.scrollLeft};
+    if (area) return {text: area.value, from: area.selectionStart, to: area.selectionEnd, scroll: area.scrollTop, left: area.scrollLeft};
+    return null;
+  }
+  function setValue(text, saved = null) {
+    pending.clear();
+    previous = saved?.text ?? text;
+    if (api) {
+      if (!view) {
+        dispose();
+        view = new api.EditorView({parent:host});
+        view.scrollDOM.addEventListener('scroll', scrolled);
+      }
+      const next = saved?.state ?? createState(previous);
+      view.setState(next);
+      view.scrollDOM.scrollTop = saved?.scroll ?? 0;
+      view.scrollDOM.scrollLeft = saved?.left ?? 0;
+      if (saved) requestAnimationFrame(() => {
+        if (view?.state === next) {
+          view.scrollDOM.scrollTop = saved.scroll;
+          view.scrollDOM.scrollLeft = saved.left;
+        }
+      });
     } else {
+      dispose();
       numbers = document.createElement('pre');
       numbers.className = 'line-numbers';
       numbers.setAttribute('aria-hidden', 'true');
@@ -60,12 +82,17 @@ const Editor = (() => {
       area.setAttribute('aria-label', 'Markdown 편집기');
       area.wrap = 'off';
       area.spellcheck = false;
-      area.value = text;
+      area.value = previous;
       host.append(numbers, area);
       const style = getComputedStyle(area);
       fallbackLineHeight = Number.parseFloat(style.lineHeight);
       fallbackPaddingTop = Number.parseFloat(style.paddingTop);
       updateNumbers();
+      if (saved) {
+        area.setSelectionRange(saved.from, saved.to);
+        area.scrollTop = saved.scroll;
+        area.scrollLeft = saved.left;
+      }
       area.addEventListener('input', fallbackChange);
       area.addEventListener('keydown', e => {
         if (e.key === 'Tab') { e.preventDefault(); insertAtCursor('\t'); }
@@ -85,9 +112,37 @@ const Editor = (() => {
     for (const m of pending) if (m.pos >= start) m.pos = m.pos <= oldEnd ? end : m.pos + end - oldEnd;
     previous = value;
     updateNumbers();
-    changed();
+    if (!silentChange) changed();
   }
   function getValue() { return view ? view.state.doc.toString() : area.value; }
+  function replaceValue(text, {silent = false} = {}) {
+    const old = getValue();
+    if (old === text) return;
+    let from = 0, to = old.length, end = text.length;
+    if (silent) {
+      // 저장된 체크 한 글자만 바꿔 기존 편집 기록과 위치를 최대한 보존한다.
+      while (from < to && from < end && old[from] === text[from]) from++;
+      while (to > from && end > from && old[to - 1] === text[end - 1]) { to--; end--; }
+    }
+    silentChange = silent;
+    try {
+      const insert = text.slice(from, end);
+      if (view) {
+        const spec = {changes: {from, to, insert}, userEvent: 'timeline.restore'};
+        if (silent) spec.annotations = view.state.update().constructor.addToHistory.of(false);
+        view.dispatch(spec);
+      } else {
+        area.setRangeText(insert, from, to, 'preserve');
+        fallbackChange();
+      }
+    } finally {
+      silentChange = false;
+    }
+  }
+  function getCursorLine() {
+    if (view) return view.state.doc.lineAt(view.state.selection.main.head).number;
+    return (area?.value.slice(0, area.selectionStart).split('\n').length ?? 1);
+  }
   function insertAtCursor(text, at) {
     if (view) {
       const sel = view.state.selection.main;
@@ -147,8 +202,9 @@ const Editor = (() => {
     view.dispatch({ effects:api.EditorView.scrollIntoView(pos,{y:'start',yMargin:0}), ...(cursor ? {selection:{anchor:pos}} : {}) });
     if (cursor) view.focus();
   }
-  return {init, load, dispose, setValue, getValue, insertAtCursor, bookmark, forget:m => pending.delete(m), valid:m => pending.has(m),
-    getTopLine, revealLine, scrollElement, visitSourceLines, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
+  return {init, load, dispose, setValue, getValue, snapshot,
+    snapshotText:(saved, fallback) => saved?.state?.doc.toString() ?? saved?.text ?? fallback, insertAtCursor, bookmark, forget:m => pending.delete(m), valid:m => pending.has(m),
+    getTopLine, getCursorLine, revealLine, replaceValue, scrollElement, visitSourceLines, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
     select:(a,b) => {
       if (view) {
         view.dispatch({ selection:{anchor:a,head:b}, effects:api.EditorView.scrollIntoView(a,{y:'nearest'}) });

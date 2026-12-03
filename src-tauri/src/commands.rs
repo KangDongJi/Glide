@@ -19,6 +19,7 @@ pub struct ReadyInfo {
     /// 디버그 빌드 + MDV_SELFTEST 환경 변수가 있을 때만 true
     selftest: bool,
     p2_case: Option<String>,
+    p11_case: Option<String>,
     recoveries: Vec<crate::save::RecoveryItem>,
 }
 
@@ -27,6 +28,8 @@ pub struct ReadyInfo {
 #[serde(rename_all = "camelCase")]
 pub struct DocLoaded {
     doc_id: u64,
+    root_gen: u64,
+    replaced_doc_id: Option<u64>,
     /// 표시용 파일 이름
     name: String,
     /// 루트 기준 문서 상대 경로 ('/' 구분). 트리 강조·링크 표시에 사용
@@ -41,6 +44,33 @@ pub struct DocLoaded {
     text_info: crate::fileio::TextInfo,
     line_count: usize,
     modified_at: Option<u64>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Opened {
+    New(DocLoaded),
+    #[serde(rename_all = "camelCase")]
+    Existing { doc_id: u64, already_open: bool },
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum TabSlot {
+    New,
+    ReplaceClean(u64),
+    SaveAs(u64),
+}
+
+impl TabSlot {
+    fn replaced(self, inner: &crate::state::Inner) -> Option<u64> {
+        match self {
+            Self::New => None,
+            Self::SaveAs(id) => inner.docs.contains_key(&id).then_some(id),
+            Self::ReplaceClean(id) => inner.docs.get(&id).filter(|doc|
+                !doc.is_dirty() && !doc.must_write && !doc.saves.lock().unwrap().is_running()
+            ).map(|_| id),
+        }
+    }
 }
 
 pub(crate) fn file_mtime_secs(path: &std::path::Path) -> Option<u64> {
@@ -58,6 +88,7 @@ pub(crate) fn file_mtime_secs(path: &std::path::Path) -> Option<u64> {
 pub struct FolderOpened {
     root_name: String,
     root_gen: u64,
+    switched: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -91,6 +122,7 @@ pub fn app_ready(app: AppHandle, state: State<'_, AppState>) -> ReadyInfo {
         platform: if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "other" },
         pending,
         p2_case: selftest_path().and_then(|_| std::env::var("MDV_P2_CASE").ok()),
+        p11_case: selftest_path().and_then(|_| std::env::var("MDV_P11_CASE").ok()),
         recoveries: crate::edit::recoveries(&app),
         selftest: selftest_path().is_some(),
     }
@@ -98,22 +130,30 @@ pub fn app_ready(app: AppHandle, state: State<'_, AppState>) -> ReadyInfo {
 
 /// OS·대화상자가 승인한 열기 요청을 처리한다. 루트 밖 파일이면 루트를 전환한다.
 #[tauri::command]
-pub async fn open_doc(request_id: u64, app: AppHandle, state: State<'_, AppState>) -> Result<DocLoaded, CmdError> {
-    let (path, explicit_root) = take_request(&state, request_id)?;
-    load_with_root(&app, path, explicit_root, true, &state).await
+pub async fn open_doc(
+    request_id: u64, allow_root_switch: Option<bool>, replace_doc_id: Option<u64>,
+    app: AppHandle, state: State<'_, AppState>,
+) -> Result<Opened, CmdError> {
+    let (path, mut explicit_root) = take_request(&state, request_id, allow_root_switch.unwrap_or(true), false)?;
+    if explicit_root.is_none() && state.0.lock().unwrap().root.is_none() {
+        explicit_root = crate::session::last_root(&app).filter(|root| paths::is_within(root, &path));
+    }
+    let slot = replace_doc_id.map_or(TabSlot::New, TabSlot::ReplaceClean);
+    load_with_root(&app, path, explicit_root, true, slot, &state).await
 }
 
 /// 폴더 열기 요청: 그 폴더를 새 워크스페이스 루트로 삼는다 (이전 grant·감시 종료).
 #[tauri::command]
-pub fn open_folder(request_id: u64, app: AppHandle, state: State<'_, AppState>) -> Result<FolderOpened, CmdError> {
-    let (path, explicit_root) = take_request(&state, request_id)?;
+pub fn open_folder(
+    request_id: u64, allow_root_switch: Option<bool>, app: AppHandle, state: State<'_, AppState>,
+) -> Result<FolderOpened, CmdError> {
+    let (path, explicit_root) = take_request(&state, request_id, allow_root_switch.unwrap_or(true), true)?;
     let target = explicit_root.unwrap_or(path);
     if !target.is_dir() {
         return Err(CmdError::new("PathDenied", "폴더가 아닙니다"));
     }
     let (changed, root_gen) = {
         let mut inner = state.0.lock().unwrap();
-        inner.docs.clear();
         let changed = inner.set_root(target.clone());
         (changed, inner.root_gen)
     };
@@ -127,6 +167,7 @@ pub fn open_folder(request_id: u64, app: AppHandle, state: State<'_, AppState>) 
     Ok(FolderOpened {
         root_name: target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         root_gen,
+        switched: changed,
     })
 }
 
@@ -150,13 +191,41 @@ pub fn set_show_hidden(show: bool, app: AppHandle, state: State<'_, AppState>) {
     }
 }
 
-fn take_request(state: &State<'_, AppState>, request_id: u64) -> Result<(PathBuf, Option<PathBuf>), CmdError> {
-    let grant = state
-        .0
-        .lock()
-        .unwrap()
-        .take_open(request_id)
+fn take_request(
+    state: &State<'_, AppState>, request_id: u64, allow_switch: bool, folder: bool,
+) -> Result<(PathBuf, Option<PathBuf>), CmdError> {
+    let mut inner = state.0.lock().unwrap();
+    let grant = inner.take_open(request_id)
         .ok_or_else(|| CmdError::new("PathDenied", "알 수 없거나 이미 사용한 열기 요청"))?;
+    let (path, explicit_root) = match resolve_request(grant.clone()) {
+        Ok(resolved) => resolved,
+        Err(err) => {
+            let outside = err.code == "NotFound" && grant.root.is_none() && inner.root.as_ref().is_some_and(|root|
+                grant.path.parent().and_then(|parent| parent.canonicalize().ok())
+                    .is_some_and(|parent| !paths::is_within(root, &parent))
+            );
+            if outside && !allow_switch {
+                inner.open_grants.insert(request_id, grant);
+                return Err(CmdError::new("RootSwitchRequired", "작업 폴더를 바꿔야 합니다"));
+            }
+            return Err(err);
+        }
+    };
+    let target_root = if folder { Some(explicit_root.as_ref().unwrap_or(&path)) } else { explicit_root.as_ref() };
+    if !folder && target_root.is_some_and(|root| !paths::is_within(root, &path)) {
+        return Err(CmdError::new("PathDenied", "지정한 작업 폴더 밖의 문서입니다"));
+    }
+    let switches = inner.root.as_ref().is_some_and(|active| {
+        target_root.map_or_else(|| !paths::is_within(active, &path), |target| target != active)
+    });
+    if switches && !allow_switch {
+        inner.open_grants.insert(request_id, grant);
+        return Err(CmdError::new("RootSwitchRequired", "작업 폴더를 바꿔야 합니다"));
+    }
+    Ok((path, explicit_root))
+}
+
+fn resolve_request(grant: crate::state::OpenGrant) -> Result<(PathBuf, Option<PathBuf>), CmdError> {
     let explicit_root = match grant.root {
         Some(r) => {
             let r = r.canonicalize().map_err(|_| CmdError::new("NotFound", "지정한 작업 폴더를 찾을 수 없습니다"))?;
@@ -183,18 +252,18 @@ fn take_request(state: &State<'_, AppState>, request_id: u64) -> Result<(PathBuf
 
 /// 왼쪽 트리에서 문서 열기: 루트 기준 상대 경로, 루트 안에서만.
 #[tauri::command]
-pub async fn open_in_root(rel: String, app: AppHandle, state: State<'_, AppState>) -> Result<DocLoaded, CmdError> {
+pub async fn open_in_root(rel: String, replace_doc_id: Option<u64>, app: AppHandle, state: State<'_, AppState>) -> Result<Opened, CmdError> {
     let root = state.0.lock().unwrap().root.clone().ok_or_else(|| CmdError::new("PathDenied", "활성 루트 없음"))?;
     let path = paths::resolve_existing(&root, &root, &rel).map_err(|e| match e {
         PathDenied::NotFound => CmdError::new("NotFound", "문서가 없습니다 (삭제되었을 수 있음)"),
         _ => CmdError::new("PathDenied", "작업 폴더 밖의 문서"),
     })?;
-    load(&app, path, false, &state).await
+    load(&app, path, replace_doc_id.map_or(TabSlot::New, TabSlot::ReplaceClean), &state).await
 }
 
 /// 문서 안의 상대 링크로 다른 문서를 연다. 현재 루트 밖으로는 나갈 수 없다 (루트 전환 권한 없음).
 #[tauri::command]
-pub async fn open_link(doc_id: u64, href: String, app: AppHandle, state: State<'_, AppState>) -> Result<DocLoaded, CmdError> {
+pub async fn open_link(doc_id: u64, href: String, replace_doc_id: Option<u64>, app: AppHandle, state: State<'_, AppState>) -> Result<Opened, CmdError> {
     let (root, base_dir) = {
         let inner = state.0.lock().unwrap();
         let doc = inner.docs.get(&doc_id).ok_or_else(|| CmdError::new("NotFound", "닫힌 문서의 링크"))?;
@@ -209,22 +278,27 @@ pub async fn open_link(doc_id: u64, href: String, app: AppHandle, state: State<'
         PathDenied::NotFound => CmdError::new("NotFound", "링크 대상 문서가 없습니다"),
         _ => CmdError::new("PathDenied", "작업 폴더 밖의 문서는 링크로 열 수 없습니다"),
     })?;
-    load(&app, path, false, &state).await
+    load(&app, path, replace_doc_id.map_or(TabSlot::New, TabSlot::ReplaceClean), &state).await
 }
 
-pub(crate) async fn load(app: &AppHandle, path: PathBuf, may_switch_root: bool, state: &State<'_, AppState>) -> Result<DocLoaded, CmdError> {
-    load_with_root(app, path, None, may_switch_root, state).await
+pub(crate) async fn load(app: &AppHandle, path: PathBuf, slot: TabSlot, state: &State<'_, AppState>) -> Result<Opened, CmdError> {
+    load_with_root(app, path, None, false, slot, state).await
 }
 
-pub(crate) async fn load_with_root(
-    app: &AppHandle,
-    path: PathBuf,
-    explicit_root: Option<PathBuf>,
-    may_switch_root: bool,
-    state: &State<'_, AppState>,
-) -> Result<DocLoaded, CmdError> {
+async fn load_with_root(
+    app: &AppHandle, path: PathBuf, explicit_root: Option<PathBuf>, may_switch_root: bool,
+    slot: TabSlot, state: &State<'_, AppState>,
+) -> Result<Opened, CmdError> {
     if !paths::is_markdown(&path) {
         return Err(CmdError::new("PathDenied", "Markdown 파일(.md, .markdown)만 열 수 있습니다"));
+    }
+    {
+        let inner = state.0.lock().unwrap();
+        if explicit_root.as_ref().is_none_or(|root| Some(root) == inner.root.as_ref()) {
+            if let Some(&doc_id) = inner.doc_paths.get(&path) {
+                return Ok(Opened::Existing { doc_id, already_open: true });
+            }
+        }
     }
     let p = path.clone();
     let (bytes, decoded, rendered, modified_at) = tauri::async_runtime::spawn_blocking(move || {
@@ -254,6 +328,16 @@ pub(crate) async fn load_with_root(
         if !paths::is_within(&root, &path) {
             return Err(CmdError::new("PathDenied", "작업 폴더 밖의 문서"));
         }
+        if let Some(&doc_id) = inner.doc_paths.get(&path) {
+            return Ok(Opened::Existing { doc_id, already_open: true });
+        }
+        let replaced_doc_id = slot.replaced(&inner);
+        if inner.docs.len() >= crate::tabs::MAX_TABS && replaced_doc_id.is_none() {
+            return Err(CmdError::new("TabLimit", "최대 20개까지 열 수 있습니다. 탭을 닫아 주세요"));
+        }
+        if let Some(id) = replaced_doc_id {
+            inner.close_doc(id);
+        }
         let rel_of = |p: &std::path::Path| {
             p.strip_prefix(&root)
                 .map(|r| r.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
@@ -263,9 +347,11 @@ pub(crate) async fn load_with_root(
         let dir_rel = path.parent().map(rel_of).unwrap_or_default();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let text_info = decoded.info.clone();
-        let doc_id = inner.new_doc(path.clone(), disk_hash.clone(), decoded.text.clone(), decoded.info);
+        let doc_id = inner.new_doc(path.clone(), disk_hash.clone(), decoded.text.clone(), decoded.info, bytes.len());
         let loaded = DocLoaded {
             doc_id,
+            root_gen: inner.root_gen,
+            replaced_doc_id,
             name,
             rel,
             dir_rel,
@@ -285,7 +371,8 @@ pub(crate) async fn load_with_root(
         crate::watcher::activate(app, root, root_gen);
     }
     crate::session::record_opened(app, &path_for_session, Some(&root_for_session), false);
-    Ok(loaded)
+    crate::timeline::trim_all(state);
+    Ok(Opened::New(loaded))
 }
 
 /// 폴더 열기 대화상자. 고른 폴더는 열기 요청으로 등록되어 `open://request` 이벤트로 돌아온다.
@@ -364,9 +451,10 @@ pub fn reveal_path(rel: String, app: AppHandle, state: State<'_, AppState>) -> R
 pub async fn create_doc(
     dir_rel: String,
     name: String,
+    replace_doc_id: Option<u64>,
     app: AppHandle,
     state: State<'_, AppState>,
-) -> Result<DocLoaded, CmdError> {
+) -> Result<Opened, CmdError> {
     let root = state.0.lock().unwrap().root.clone().ok_or_else(|| CmdError::new("PathDenied", "활성 루트 없음"))?;
     let clean = name.trim();
     if clean.is_empty()
@@ -428,7 +516,7 @@ pub async fn create_doc(
             let _ = tauri::Emitter::emit_to(&app, "main", "workspace://links-updated", serde_json::json!({}));
         }
     }
-    load(&app, canon, false, &state).await
+    load(&app, canon, replace_doc_id.map_or(TabSlot::New, TabSlot::ReplaceClean), &state).await
 }
 
 /// 인쇄 대화상자. macOS WKWebView는 `window.print()`를 무시하므로 네이티브 API를 쓴다 (SPEC §6.5).

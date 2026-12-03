@@ -5,7 +5,7 @@
   ② 빠른 열기: 네이티브 메뉴 이벤트·방향키 포커스·필터 후 Enter로 문서 전환
   ③ 전체 검색(Cmd/Ctrl+Shift+F) + 경량 역색인: 요청 교체·취소 후 이전 reqId 결과 0건, 2MB 초과 제외
   ④ 문서 이동 히스토리(뒤로/앞으로) + 편집기 포커스 안 Cmd+[ 비충돌(CM6 들여쓰기 보존)
-  ⑤ 복수 파일 열기 대기 목록: 다중 파일 CLI 전달 시 첫 파일 열림 + 나머지 사이드바 상단 대기 목록 표시
+  ⑤ 복수 파일 열기 대기 목록: 다른 작업 폴더의 파일은 사이드바 상단 대기 목록에 표시
   ⑥ 세션 복원 및 우선순위: 인수 없이 재실행 시 마지막 문서·패널 상태 복원, 명시적 파일 인수 시 명시적 파일 우선 + 패널 상태 복원
   ⑦ 상태 바: 인코딩·개행·단어 수·읽기 시간·수정 시각, 평상시 감시 문구와 문서 경로 숨김
   ⑧ 배포 설정 정합성(tauri.conf.json, docs/RELEASE.md) 및 CSS 하드코딩 색 0건
@@ -182,8 +182,14 @@ graph LR
         huge_doc.write_text("멱등키_고유토큰 " + ("x" * (2 * 1024 * 1024 + 500)) + "\n", encoding="utf-8")
 
         # --- Run 1: 다중 파일 열기 + 오프라인 내장 기능 + 검색 + 빠른 열기 + 히스토리 + 세션 저장 ---
-        missing_doc = ws / "p4-missing.md"
-        launch(["--root", str(ws), str(main_doc), str(second_doc), str(third_doc), str(missing_doc)], data_dir)
+        another_root = root / "queued"
+        another_root.mkdir()
+        queued_second = another_root / second_doc.name
+        queued_third = another_root / third_doc.name
+        queued_second.write_bytes(second_doc.read_bytes())
+        queued_third.write_bytes(third_doc.read_bytes())
+        missing_doc = another_root / "p4-missing.md"
+        launch([str(main_doc), str(queued_second), str(queued_third), str(missing_doc)], data_dir)
         r1 = wait_report(lambda x: x.get("phase") == "p4-main", 30.0) or {}
         if r1.get("phase") != "p4-main":
             check("P4 메인 보고서 수신", False, f"시간 초과: {r1}")

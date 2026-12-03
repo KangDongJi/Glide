@@ -464,7 +464,9 @@ const Enhance = (() => {
       const btnCopySec = iconBtn('i-copy', '이 섹션의 Markdown 원문 복사', () => copySection(h, doc));
       const btnAnchor = iconBtn('i-link', '이 제목으로 가는 링크 복사', () => copySectionAnchor(h, doc));
 
-      tools.append(btnFold, btnCopySec, btnAnchor);
+      const btnEditor = iconBtn('i-pen', '이 섹션을 외부 편집기에서 열기', () => openInEditor(Viewer.startLine(h)));
+      btnEditor.disabled = state.missing;
+      tools.append(btnFold, btnCopySec, btnAnchor, btnEditor);
       h.appendChild(tools);
     }
   }

@@ -32,7 +32,7 @@ const DocTree = (() => {
       }
       const { dirRel, tree } = createTarget;
       dialog.close();
-      Editing.transition(() => {
+      Editing.exclusive(() => {
         if (tree.rootGen !== data?.rootGen) {
           setStatus('작업 폴더가 바뀌었습니다. 새 문서를 다시 만들어 주세요');
           return false;
@@ -246,7 +246,16 @@ const DocTree = (() => {
         dot.setAttribute('aria-label', `상태: ${n.status}`);
         row.appendChild(dot);
       }
-      row.addEventListener('click', () => { focusRel = n.rel; activate(n.rel, !!n.dir); });
+      row.addEventListener('click', e => {
+        focusRel = n.rel;
+        if (!n.dir && mod(e)) onOpen(n.rel, {newTab:true});
+        else activate(n.rel, !!n.dir);
+      });
+      if (!n.dir) row.addEventListener('auxclick', e => {
+        if (e.button !== 1) return;
+        e.preventDefault();
+        onOpen(n.rel, {newTab:true});
+      });
       row.setAttribute('aria-haspopup', 'menu');
       row.addEventListener('contextmenu', (e) => {
         e.preventDefault();
@@ -293,6 +302,7 @@ const DocTree = (() => {
       { label: '상대 경로 복사', action: () => navigator.clipboard?.writeText(node.rel).then(() => setStatus(`상대 경로 복사: ${node.rel}`)).catch(() => {}) },
       { label: '여기에 새 문서 만들기', action: () => createDocument(dirRel) },
     ];
+    if (!node.dir) items.unshift({label:'새 탭에서 열기', action:() => onOpen(node.rel, {newTab:true})});
     m.replaceChildren();
     for (const it of items) {
       const b = document.createElement('button');

@@ -54,6 +54,22 @@ pub fn render(markdown: &str) -> Rendered {
     }
 }
 
+/// 저장 요청의 위치에 실제로 렌더링되는 작업 항목이 있는지 확인한다 (SPEC §14.2).
+pub(crate) fn is_task_item(markdown: &str, line: usize, col: usize, checked: bool) -> bool {
+    let arena = Arena::new();
+    let root = parse_document(&arena, markdown, &options());
+    for node in root.descendants() {
+        let data = node.data.borrow();
+        let start = data.sourcepos.start;
+        if start.line == line && start.column == col
+            && matches!(&data.value, NodeValue::TaskItem(task) if task.symbol.is_some() == checked)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn strip_delimiters(raw: &str) -> String {
     let lines: Vec<&str> = raw.lines().collect();
     let body = lines

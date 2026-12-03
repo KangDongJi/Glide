@@ -4,6 +4,7 @@
 mod edit;
 mod erd;
 mod export;
+mod external_editor;
 mod gitdiff;
 mod paste;
 mod save;
@@ -20,6 +21,9 @@ mod render;
 mod search;
 mod session;
 mod state;
+mod tabs;
+mod task;
+mod timeline;
 mod tree;
 mod watcher;
 
@@ -76,6 +80,13 @@ fn main() {
             commands::pick_folder,
             commands::pick_open,
             commands::open_external,
+            external_editor::open_in_editor,
+            timeline::timeline_list,
+            timeline::timeline_diff,
+            timeline::timeline_text,
+            task::toggle_task,
+            tabs::close_doc,
+            tabs::activate_doc,
             commands::print_doc,
             native_menu::set_native_menu_state,
             search::search_workspace,

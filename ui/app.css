@@ -164,7 +164,10 @@ html,body{margin:0;height:100%;background:var(--shell-bg);color:var(--doc-text);
 ::selection{background:var(--doc-selection)}
 ::highlight(mdv-find){background-color:var(--doc-find-match);color:var(--doc-text)}
 ::highlight(mdv-find-current){background-color:var(--doc-find-current);color:var(--doc-text)}
-.app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr auto;height:100vh}
+.app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;height:100vh}
+.app>.doc-tabs{grid-row:2}
+.app>.layout{grid-row:3}
+.app>.statusbar{grid-row:4}
 .muted{color:var(--doc-text-muted)}
 .spacer{flex:1}
 [hidden]{display:none!important}
@@ -264,7 +267,7 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .doc{max-width:var(--doc-max-w);margin:0 auto;padding:40px 48px 120px;font-size:15.5px;line-height:1.75;color:var(--doc-text-secondary);letter-spacing:-.003em;word-break:keep-all;overflow-wrap:break-word}
 .doc h1,.doc h2,.doc h3,.doc h4{color:var(--doc-text);line-height:1.3;letter-spacing:-.018em;position:relative;scroll-margin-top:18px}
 .doc h1{font-size:2em;font-weight:700;margin:.2em 0 .7em}
-.doc h2{font-size:1.4em;font-weight:650;margin:2.1em 0 .7em;padding-bottom:.35em;border-bottom:var(--doc-rule-width) solid var(--doc-border)}
+.doc h2{font-size:1.4em;font-weight:650;margin:2.1em 0 .7em}
 .doc h3{font-size:1.15em;font-weight:650;margin:1.8em 0 .5em}
 .doc h4{font-size:1em;margin:1.5em 0 .4em}
 /* 목차·앵커 사용자 이동 도착 제목 강조 (SPEC §10 P3a+ ④) */
@@ -414,6 +417,7 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .table-wrap:hover .table-bar,.table-wrap:focus-within .table-bar{visibility:visible}
 .table-scroll{overflow-x:auto}
 .doc .table-wrap table{border:0;border-radius:0;margin:0;width:100%;display:table}
+.doc .table-wrap td:not(:has(code)){max-width:300px}
 
 /* 섹션 도구·접기 (SPEC §5.4, P3a+ ⑧: 페이드 없음, 누름 영역 24×24 이상, SVG 아이콘) */
 .sec-tools{display:inline-flex;align-items:center;gap:4px;margin-left:10px;vertical-align:middle;opacity:0;transition:none}
@@ -560,6 +564,9 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .queue-item:hover{background:var(--accent-soft);color:var(--accent)}
 
 .p4-modal{width:min(620px,calc(100vw - 32px));max-height:min(74vh,640px);padding:0;overflow:hidden;background:var(--shell-elev);color:var(--doc-text);border:1px solid var(--doc-border);border-radius:10px;box-shadow:var(--shadow)}
+#timelineDialog[open]{display:flex;flex-direction:column}
+#timelineDialog .ws-search-controls{padding-block:8px}
+#timelineTitle{margin:0;font-size:15px}
 .p4-modal::backdrop{background:var(--backdrop);backdrop-filter:blur(2px)}
 .p4-modal[open]{display:flex;flex-direction:column}
 .p4-search-modal{width:min(760px,calc(100vw - 32px))}

@@ -48,6 +48,9 @@ python -I scripts/p1b_acceptance.py
 | P06 ERD | [p3b_acceptance.py](../scripts/p3b_acceptance.py) |
 | P07 편의·배포 | [p4_acceptance.py](../scripts/p4_acceptance.py), 설치 검증은 [배포 안내](RELEASE.md) 참고 |
 | P08 문서 연결·내보내기 | [p5_acceptance.py](../scripts/p5_acceptance.py) |
+| P09 에이전트 문서 도구 | [P09 완료 기준](../SPEC.md#149-완료-기준), 체크박스 확인용 [security.md](../fixtures/p1a/workspace/security.md)의 복사본 |
+| P10 플로차트 도구 | [flowchart.md](../fixtures/p10/flowchart.md)의 기대값과 [P10 완료 기준](../SPEC.md#149-완료-기준) |
+| P11 문서 탭 | [p11_acceptance.py](../scripts/p11_acceptance.py), [P11 전체 완료 기준](../SPEC.md#149-완료-기준) |
 
 macOS에서 백그라운드 앱의 `requestAnimationFrame` 지연으로 P04 입력 지연이나 미니맵 보고서에 영향을 받으면 시험 창을 전면에 둔 상태로 재실행한다. Windows에서 일반 앱이 이미 떠 있으면 단일 인스턴스 동작으로 시험 인수가 기존 창에 전달될 수 있다.
 

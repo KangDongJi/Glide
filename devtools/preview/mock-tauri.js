@@ -30,6 +30,20 @@
   };
   const handlers = {};
   let docId = 0;
+  let nextDocId = 0;
+  let activeId = null;
+  const tabs = new Map();
+  function select(id) {
+    const tab = tabs.get(id);
+    if (!tab) return false;
+    docId = id;
+    disk = tab.disk;
+    history = tab.history;
+    docVersion = tab.version;
+    current = disk.rel;
+    return true;
+  }
+  function saveVersion() { tabs.get(docId).version = docVersion; }
   let docVersion = 0;
   let current = 'docs/architecture.md';
   let workspace = tree;
@@ -48,6 +62,45 @@
   const recentRel = new Map([[recent[0].id, current], [recent[1].id, 'docs/adr/007-idempotency.md']]);
   let sessionPatch = {};
   try { sessionPatch = JSON.parse(localStorage.getItem('mdv.previewSession')) || {}; } catch {}
+  let disk, history;
+
+  function record(source) {
+    const previous = history.at(-1);
+    const before = previous?.text.split('\n') ?? [];
+    const after = disk.text.split('\n');
+    let start = 0, from = before.length, to = after.length;
+    while (start < from && start < to && before[start] === after[start]) start++;
+    while (from > start && to > start && before[from - 1] === after[to - 1]) { from--; to--; }
+    const entry = {
+      seq: (previous?.seq ?? 0) + 1, at: Date.now(), source, diskHash: disk.diskHash,
+      text: disk.text, added: previous ? to - start : 0, removed: previous ? from - start : 0,
+    };
+    history.push(entry);
+    if (source !== 'open') {
+      const { text, ...summary } = entry;
+      emit('doc://timeline', {docId, entry: summary, replaced: false});
+    }
+  }
+
+  function entryFor(id, seq) {
+    const entry = id === docId && history?.find(item => item.seq === seq);
+    if (!entry) throw {code: 'NotFound', message: '변경 기록 항목을 찾을 수 없습니다'};
+    return entry;
+  }
+
+  function renderSample(text) {
+    const s = byRel[current];
+    const body = new DOMParser().parseFromString(s.html, 'text/html').body;
+    const lines = text.split('\n');
+    for (const item of body.querySelectorAll('li[data-sourcepos]')) {
+      const checkbox = item.querySelector(':scope > input[type=checkbox], :scope > p > input[type=checkbox]');
+      if (!checkbox) continue;
+      const [line, col] = item.dataset.sourcepos.split(/[:-]/).map(Number);
+      const marker = lines[line - 1]?.slice(col - 1).match(/^(?:[-+*]|\d+[.)])\s+\[([ xX])\](?:\s|$)/);
+      if (marker) checkbox.toggleAttribute('checked', marker[1] !== ' ');
+    }
+    return body.innerHTML;
+  }
   const emit = (event, payload) => handlers[event] && handlers[event]({ payload });
 
   function folderRequest(folder) {
@@ -68,20 +121,32 @@
     return workspace;
   }
 
-  function loaded(rel) {
+  function loaded(rel, replaceDocId) {
+    const existing = [...tabs.values()].find(tab => tab.disk.rel === rel);
+    if (existing) return {docId:existing.disk.docId, alreadyOpen:true};
+    const replacedDocId = tabs.has(replaceDocId) ? replaceDocId : null;
+    if (tabs.size >= 20 && !replacedDocId) throw {code:'TabLimit', message:'탭을 닫아 주세요'};
+    if (replacedDocId) tabs.delete(replacedDocId);
     const s = byRel[rel] || byRel['docs/architecture.md'];
     current = byRel[rel] ? rel : 'docs/architecture.md';
-    docId += 1;
+    docId = ++nextDocId;
     docVersion = 0;
     const parts = current.split('/');
-    return {
-      docId, name: parts[parts.length - 1], rel: current, dirRel: parts.slice(0, -1).join('/'),
-      grant: 'preview', html: s.html, frontmatter: s.frontmatter, diskHash: `h${docId}`,
+    disk = {
+      docId, rootGen:workspace.rootGen, replacedDocId,
+      name: parts[parts.length - 1], rel: current, dirRel: parts.slice(0, -1).join('/'),
+      grant: 'preview', html: s.html, frontmatter: s.frontmatter, diskHash: 'h' + docId,
       text: s.text, textInfo: { ...s.textInfo }, lineCount: s.lineCount,
     };
+    history = [];
+    record('open');
+    tabs.set(docId, {disk, history, version:docVersion});
+    activeId = docId;
+    return { ...disk };
   }
 
   async function invoke(cmd, args = {}) {
+    select(args.docId ?? activeId);
     switch (cmd) {
       case 'app_ready':
         if (slowStartup) await new Promise((resolve) => setTimeout(resolve, 1600));
@@ -97,43 +162,109 @@
         if (!openRequests.has(args.requestId)) throw { message: '이미 사용한 열기 요청입니다' };
         current = openRequests.get(args.requestId);
         openRequests.delete(args.requestId);
+        if (activeFolderId !== paymentsFolder.id && args.allowRootSwitch === false) {
+          openRequests.set(args.requestId, current);
+          throw {code:'RootSwitchRequired', message:'작업 폴더를 바꿔야 합니다'};
+        }
+        if (activeFolderId !== paymentsFolder.id) {
+          tabs.clear(); activeId = null;
+        }
         const opened = useFolder(paymentsFolder);
         setTimeout(() => emit('workspace://tree', opened), 0);
-        return loaded(current);
+        return loaded(current, args.replaceDocId);
+      case 'close_doc':
+        tabs.delete(args.docId);
+        if (activeId === args.docId) activeId = null;
+        return null;
+      case 'activate_doc':
+        if (!tabs.has(args.docId)) throw {code:'NotFound', message:'이미 닫힌 문서입니다'};
+        activeId = docId;
+        return {docId, version:docVersion, writing:false, missing:false, diskHash:disk.diskHash,
+          text:args.render ? disk.text : null, textInfo:disk.textInfo, html:args.render ? disk.html : null,
+          frontmatter:disk.frontmatter, lineMap:null};
       case 'open_folder': {
         const folder = openRequests.get(args.requestId);
         if (!folder?.folder) throw { message: '이미 사용한 폴더 열기 요청입니다' };
+        const switched = activeFolderId !== folder.id;
+        if (switched && args.allowRootSwitch === false) {
+          throw {code:'RootSwitchRequired', message:'작업 폴더를 바꿔야 합니다'};
+        }
         openRequests.delete(args.requestId);
         const snapshot = useFolder(folder);
         setTimeout(() => emit('workspace://tree', snapshot), 240);
-        return { rootName: snapshot.rootName, rootGen: snapshot.rootGen };
+        if (switched) { tabs.clear(); activeId = null; }
+        return { rootName: snapshot.rootName, rootGen: snapshot.rootGen, switched };
       }
       case 'open_in_root':
-        return loaded(args.rel);
+        return loaded(args.rel, args.replaceDocId);
       case 'open_link': {
         const href = String(args.href || '');
         const base = href.startsWith('/') ? [] : current.split('/').slice(0, -1);
         for (const seg of (href.startsWith('/') ? href.slice(1) : href).split('/')) {
           if (seg === '..') base.pop(); else if (seg && seg !== '.') base.push(seg);
         }
-        return loaded(base.join('/'));
+        return loaded(base.join('/'), args.replaceDocId);
       }
       case 'render_preview':
         return {
           docId: args.docId,
           rev: args.rev,
-          html: byRel[current].html,
+          html: renderSample(args.text),
           frontmatter: byRel[current].frontmatter,
         };
+      case 'save_doc_as':
+        return null;
       case 'save_doc':
         docVersion += 1;
+        disk.text = args.text;
+        disk.html = renderSample(disk.text);
+        disk.diskHash = 'saved-' + docVersion;
+        saveVersion();
+        record('self');
         return {
-          docId: args.docId,
-          rev: args.rev,
-          diskHash: `saved${args.rev}`,
-          version: docVersion,
-          textInfo: { ...byRel[current].textInfo },
+          docId: args.docId, rev: args.rev, diskHash: disk.diskHash,
+          version: docVersion, textInfo: disk.textInfo,
         };
+      case 'timeline_list':
+        return args.docId === docId ? history.map(({text, ...entry}) => entry) : [];
+      case 'timeline_text':
+        return {docId, seq: args.seq, text: entryFor(args.docId, args.seq).text};
+      case 'timeline_diff': {
+        const from = entryFor(args.docId, args.fromSeq).text;
+        const to = entryFor(args.docId, args.toSeq).text;
+        if (from === to) return {docId, diff: ''};
+        const before = from.split('\n');
+        const after = to.split('\n');
+        const diff = [
+          '--- 변경 전', '+++ 변경 후', '@@ -1,' + before.length + ' +1,' + after.length + ' @@',
+          ...before.map(line => '-' + line), ...after.map(line => '+' + line),
+        ].join('\n');
+        return {docId, diff};
+      }
+      case 'toggle_task': {
+        if (args.docId !== docId) throw {code: 'TaskUnavailable', message: '활성 문서를 찾을 수 없습니다'};
+        if (args.baseHash !== disk.diskHash) throw {code: 'ConflictDisk', message: '디스크의 문서가 변경되었습니다'};
+        const lines = disk.text.split('\n');
+        const line = lines[args.line - 1];
+        const start = args.col - 1;
+        const marker = line?.slice(start).match(/^(?:[-+*]|\d+[.)])\s+\[([ xX])\](?:\s|$)/);
+        if (!marker || (marker[1] !== ' ') !== args.expected) {
+          throw {code: 'TaskMismatch', message: '체크박스의 원문이 달라졌습니다'};
+        }
+        const at = start + marker[0].indexOf('[') + 1;
+        lines[args.line - 1] = line.slice(0, at) + (args.expected ? ' ' : 'x') + line.slice(at + 1);
+        disk.text = lines.join('\n');
+        disk.html = renderSample(disk.text);
+        disk.diskHash = 'saved-' + (++docVersion);
+        saveVersion();
+        record('self');
+        return {...disk, version: docVersion, modifiedAt: Date.now() / 1000};
+      }
+      case 'open_in_editor':
+        if (args.docId !== docId || !['system', 'vscode', 'cursor', 'zed'].includes(args.editor)) {
+          throw {code: 'EditorOpenFailed', message: '열 수 있는 문서나 편집기가 없습니다'};
+        }
+        return null;
       case 'copy_png':
         return null;
       case 'export_file':
@@ -176,10 +307,16 @@
       case 'reveal_path':
       case 'reveal_recovery':
         return null;
-      case 'session_save':
-        Object.assign(sessionPatch, args.patch);
+      case 'session_save': {
+        const { tabs: savedTabs, tabRootGen, ...preferences } = args.patch;
+        if (savedTabs && activeFolderId && tabRootGen === workspace.rootGen) {
+          sessionPatch.workspaceTabs ??= {};
+          sessionPatch.workspaceTabs[activeFolderId] = savedTabs;
+        }
+        Object.assign(sessionPatch, preferences);
         try { localStorage.setItem('mdv.previewSession', JSON.stringify(sessionPatch)); } catch {}
         return null;
+      }
       case 'get_backlinks':
         return { rel: args.rel || current, items: [], indexedDocs: Object.keys(byRel).length };
       case 'check_broken_links':
@@ -210,10 +347,13 @@
         byRel[rel] = { html: '', frontmatter: null, text: '', lineCount: 0, textInfo: samples[0].textInfo };
         target.push({ name, rel, dir: false });
         emit('workspace://tree', workspace);
-        return loaded(rel);
+        return loaded(rel, args.replaceDocId);
       }
-      case 'session_load':
-        return { ...sessionPatch, recent: recent.slice(), activeFolderId, hasLastDoc: false, hasLastRoot: false, anchors: {} };
+      case 'session_load': {
+        const { workspaceTabs, ...preferences } = sessionPatch;
+        return { ...preferences, tabs: workspaceTabs?.[activeFolderId], recent: recent.slice(), activeFolderId,
+          hasLastDoc: false, hasLastRoot: false, anchors: {} };
+      }
       case 'session_open_recent': {
         const folder = recent.find((entry) => entry.folder && entry.id === args.id);
         if (folder) return folderRequest(folder);

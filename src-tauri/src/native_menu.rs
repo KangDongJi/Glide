@@ -6,7 +6,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 const PREFIX: &str = "mdv-menu-";
 
 pub struct NativeMenu {
-    document_items: [MenuItem<tauri::Wry>; 4],
+    document_items: [MenuItem<tauri::Wry>; 5],
     edit_mode: MenuItem<tauri::Wry>,
 }
 
@@ -26,13 +26,14 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let save = item(app, "save", "저장", false, "CmdOrCtrl+S")?;
     let save_as = item(app, "save-as", "다른 이름으로 저장…", false, "CmdOrCtrl+Shift+S")?;
     let print = item(app, "print", "인쇄 / PDF 저장…", false, "CmdOrCtrl+P")?;
-    let close = item(app, "close", "창 닫기", true, "CmdOrCtrl+W")?;
+    let close_tab = item(app, "close-tab", "탭 닫기", false, "CmdOrCtrl+W")?;
+    let close = MenuItem::with_id(app, format!("{PREFIX}close"), "창 닫기", true, None::<&str>)?;
     let file = SubmenuBuilder::new(app, "파일")
         .items(&[&open, &folder])
         .separator()
         .items(&[&save, &save_as, &print])
         .separator()
-        .item(&close)
+        .items(&[&close_tab, &close])
         .build()?;
 
     let edit_mode = item(app, "edit-mode", "편집 모드로 전환", false, "CmdOrCtrl+E")?;
@@ -82,7 +83,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(app, &[&file, &edit, &view])?;
 
     app.set_menu(menu)?;
-    app.manage(NativeMenu { document_items: [save, save_as, print, find], edit_mode });
+    app.manage(NativeMenu { document_items: [save, save_as, print, find, close_tab], edit_mode });
     Ok(())
 }
 
