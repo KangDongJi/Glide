@@ -176,10 +176,10 @@ md-viewer/
 
 **공통 규칙 (범위별·순서 판정)**
 - **앱·워크스페이스 범위**(`app_ready`, `open://request`, `workspace://tree`, `workspace://status`, `search://*`): `docId` 없음.
-- **새 문서 채택**(`open_doc`, `open_in_root`, `open_link`, `save_doc_as`): JS가 열기 요청마다 증가하는 순번(`openSeq`)을 매기고 **가장 마지막 요청의 응답만 채택**한다. 채택한 응답의 `docId`가 새 활성 문서가 된다.
-- **기존 문서 갱신**(`render_preview`, `save_doc`, `resolve_conflict`, `paste_image`, `doc://*` 이벤트): `docId`가 들어가며, JS는 **활성 `docId`와 다른 것을 버린다.** 편집 미리보기·저장은 JS 편집 순번 `rev`, 디스크 상태 갱신은 Rust 단조 순번 `version`으로 늦은 응답을 걸러낸다(§2.7).
+- **문서 열기**(`open_doc`, `open_in_root`, `open_link`): JS가 열기·탭 전환을 직렬화하고 `openSeq`로 늦은 응답을 판별한다. 응답의 `docId`를 새 탭에 넣거나 기존 탭을 선택한다. 세션 복원과 새 문서 자동 열기는 배경 탭으로 열 수 있다.
+- **기존 문서 갱신**(`render_preview`, `save_doc`, `resolve_conflict`, `paste_image`, `doc://*` 이벤트): `docId`가 들어가며, JS는 열린 탭의 `docId`로 응답과 이벤트를 보낸다. 닫힌 탭의 응답은 버린다. 편집 미리보기·저장은 JS 편집 순번 `rev`, 디스크 상태 갱신은 Rust 단조 순번 `version`으로 늦은 응답을 걸러낸다(§2.7).
 - **취소 가능한 검색 작업**(`search_workspace`, `cancel_search`): JS가 `reqId`를 부여하며, 새 요청이 시작되거나 취소되면 이전 `reqId`의 결과는 버린다.
-- `DocLoaded` = `{docId, name, rel, dirRel, grant, html, frontmatter, diskHash, text, textInfo, lineCount}`. 전체 경로는 UI에 주지 않는다.
+- `DocLoaded` = `{docId, rootGen, replacedDocId?, name, rel, dirRel, grant, html, frontmatter, diskHash, text, textInfo, lineCount, modifiedAt?}`. `Opened`는 `DocLoaded` 또는 `{docId, alreadyOpen: true}`다. 전체 경로는 UI에 주지 않는다.
 - `RecoveryItem` = `{id, name, date}`. 복구 목록과 오류 응답에는 전체 파일 경로를 넣지 않는다.
 - `dialog`·`opener` 플러그인은 JS에서 직접 부르지 않고 **Rust 명령 내부에서만** 호출한다.
 - 오류는 `{ code, message }` 형식이다. `code` 예: `ConflictDisk`, `EncodingUnrepresentable`, `MixedEol`, `ReadOnly`, `Superseded`, `PathDenied`, `NotFound`, `TooLarge`, `AlreadyExists`, `Cancelled`, `ClipboardUnavailable`, `InvalidInput`, `InvalidChoice`, `InvalidDialect`, `NoTables`, `ReplacePartial`, `IoError`.
@@ -189,16 +189,18 @@ md-viewer/
 | 명령 | 단계 | 호출 주체·신뢰 입력 | 인자 | 응답 | 비고 |
 |---|---|---|---|---|---|
 | `app_ready` | P01 | 앱 초기화 | — | `{localBase, platform, pending: OpenRequest[], selftest, p2Case?, recoveries: RecoveryItem[]}` | 준비 전환과 초기 대기열 인출을 한 임계 구역에서 수행 (§8.1) |
-| `open_doc` | P01 | OS·대화상자 요청 ID | `requestId` | `DocLoaded` | 일회성 요청 ID로만 열기. 루트 전환 가능. JS 경로 미신뢰 |
-| `open_folder` | P02 | OS·대화상자 요청 ID | `requestId` | `{rootName, rootGen}` | 새 워크스페이스 루트 설정·감시 시작 |
-| `open_in_root` | P02 | 트리 클릭 | `rel` | `DocLoaded` | 루트 기준 상대 경로, 현재 루트 안만 허용 |
-| `open_link` | P01 | 문서 링크 클릭 | `docId`, `href` | `DocLoaded` | 현재 문서 기준(선행 `/`는 루트 기준), 현재 루트 안만 허용 |
+| `open_doc` | P01/P11 | OS·대화상자 요청 ID | `requestId`, `allowRootSwitch?`, `replaceDocId?` | `Opened` | 루트 전환 확인이 필요하면 요청 ID를 남기고 `RootSwitchRequired` 반환 |
+| `open_folder` | P02/P11 | OS·대화상자 요청 ID | `requestId`, `allowRootSwitch?` | `{rootName, rootGen, switched}` | 다른 루트로 전환할 때만 문서 세션 정리·감시 교체 |
+| `open_in_root` | P02/P11 | 트리 클릭 | `rel`, `replaceDocId?` | `Opened` | 루트 기준 상대 경로, 현재 루트 안만 허용 |
+| `open_link` | P01/P11 | 문서 링크 클릭 | `docId`, `href`, `replaceDocId?` | `Opened` | 현재 문서 기준(선행 `/`는 루트 기준), 현재 루트 안만 허용 |
+| `activate_doc` | P11 | 탭 전환 | `docId`, `render`, `fromText?` | 문서 버전·해시·작성·삭제 상태, 요청 시 HTML·원문·줄 대응 | §14.5 |
+| `close_doc` | P11 | 탭 닫기 | `docId` | `()` | 열린 문서 세션과 경로 인덱스를 정리 |
 | `pick_open` / `pick_folder` | P02 | 버튼·단축키 | — | `()` | Rust 대화상자 승인 후 `open://request`로 전달 |
 | `set_show_hidden` | P05 | 트리 토글 | `show: bool` | `()` | 숨김 폴더 표시 전환 후 `workspace://tree` 재송신 |
 | `render_preview` | P03 | 편집기 입력 | `docId`, `rev`, `text` | `{docId, rev, html, frontmatter}` | 문서별 최신 `rev`만 채택 |
 | `mark_edited` | P03/P09 | 편집기 첫 변경·모드 전환 | `docId`, `rev`, `editing?` | `()` | Rust 세션의 편집 순번과 읽기·편집 모드 갱신 |
 | `save_doc` | P03 | 저장 | `docId`, `rev`, `text`, `baseHash`, `options?` | `Saved{docId, rev, diskHash, textInfo, version}` | 문서별 직렬 저장 큐 (§6.1) |
-| `save_doc_as` | P03 | 다른 이름으로 저장 | `docId`, `rev`, `text`, `options?` | `DocLoaded` | 대화상자 승인 새 파일 저장 후 새 세션 채택 |
+| `save_doc_as` | P03/P11 | 다른 이름으로 저장 | `docId`, `rev`, `text`, `options?` | `Opened` 또는 `null` | 루트 안은 저장하고 탭 교체, 루트 밖은 새 파일만 저장 |
 | `recover_doc` | P03 | 충돌 상태 닫기 | `docId`, `text` | `RecoveryItem` | 복구 사본 생성(전체 경로 비노출) |
 | `reveal_recovery` | P03 | 복구 목록 확인 | `id` | `()` | 선택한 복구 사본을 OS 파일 탐색기에서 표시 |
 | `resolve_conflict` | P03 | 충돌 해결 | `docId`, `rev`, `choice`, `text`, `expected?` | `Disk{docId, diskHash, text, textInfo, diff?, version}` | `choice`: `inspect`/`showDiff`/`takeDisk`/`keepMine` (§6.1.3) |
@@ -213,7 +215,7 @@ md-viewer/
 | `print_doc` | P01 | 인쇄 | — | `()` | 네이티브 인쇄 대화상자 (WKWebView `window.print()` 무시 대응) |
 | `reveal_path` | P07 | 트리·로컬 파일 | `rel` | `()` | 현재 워크스페이스 안 경로만 파일 탐색기에서 표시 |
 | `allow_remote_images` | P04 | 원격 이미지 배너 | `docId` | `{base}` | 해당 문서 세션만 원격 이미지 허용. `base` = `<mdlocal>/r-<grant>/<docId>/` (§2.4) |
-| `create_doc` | P07 | 트리 새 문서 | `dirRel`, `name` | `DocLoaded` | 현재 루트 안 배타 생성(`create_new`) 후 열기 |
+| `create_doc` | P07/P11 | 트리 새 문서 | `dirRel`, `name`, `replaceDocId?` | `Opened` | 현재 루트 안 배타 생성(`create_new`) 후 열기 |
 | `search_workspace` / `cancel_search` | P07 | 전체 검색 | `reqId`, `query` / `reqId` | `()` | 경량 역색인 + 스트리밍(`search://result`, `search://done`), 취소·교체 가능 |
 | `session_load` / `session_save` / `session_open_recent` | P07 | 시작·종료·상태 변경·최근 열기 | — / `SessionPatch` / `id` | `SessionView` / `()` / `OpenRequest` | 최근 파일·창·패널·스크롤 앵커·테마·외부 편집기(전체 경로는 Rust만 보관) |
 | `get_backlinks` | P08 | 링크 패널·문서 열기 | `rel` | `BacklinksResult{rel, items, indexedDocs}` | 현재 문서를 가리키는 출처 문서·줄·앵커 목록(역색인 확장) |
@@ -225,7 +227,7 @@ md-viewer/
 
 | 이벤트 | 범위 | 페이로드 |
 |---|---|---|
-| `doc://external-change` | 문서 | `{docId, diskHash, text, version, html, frontmatter, lineMap, changedRanges, textInfo}` |
+| `doc://external-change` | 문서 | `{docId, diskHash, text, version, html, frontmatter, lineMap, changedRanges, textInfo}`. 배경 탭의 렌더링과 줄 대응은 활성화할 때 계산한다. |
 | `doc://conflict` | 문서 | 위 `ExternalChange`와 동일 구조 (편집 중·저장 중 외부 변경 시) |
 | `doc://missing` | 문서 | `{docId, message}` (삭제·이름 변경) |
 | `doc://timeline` | 문서 | {docId, entry, replaced}, 원문은 포함하지 않음 (§14.1) |
@@ -233,6 +235,7 @@ md-viewer/
 | `doc://status` | 문서 | `{docId, message}` (읽기 재시도·오류 상태) |
 | `workspace://tree` | 워크스페이스 | `{rootName, rootGen, nodes, truncated}` |
 | `workspace://status` | 워크스페이스 | `string` (감시 시작 실패 등) |
+| `workspace://new-documents` | 워크스페이스 | `{rootGen, paths}`. 자동 열기 후보인 루트 기준 상대 경로 최대 3개. |
 | `open://request` | 앱 | `OpenRequest{requestId, name, folder}` (§8.1) |
 | `search://result` / `search://done` | 검색(P07) | `{reqId, hits}` / `{reqId, total, truncated, cancelled}` |
 | `workspace://links-updated` | 워크스페이스(P08) | `{}` (감시·저장 증분 갱신 완료 신호 → 백링크·깨진 링크 갱신) |
@@ -317,12 +320,12 @@ DocSession (Rust) {
 | 사건 | 처리 |
 |---|---|
 | 편집 | JS `rev += 1`, `rev > savedRev`이면 `●` 표시 |
-| `Saved{docId, rev, version}` 수신 | `docId`가 다르면 무시. `savedRev = max(savedRev, rev)`. **현재 rev가 savedRev와 같을 때만** `●`를 지움 |
+| `Saved{docId, rev, version}` 수신 | 일치하는 열린 탭의 `savedRev = max(savedRev, rev)`. **현재 rev가 savedRev와 같을 때만** `●`를 지움 |
 | 저장 중 추가 편집 | `●` 유지. 저장이 끝나면 다음 저장이 가능 |
 | 외부 변경 (Clean) | `missing = false`, 디스크 형식 채택(`AdoptDisk`), DOM 교체 + 스크롤 앵커 |
 | 외부 변경 (Dirty/Saving) | `missing = false`, 편집본 저장 형식 유지(`KeepSession`), 덮어쓰지 않고 `conflict` 표시 → 선택지 (§6.1.3) |
 | 파일 삭제 → 재생성 (`Dirty` 포함) | 삭제 시 `missing = true` 배너. 재생성 시 `missing = false`로 즉시 해제(`Dirty`면 `conflict` 분기에서도 `missing` 해제 및 배너 갱신) |
-| 문서 전환 / 창 닫기 | `Dirty`·`conflict`이면 저장 / 저장 안 함 / 취소. 저장이 실패하면 전환 취소 |
+| 탭 닫기 / 루트 전환 / 창 닫기 | `Dirty`·`conflict` 탭마다 저장 / 저장 안 함 / 취소. 일반 탭 전환에서는 편집본을 유지 |
 
 ---
 
@@ -355,9 +358,9 @@ DocSession (Rust) {
 | `.claude`·`.github`·`.cursor` (`.gitignore` 미일치) | 기본 표시 | 기본 포함 | **감시함** |
 | 그 밖의 숨김 폴더(`.secret` 등, `.gitignore` 미일치) | 토글 켜면 표시 | 토글 켜면 포함 | **감시함** |
 
-- 문서를 바꿀 때 미저장 확인을 거친다(§2.7).
+- 트리에서 파일을 선택하면 현재 탭의 상태에 따라 교체하거나 새 탭을 연다. 컨텍스트 메뉴, Cmd/Ctrl+클릭과 가운데 클릭으로 새 탭을 열 수 있다(§14.5).
 - 파일 시스템이 바뀌면 트리를 500ms 디바운스로 갱신한다.
-- frontmatter `status` 배지와 컨텍스트 메뉴에 OS별 파일 관리자 이름(macOS “Finder에서 보기”, Windows “파일 탐색기에서 보기”), 상대 경로 복사, 새 문서 생성을 제공한다. 새 문서 이름은 앱의 입력 대화상자에서 받고 Enter로 확정, Esc로 취소한다. 기존 파일명 검증과 미저장 확인을 거친다.
+- frontmatter `status` 배지와 컨텍스트 메뉴에 OS별 파일 관리자 이름(macOS “Finder에서 보기”, Windows “파일 탐색기에서 보기”), 상대 경로 복사, 새 문서 생성을 제공한다. 새 문서 이름은 앱의 입력 대화상자에서 받고 Enter로 확정, Esc로 취소한다. 기존 파일명 검증을 거쳐 문서를 만든 뒤 탭에서 연다.
 
 ### 3.3 모드 전환 (`Cmd/Ctrl+E`)
 
@@ -635,11 +638,11 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
   1. 요청을 대기열에 넣는다.
   2. UI가 아직 준비 전이면 `app_ready`까지 보관한다.
   3. `open://request` 이벤트를 보낸다.
-  4. JS가 미저장 확인을 거친 뒤 `open_doc`을 호출한다.
-- **우선순위**: 명시적 열기 요청(인수·Finder·드롭) > 세션 복원. 명시적 요청이 있으면 세션 복원은 문서를 열지 않고 패널 상태만 복원한다.
-- **여러 파일**: 첫 번째 파일을 열고 나머지는 "열기 대기 목록"(사이드바 상단)에 넣는다. 단일 창 앱이다.
-  - 목록에서 선택한 요청은 미저장 확인 취소나 저장 실패로 IPC를 호출하지 않았으면 유지한다. Rust의 열기 명령을 호출한 요청은 성공·실패와 관계없이 목록에서 제거한다. 한 요청의 처리 중에는 목록에서 추가 요청을 실행하지 않는다.
-- Windows 두 번째 실행이 오면 기존 창을 복원하고 앞으로 가져온다. 기존 창에 미저장 문서가 있으면 미저장 확인이 먼저 나온다.
+  4. JS가 `open_doc`을 호출한다. 루트 전환이 필요하면 탭별 미저장 확인을 거쳐 같은 요청 ID를 다시 사용한다.
+- **우선순위**: 명시적 파일 요청(인수·Finder·드롭)의 문서를 활성화한다. 같은 루트에 저장된 나머지 탭은 배경으로 복원한다.
+- **여러 파일**: 같은 루트의 파일은 각각 탭으로 열고, 다른 루트의 요청은 사이드바 상단의 열기 대기 목록에 남긴다.
+  - 미저장 확인 취소나 저장 실패로 전환을 승인하지 않았으면 목록에 요청을 유지한다. 소비된 요청은 열기 성공 여부와 관계없이 목록에서 지운다.
+- Windows 두 번째 실행이 오면 기존 창을 앞으로 가져오고 같은 열기 규칙을 적용한다.
 
 ### 8.2 기타
 
@@ -657,7 +660,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 | `--root` 값 누락 (끝 토큰·빈 값) | 지정 없음으로 처리 | 대상 파일의 부모 폴더 | 무시 |
 | Windows 두 번째 실행 상대 경로 | `cwd` 기준 해석 결과 | 기존 창에 전달 | 미저장 확인 후 적용 |
 
-- **세션**: 최근 파일 20개, 창 위치·크기, 패널 상태, 문서별 스크롤 앵커(§5.3 형식), 테마, 외부 편집기 선택. Tauri의 앱 데이터 경로에 저장한다.
+- **세션**: 최근 파일 20개, 창 위치·크기, 패널 상태, 문서별 스크롤 앵커(§5.3 형식), 테마, 외부 편집기 선택, 작업 폴더별 탭 목록·순서·활성 탭. Tauri의 앱 데이터 경로에 저장한다.
 - **문서 이동 히스토리**: 뒤로/앞으로.
 - **상태 바**: 인코딩, 개행, 단어 수, 읽기 시간, 수정 시각, 감시 상태, 작성 중 표시.
 
@@ -867,7 +870,7 @@ AI 설계 문서의 처리 흐름·상태 전이 플로차트를 따라가고 �
 - 배경 탭의 `doc://external-change`는 `html`·`lineMap`·`changedRanges`를 `null`로 보낼 수 있다. 탭을 켤 때 **`activate_doc{docId}`**로 렌더링과, 마지막으로 보던 원문 기준 `lineMap`·`changedRanges`를 받는다.
 - 배경 탭이 `Dirty`·`Saving`이면 §2.7대로 `Conflict` 표시만 하고, 해결(§6.1.3)은 켤 때 묻는다.
 - 배경 탭으로 돌아온 응답: `save_doc` 성공은 §2.7의 **현재 rev와 일치할 때만 `●` 해제** 규칙을 보존해 처리, 실패는 탭 배지 후 켤 때 표시, `paste_image`는 그 탭의 `EditorState`에 반영.
-- 렌더링 결과는 최근 활성 5개 탭만 메모리에 둔다. 5MB 넘는 문서의 배경 `EditorState` 보관 방식은 착수 시 실측해 정한다. §14.1 타임라인은 전체 100MB 상한을 더 둔다.
+- 렌더링 결과는 최근 활성 5개 탭만 메모리에 둔다. 5MB 넘는 문서의 배경 `EditorState` 보관 방식은 착수 시 실측해 정한다. §14.1 타임라인은 전체 100MB 상한을 더 둔다. 오래된 이력부터 비우고, 최신 항목만으로도 상한을 초과하면 가장 오래된 탭의 기록을 비운다.
 - "작성 중"(§5.2)은 문서별로 추적하며 배경 탭의 작성 중이 활성 탭 표시에 섞이지 않는다.
 
 **탭 표시·편집기·닫기·복원**
@@ -878,7 +881,7 @@ AI 설계 문서의 처리 흐름·상태 전이 플로차트를 따라가고 �
 - `Dirty`·`Conflict` 탭을 닫을 때만 확인한다. 닫은 탭은 최근 10개까지 다시 연다(저장 안 한 편집은 되살리지 않음).
 - 세션(§8.2): 루트별 탭 목록·순서·활성 탭·탭별 스크롤 앵커. 명시적 열기 요청이 있으면 세션 탭을 배경으로 복원한 뒤 요청 문서를 활성 탭으로 연다. 요청 문서가 세션 루트 밖이면 탭은 복원하지 않는다. 없어진 파일은 탭을 만들지 않고 알린다.
 
-**단축키**: `Cmd/Ctrl+W` 탭 닫기, `Cmd/Ctrl+Shift+T` 닫은 탭 다시 열기, `Ctrl+Tab`/`Ctrl+Shift+Tab` 다음/이전 탭(양쪽 OS 모두 Ctrl — §7 판정 규칙의 예외로 `ctrlKey && !metaKey`), `Cmd/Ctrl+1~8`/`9` N번째/마지막 탭. macOS `Cmd+W`와 기본 메뉴 창 닫기의 관계, 마지막 탭에서의 동작은 §14.8 #4에서 정한다.
+**단축키**: `Cmd/Ctrl+W` 탭 닫기, `Cmd/Ctrl+Shift+T` 닫은 탭 다시 열기, `Ctrl+Tab`/`Ctrl+Shift+Tab` 다음/이전 탭(양쪽 OS 모두 Ctrl — §7 판정 규칙의 예외로 `ctrlKey && !metaKey`), `Cmd/Ctrl+1~8`/`9` N번째/마지막 탭. 마지막 탭을 닫으면 빈 화면이 표시된다. macOS `Cmd+W`와 기본 메뉴 창 닫기의 관계는 §14.8 #4에서 실기 확인한다.
 
 ### 14.6 공통: IPC·경로 정책·선행 정리
 
@@ -892,7 +895,7 @@ AI 설계 문서의 처리 흐름·상태 전이 플로차트를 따라가고 �
 | `toggle_task` | `docId`, `line`, `col`, `expected`, `baseHash` | `Saved` + `html`·`text`·`version`·`textInfo` 또는 `ConflictDisk`/`TaskMismatch` | §14.2 |
 | `open_in_editor` | `docId`, `line`, `editor` | — | §14.3 |
 | `close_doc` | `docId` | — | §14.5 |
-| `activate_doc` | `docId` | `{docId, html, lineMap?, changedRanges?}` | §14.5 |
+| `activate_doc` | `docId`, `render`, `fromText?` | `{docId, version, diskHash, writing, missing, text?, textInfo?, html?, frontmatter?, lineMap?}` | §14.5 |
 | `open_doc`·`open_in_root`·`open_link` 변경 | `open_doc(requestId, allowRootSwitch)` 등 | `DocLoaded` 또는 `{alreadyOpen, docId}` 또는 `RootSwitchRequired` | §14.5 |
 
 **추가 이벤트**: `doc://timeline {docId, entry(원문 제외), replaced}`.

@@ -164,7 +164,10 @@ html,body{margin:0;height:100%;background:var(--shell-bg);color:var(--doc-text);
 ::selection{background:var(--doc-selection)}
 ::highlight(mdv-find){background-color:var(--doc-find-match);color:var(--doc-text)}
 ::highlight(mdv-find-current){background-color:var(--doc-find-current);color:var(--doc-text)}
-.app{display:grid;grid-template-rows:auto 1fr auto;height:100vh}
+.app{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;height:100vh}
+.app>.doc-tabs{grid-row:2}
+.app>.layout{grid-row:3}
+.app>.statusbar{grid-row:4}
 .muted{color:var(--doc-text-muted)}
 .spacer{flex:1}
 [hidden]{display:none!important}

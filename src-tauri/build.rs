@@ -31,6 +31,8 @@ fn main() {
             "timeline_diff",
             "timeline_text",
             "toggle_task",
+            "close_doc",
+            "activate_doc",
             "print_doc",
             "search_workspace",
             "cancel_search",

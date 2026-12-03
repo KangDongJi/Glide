@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="agent-tools.css">
 <link rel="stylesheet" href="flowchart.css">
+<link rel="stylesheet" href="tabs.css">
 <script src="vendor/highlight/highlight.min.js" defer></script>
 <script src="vendor/katex/katex.min.js" defer></script>
 <script src="vendor/svg-pan-zoom/svg-pan-zoom.min.js" defer></script>
@@ -25,6 +26,7 @@
 <script src="p5.js" defer></script>
 <script src="p2-selftest.js" defer></script>
 <script src="agent-tools.js" defer></script>
+<script src="tabs.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -96,6 +98,7 @@
       <div id="appMenu" class="app-menu" role="menu" aria-labelledby="btnMenu" hidden></div>
     </div>
   </header>
+  <div id="docTabs" class="doc-tabs" role="tablist" aria-label="열린 문서" hidden></div>
   <main class="layout" id="layout">
     <aside class="sidebar" id="sidebar">
       <div class="side-head">
@@ -208,6 +211,7 @@
     <div id="wsSearchStatus" class="p4-modal-status muted" role="status">검색어를 입력하세요</div>
     <div id="wsSearchList" class="p4-modal-list" role="listbox" aria-label="검색 결과"></div>
   </dialog>
+  <div id="docTabsMenu" class="app-menu tree-ctx-menu" role="menu" aria-label="문서 탭 메뉴" hidden></div>
   <div id="treeCtxMenu" class="app-menu tree-ctx-menu" role="menu" aria-label="문서 트리 메뉴" hidden></div>
   <footer class="statusbar" id="statusbar"></footer>
 </div>

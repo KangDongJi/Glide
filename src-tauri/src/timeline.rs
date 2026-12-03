@@ -3,11 +3,12 @@ use crate::{commands::CmdError, edit, save, state::AppState};
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 const MAX_ENTRIES: usize = 50;
 const MAX_BYTES: usize = 20 * 1024 * 1024;
 const MAX_DOCUMENT_BYTES: usize = 10 * 1024 * 1024;
+const MAX_TOTAL_BYTES: usize = 100 * 1024 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -102,7 +103,33 @@ impl Timeline {
     }
 }
 
+/// 모든 탭의 기록 상한을 적용한다. 가능하면 각 탭의 최신 항목은 유지한다.
+pub fn trim_all(state: &AppState) {
+    let inner = state.0.lock().unwrap();
+    let timelines: Vec<_> = inner.docs.values().map(|doc| &doc.timeline).collect();
+    let mut entries = Vec::new();
+    let mut total = 0;
+    for (index, timeline) in timelines.iter().enumerate() {
+        let timeline = timeline.lock().unwrap();
+        let count = timeline.entries.len();
+        for (position, snapshot) in timeline.entries.iter().enumerate() {
+            total += snapshot.text.len();
+            entries.push((position + 1 == count, snapshot.entry.at, index, snapshot.entry.seq));
+        }
+    }
+    if total <= MAX_TOTAL_BYTES { return; }
+    entries.sort_unstable();
+    for (_, _, index, seq) in entries {
+        let mut timeline = timelines[index].lock().unwrap();
+        if let Some(position) = timeline.entries.iter().position(|item| item.entry.seq == seq) {
+            total = total.saturating_sub(timeline.entries.remove(position).text.len());
+            if total <= MAX_TOTAL_BYTES { break; }
+        }
+    }
+}
+
 pub fn emit(app: &AppHandle, event: Option<TimelineEvent>) {
+    trim_all(&app.state::<AppState>());
     if let Some(event) = event {
         let _ = app.emit_to("main", "doc://timeline", event);
     }

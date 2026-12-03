@@ -10,7 +10,7 @@ use crate::state::{AppState, InfoPolicy};
 use notify::{EventKind, RecursiveMode};
 use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, RecommendedCache};
 use serde::Serialize;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,8 +21,8 @@ type FsDebouncer = Debouncer<notify::RecommendedWatcher, RecommendedCache>;
 
 #[derive(Default)]
 struct RecheckSlot {
-    running: bool,
-    pending: bool,
+    running: HashSet<u64>,
+    pending: HashSet<u64>,
 }
 
 #[derive(Default)]
@@ -63,10 +63,10 @@ struct ExternalChange {
     disk_hash: String,
     text: String,
     version: u64,
-    html: String,
+    html: Option<String>,
     frontmatter: Option<crate::frontmatter::FrontMatter>,
-    line_map: crate::anchor::LineMap,
-    changed_ranges: Vec<crate::anchor::ChangedRange>,
+    line_map: Option<crate::anchor::LineMap>,
+    changed_ranges: Option<Vec<crate::anchor::ChangedRange>>,
     text_info: fileio::TextInfo,
     modified_at: Option<u64>,
     #[serde(skip)]
@@ -259,21 +259,48 @@ fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResu
             return;
         }
     };
-    let doc_path = current_doc(app).map(|(_, p)| p);
-    let mut doc_touched = false;
+    let mut touched_docs = HashSet::new();
     let mut tree_touched = false;
     let mut changed_paths: Vec<PathBuf> = Vec::new();
+    let mut created = HashSet::new();
     for ev in &events {
-        let (d, t) = classify_event_paths(root, doc_path.as_deref(), show_hidden, &ev.event.paths, &ev.event.kind);
-        doc_touched |= d;
+        let (_, t) = classify_event_paths(root, None, show_hidden, &ev.event.paths, &ev.event.kind);
         tree_touched |= t;
         for p in &ev.event.paths {
             if !crate::tree::is_in_git_dir(root, p)
                 && (crate::paths::is_markdown(p) || p.is_dir() || p.extension().is_none())
             {
                 changed_paths.push(p.clone());
+                if matches!(ev.event.kind, EventKind::Create(_))
+                    && crate::paths::is_markdown(p)
+                    && !crate::tree::is_excluded_with_hidden(root, p, show_hidden)
+                {
+                    created.insert(p.clone());
+                }
             }
         }
+    }
+    {
+        let state = app.state::<AppState>();
+        let inner = state.0.lock().unwrap();
+        if !inner.is_current_root(root, root_gen) { return; }
+        for path in &changed_paths {
+            if let Some(&id) = inner.doc_paths.get(path) {
+                touched_docs.insert(id);
+            } else if !crate::paths::is_markdown(path) {
+                touched_docs.extend(inner.doc_paths.iter()
+                    .filter_map(|(doc_path, &id)| doc_path.starts_with(path).then_some(id)));
+            }
+        }
+    }
+    enqueue_rechecks(app, touched_docs);
+    if !created.is_empty() && created.len() <= 3 {
+        let mut paths: Vec<_> = created.iter().filter_map(|path|
+            path.strip_prefix(root).ok().map(|rel|
+                rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
+        ).collect();
+        paths.sort();
+        let _ = app.emit_to("main", "workspace://new-documents", serde_json::json!({ "rootGen": root_gen, "paths": paths }));
     }
     if !changed_paths.is_empty() {
         let updated = app
@@ -286,35 +313,37 @@ fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResu
     if tree_touched {
         schedule_tree(app, root, root_gen);
     }
-    if doc_touched {
-        schedule_recheck(app);
-    }
 }
 
-/// 디바운서 루프 스레드를 막지 않도록 문서 재검사를 별도 스레드에서 단일 대기열로 합쳐 실행한다.
+/// 감시 콜백 밖에서 문서별로 재검사를 합치고 활성 탭을 우선한다.
 fn schedule_recheck(app: &AppHandle) {
+    let ids: Vec<u64> = app.state::<AppState>().0.lock().unwrap().docs.keys().copied().collect();
+    enqueue_rechecks(app, ids);
+}
+
+fn enqueue_rechecks(app: &AppHandle, ids: impl IntoIterator<Item = u64>) {
     let watch = app.state::<WatchState>();
-    {
-        let mut slot = watch.recheck.lock().unwrap();
-        if slot.running {
-            slot.pending = true;
-            return;
-        }
-        slot.running = true;
-        slot.pending = false;
+    watch.recheck.lock().unwrap().pending.extend(ids);
+    start_rechecks(app);
+}
+
+fn start_rechecks(app: &AppHandle) {
+    let active = app.state::<AppState>().0.lock().unwrap().active_doc;
+    let watch = app.state::<WatchState>();
+    let mut slot = watch.recheck.lock().unwrap();
+    while slot.running.len() < 4 {
+        let next = active.filter(|id| slot.pending.contains(id) && !slot.running.contains(id))
+            .or_else(|| slot.pending.iter().find(|id| !slot.running.contains(id)).copied());
+        let Some(id) = next else { break };
+        slot.pending.remove(&id);
+        slot.running.insert(id);
+        let app = app.clone();
+        std::thread::spawn(move || {
+            recheck_doc(&app, id);
+            app.state::<WatchState>().recheck.lock().unwrap().running.remove(&id);
+            start_rechecks(&app);
+        });
     }
-    let app = app.clone();
-    std::thread::spawn(move || loop {
-        recheck_doc(&app);
-        let watch = app.state::<WatchState>();
-        let mut slot = watch.recheck.lock().unwrap();
-        if slot.pending {
-            slot.pending = false;
-            continue;
-        }
-        slot.running = false;
-        break;
-    });
 }
 
 fn schedule_tree(app: &AppHandle, root: &Path, root_gen: u64) {
@@ -331,13 +360,11 @@ fn schedule_tree(app: &AppHandle, root: &Path, root_gen: u64) {
     });
 }
 
+#[cfg(test)]
 fn current_doc_in(state: &AppState) -> Option<(u64, PathBuf)> {
     let inner = state.0.lock().unwrap();
-    inner.docs.iter().next().map(|(id, d)| (*id, d.path.clone()))
-}
-
-fn current_doc(app: &AppHandle) -> Option<(u64, PathBuf)> {
-    current_doc_in(&app.state::<AppState>())
+    let id = inner.active_doc?;
+    Some((id, inner.docs.get(&id)?.path.clone()))
 }
 
 enum RecheckOutcome {
@@ -443,21 +470,23 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant) ->
         }
     }
 
-    let rendered = crate::render::render(&d.text);
-    let (line_map, dirty, version, timeline, writing_started, writing_active) = {
+    let (old_text, dirty, version, timeline, writing_started, writing_active) = {
         let mut inner = state.0.lock().unwrap();
+        let active = inner.active_doc == Some(doc_id);
         let Some(sess) = inner.docs.get_mut(&doc_id) else { return RecheckOutcome::Ignored };
-        let m = crate::anchor::line_map(&sess.text, &d.text);
-        let dirty = sess.is_dirty();
+        let dirty = sess.is_dirty() || sess.must_write || sess.saves.lock().unwrap().is_running();
+        let old = active.then(|| sess.text.clone());
         // 편집 중이면 충돌: 저장 형식(info)은 편집본 기준 유지, 디스크 기준 해시·텍스트만 갱신
         let policy = if dirty { InfoPolicy::KeepSession } else { InfoPolicy::AdoptDisk };
         sess.observe_disk(bytes_hash.clone(), d.text.clone(), d.info.clone(), policy);
         let started = sess.writing.record(now);
-        (m, dirty, sess.version, sess.timeline.clone(), started, sess.writing.active)
+        (old, dirty, sess.version, sess.timeline.clone(), started, sess.writing.active)
     };
     let timeline_event = timeline.lock().unwrap().record(
         doc_id, crate::timeline::Source::External, &bytes_hash, &d.text, byte_len, now, writing_active,
     );
+    let line_map = old_text.as_deref().map(|old| crate::anchor::line_map(old, &d.text));
+    let rendered = old_text.map(|_| crate::render::render(&d.text));
     let modified_at = crate::commands::file_mtime_secs(path);
     RecheckOutcome::Changed {
         conflict: dirty,
@@ -466,9 +495,9 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant) ->
             disk_hash: bytes_hash,
             text: d.text,
             version,
-            html: rendered.html,
-            frontmatter: rendered.frontmatter,
-            changed_ranges: line_map.changed_ranges.clone(),
+            html: rendered.as_ref().map(|result| result.html.clone()),
+            frontmatter: rendered.and_then(|result| result.frontmatter),
+            changed_ranges: line_map.as_ref().map(|map| map.changed_ranges.clone()),
             line_map,
             text_info: d.info,
             modified_at,
@@ -483,11 +512,16 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant) ->
     }
 }
 
+#[cfg(test)]
 fn process_doc_event(state: &AppState, now: Instant) -> (RecheckOutcome, Option<u64>) {
     let Some((doc_id, path)) = current_doc_in(state) else {
         return (RecheckOutcome::Ignored, None);
     };
-    let outcome = recheck_doc_core(state, doc_id, &path, now);
+    process_doc(state, doc_id, &path, now)
+}
+
+fn process_doc(state: &AppState, doc_id: u64, path: &Path, now: Instant) -> (RecheckOutcome, Option<u64>) {
+    let outcome = recheck_doc_core(state, doc_id, path, now);
     // 실제 외부 변경(또는 외부 연속 쓰기 중)으로 확인된 뒤에만 작성 중 카운터에 기록한다.
     let started = match &outcome {
         RecheckOutcome::Changed { change, .. } => change.writing_started.then_some(doc_id),
@@ -501,9 +535,11 @@ fn process_doc_event(state: &AppState, now: Instant) -> (RecheckOutcome, Option<
 }
 
 /// 열린 문서를 다시 읽어, 실제로 바뀌었으면 렌더링 결과와 줄 대응표를 보낸다.
-pub fn recheck_doc(app: &AppHandle) {
+fn recheck_doc(app: &AppHandle, doc_id: u64) {
     let state = app.state::<AppState>();
-    let (outcome, writing_started) = process_doc_event(&state, Instant::now());
+    let path = state.0.lock().unwrap().docs.get(&doc_id).map(|doc| doc.path.clone());
+    let Some(path) = path else { return };
+    let (outcome, writing_started) = process_doc(&state, doc_id, &path, Instant::now());
     if let Some(doc_id) = writing_started {
         spawn_writing_idle(app, doc_id);
     }
@@ -555,7 +591,7 @@ fn spawn_writing_idle(app: &AppHandle, doc_id: u64) {
             break;
         }
         if should_recheck {
-            schedule_recheck(&app);
+            enqueue_rechecks(&app, [doc_id]);
         }
     });
 }
@@ -581,6 +617,43 @@ mod tests {
     }
     impl Drop for TempRoot {
         fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+    }
+
+    #[test]
+    fn background_changes_skip_render_and_preserve_dirty_state() {
+        let ws = TempRoot::new();
+        let state = AppState::default();
+        let background = ws.0.join("background.md");
+        let foreground = ws.0.join("foreground.md");
+        let bytes = b"# Opened\n";
+        fs::write(&background, bytes).unwrap();
+        fs::write(&foreground, bytes).unwrap();
+        let bg = {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws.0.clone());
+            let hash = blake3::hash(bytes).to_hex().to_string();
+            let decoded = fileio::decode(bytes);
+            let id = inner.new_doc(background.clone(), hash.clone(), decoded.text.clone(), decoded.info.clone(), bytes.len());
+            let active = inner.new_doc(foreground.clone(), hash, decoded.text, decoded.info, bytes.len());
+            assert_eq!(inner.doc_paths[&background], id);
+            assert_eq!(inner.active_doc, Some(active));
+            id
+        };
+        fs::write(&background, "# Changed\n").unwrap();
+        let (outcome, _) = process_doc(&state, bg, &background, Instant::now());
+        let RecheckOutcome::Changed { conflict:false, change } = outcome else {
+            panic!("배경 문서 변경을 반영해야 합니다");
+        };
+        assert_eq!(change.text, "# Changed\n");
+        assert!(change.html.is_none() && change.line_map.is_none());
+        state.0.lock().unwrap().docs.get_mut(&bg).unwrap().edited_rev = 1;
+        fs::write(&background, "# Conflict\n").unwrap();
+        let (outcome, _) = process_doc(&state, bg, &background, Instant::now());
+        assert!(matches!(outcome, RecheckOutcome::Changed { conflict:true, .. }));
+        let mut inner = state.0.lock().unwrap();
+        inner.close_doc(bg);
+        assert!(!inner.doc_paths.contains_key(&background));
+        assert_eq!(inner.docs.len(), 1);
     }
 
     #[test]

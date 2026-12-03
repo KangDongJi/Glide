@@ -81,6 +81,8 @@ pub struct Inner {
     /// 루트를 바꿀 때마다 새로 발급. 바뀌면 이전 mdlocal URL은 모두 거부된다.
     pub grant: String,
     pub docs: HashMap<u64, DocSession>,
+    pub doc_paths: HashMap<PathBuf, u64>,
+    pub active_doc: Option<u64>,
     pub next_doc_id: u64,
     /// OS·대화상자가 승인한 경로. 요청 ID로 한 번만 꺼낼 수 있다.
     pub open_grants: HashMap<u64, OpenGrant>,
@@ -118,6 +120,8 @@ impl Inner {
         self.root_gen += 1;
         self.grant = new_grant();
         self.docs.clear();
+        self.doc_paths.clear();
+        self.active_doc = None;
         true
     }
 
@@ -135,11 +139,20 @@ impl Inner {
         }
     }
 
+    pub fn close_doc(&mut self, id: u64) {
+        if let Some(doc) = self.docs.remove(&id) {
+            self.doc_paths.remove(&doc.path);
+        }
+        if self.active_doc == Some(id) {
+            self.active_doc = None;
+        }
+    }
+
     pub fn new_doc(&mut self, path: PathBuf, disk_hash: String, text: String, info: crate::fileio::TextInfo, byte_len: usize) -> u64 {
         self.next_doc_id += 1;
         let id = self.next_doc_id;
-        // 전환을 확인한 뒤에는 새 문서만 활성 상태로 유지한다.
-        self.docs.clear();
+        self.doc_paths.insert(path.clone(), id);
+        self.active_doc = Some(id);
         let disk_info = info.clone();
         let timeline = crate::timeline::Timeline::opened(id, &disk_hash, &text, byte_len);
         self.docs.insert(id, DocSession {

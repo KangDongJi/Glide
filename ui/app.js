@@ -264,6 +264,8 @@ function renderAppMenu() {
     { label: '폴더 열기', kbd: shortcutLabel('⇧O'), action: () => invoke('pick_folder') },
     { label: '외부 편집기에서 열기', kbd: shortcutLabel('⇧E'), action: () => openInEditor(), disabled: !hasDoc || state.missing },
     { label: '외부 편집기 선택 (' + EXTERNAL_EDITORS[externalEditor] + ')', kbd: '', action: chooseExternalEditor },
+    { label: '닫은 탭 다시 열기', kbd: shortcutLabel('⇧T'), action: () => Editing.exclusive(Tabs.reopen) },
+    { label: Tabs.isAutoOpen() ? '새 문서 자동 열기 끄기' : '새 문서 자동 열기', kbd: '', action: () => Tabs.setAutoOpen(!Tabs.isAutoOpen(), true) },
     { label: '인쇄 / PDF 저장', kbd: shortcutLabel('P'), action: printDoc, disabled: !hasDoc },
     { label: '단일 HTML로 내보내기', kbd: '', action: () => { if (typeof P5 !== 'undefined') P5.exportSingleHtml(); }, disabled: !hasDoc },
     { sep: true },
@@ -331,59 +333,116 @@ let openSeq = 0;
 let workspaceTree = null;
 let folderView = null;
 
-/** 미저장 확인을 통과해 일회성 요청을 Rust에 전달했는지 반환한다. */
-async function openRequest(req) {
-  let attempted = false;
-  await Editing.transition(() => {
-    attempted = true;
-    return req.folder ? openFolder(req) : loadDoc('open_doc', { requestId: req.requestId }, req.name);
+/** 루트 전환이 필요한 요청은 확인 전까지 Rust에 일회성 ID를 남긴다. */
+function openRequest(req, opts = {}) {
+  return Editing.exclusive(async () => {
+    const { requestId, name, folder } = req;
+    const run = async (allowRootSwitch) => folder
+      ? openFolder({requestId, allowRootSwitch})
+      : loadDoc('open_doc', {requestId, allowRootSwitch}, name, opts);
+    const oldRoot = Tabs.getRoot();
+    Tabs.suspendSession();
+    try {
+      try {
+        await run(false);
+      } catch (err) {
+        if (err.code !== 'RootSwitchRequired') throw err;
+        if (opts.sameRootOnly) {
+          P4.enqueuePending([req]);
+          return false;
+        }
+        if (!await Tabs.confirmAll()) return false;
+        await Tabs.saveSession(true);
+        await run(true);
+      }
+      if (oldRoot !== Tabs.getRoot()) {
+        const session = await invoke('session_load');
+        await Tabs.restore(session.tabs, state.doc?.rel);
+      }
+    } finally {
+      Tabs.resumeSession();
+      Tabs.saveSession();
+    }
+    return true;
   });
-  return attempted;
 }
-/** 문서 안 상대 링크: 현재 루트 안에서만 (루트 전환 불가). #fragment 유지 (SPEC §6.4, §10 P3a+ ②) */
-function openLink(href, fragment = '') {
-  const id = state.doc.docId;
-  return Editing.transition(() => loadDoc('open_link', { docId: id, href }, fragment ? `${href}#${fragment}` : href, { fragment }));
+async function openBatch(requests) {
+  if (requests.length === 0) return;
+  if (requests.length === 1) return openRequest(requests[0]);
+  await openRequest(requests[0], {newTab:true});
+  for (const request of requests.slice(1)) {
+    await openRequest(request, {newTab:true, sameRootOnly:true});
+  }
 }
-/** 트리에서 선택 */
-function openInRoot(rel, opts = {}) { return Editing.transition(() => loadDoc('open_in_root', { rel }, rel, opts)); }
 
-async function openFolder(req) {
-  const seq = ++openSeq;
+function openLink(href, fragment = '', opts = {}) {
+  const doc = state.doc;
+  return Editing.exclusive(() => {
+    if (doc !== state.doc) return false;
+    return loadDoc('open_link', { docId: doc.docId, href }, fragment ? href + '#' + fragment : href, { ...opts, fragment });
+  });
+}
+function openInRoot(rel, opts = {}) { return Editing.exclusive(() => loadDoc('open_in_root', { rel }, rel, opts)); }
+
+async function openFolder(args) {
   try {
-    const res = await invoke('open_folder', { requestId: req.requestId });
-    if (seq !== openSeq) return;
-    Editing.adopt(null);
-    $('#writing').hidden = true;
-    folderView = res;
-    if (workspaceTree?.rootGen !== res.rootGen) DocTree.setLoading(res.rootName);
-    showEmpty();
+    const res = await invoke('open_folder', args);
+    if (res.switched || !state.doc) {
+      Tabs.reset(res.rootGen);
+      state.writing = state.missing = false;
+      $('#writing').hidden = true;
+      folderView = res;
+      if (workspaceTree?.rootGen !== res.rootGen) DocTree.setLoading(res.rootName);
+      showEmpty();
+      if (typeof P5 !== 'undefined') P5.onWorkspaceCleared();
+    }
     P4.refreshSessionRecent();
-    if (typeof P5 !== 'undefined') P5.onWorkspaceCleared();
     setStatus('');
     if (state.selftest && !state.p2Case) SelfTest.onFolderOpen(res);
+    return true;
   } catch (err) {
-    if (seq === openSeq) setStatus(`폴더 열기 실패: ${errText(err)}`);
+    if (err.code === 'RootSwitchRequired') throw err;
+    setStatus('폴더 열기 실패: ' + errText(err));
+    return false;
   }
 }
 
 async function loadDoc(cmd, args, label, opts = {}) {
   const seq = ++openSeq;
-  setStatus(`여는 중… ${label}`);
+  setStatus('여는 중… ' + label);
   try {
-    const d = await invoke(cmd, args);
-    if (seq !== openSeq) return;           // 더 최근 열기 요청이 있음
-    folderView = null;
-    Editing.adopt(d);
-    $('#writing').hidden = true;   // 이전 문서의 '작성 중' 표시가 남지 않게
-    state.writing = false;
-    state.missing = false;
-    state.remoteImagesAllowed = false;
-    state.remoteBase = null;
-    if (typeof Enhance !== 'undefined') Enhance.setTailFollow(false);
-    Viewer.resetAnchor();
-    renderDoc(null, { resetDiff: true });
-    if (opts.fragment && typeof Enhance !== 'undefined') {
+    const result = await invoke(cmd, { ...args, replaceDocId: Tabs.slot(!!opts.newTab) });
+    if (seq !== openSeq) return false;
+    const doc = await Tabs.opened(result, opts);
+    if (doc === state.doc) {
+      if (state.p2Case) P2SelfTest.run(state.p2Case);
+      else if (state.selftest && !state.p11Case) SelfTest.onOpen();
+    }
+    return true;
+  } catch (err) {
+    if (err.code === 'RootSwitchRequired') throw err;
+    if (seq !== openSeq) return false;
+    state.lastError = err;
+    if (!opts.quiet) setStatus('열기 실패: ' + errText(err));
+    if (state.selftest && !state.p2Case) {
+      invoke('debug_report', { report: { phase:'open-error', code:err?.code || null, message:errText(err), hasDoc:!!state.doc } });
+    }
+    return false;
+  }
+}
+
+function showActiveDoc(d, opts = {}) {
+  folderView = null;
+  d.externalBadge = false;
+  state.writing = !!d.writing;
+  $('#writing').hidden = !state.writing;
+  state.missing = !!d.missing;
+  state.remoteImagesAllowed = !!d.remoteAllowed;
+  state.remoteBase = d.remoteBase ?? null;
+  Enhance.setTailFollow(!!d.tailFollow);
+  Viewer.resetAnchor();
+  renderDoc(null, { resetDiff:true });
+  if (opts.fragment && typeof Enhance !== 'undefined') {
       Enhance.navigateToFragment(opts.fragment, { instant: true, highlight: true });
       const targetDocId = d.docId;
       lastRenderTask.then(() => {
@@ -411,17 +470,6 @@ async function loadDoc(cmd, args, label, opts = {}) {
     if (typeof P5 !== 'undefined') P5.onDocLoaded();
     DocTree.setActive(d.rel);
     setStatus('');
-    if (state.p2Case) P2SelfTest.run(state.p2Case);
-    else if (state.selftest) SelfTest.onOpen();
-  } catch (err) {
-    if (seq !== openSeq) return;
-    state.lastError = err;
-    setStatus(`열기 실패: ${errText(err)}`);
-    if (state.selftest && !state.p2Case) {
-      invoke('debug_report', { report: { phase: 'open-error', code: err?.code || null, message: errText(err), hasDoc: !!state.doc } });
-    }
-    return false;   // 열기 실패: 뒤로/앞으로 기록 위치를 바꾸지 않는다
-  }
 }
 
 /** 본문만 교체한다 (location.reload 없음). anchor가 있으면 줄 대응표로 스크롤 복원 */
@@ -598,8 +646,28 @@ function remoteBanner(n) {
 }
 
 /* ---------- 외부 변경 (SPEC §5.3, §6.1) ---------- */
-function onExternalChange(ch) {
-  if (!state.doc || ch.docId !== state.doc.docId) return;   // 다른 문서의 늦은 이벤트
+function onExternalChange(ch, conflict = false) {
+  if (!state.doc || ch.docId !== state.doc.docId) {
+    Tabs.backgroundChange(ch, conflict);
+    return;
+  }
+  const doc = state.doc;
+  if (ch.html == null && !conflict && !Editing.dirty(doc) && !doc.saving) {
+    doc.anchor = Viewer.captureAnchor();
+    Tabs.backgroundChange(ch, false);
+    void Editing.exclusive(async () => {
+      if (doc !== state.doc || !doc.pendingExternal) return;
+      const hash = doc.diskHash;
+      await Tabs.prepare(doc);
+      if (doc !== state.doc) return;
+      state.missing = !!doc.missing;
+      if (hash !== doc.diskHash) Editing.reloadFromDisk(doc);
+      renderDoc({anchor:doc.anchor, lineMap:null});
+      P5.onDocChanged();
+    });
+    return;
+  }
+  doc.missing = false;
   // 삭제 후 재생성된 Dirty 문서는 conflict 분기로 가므로, 먼저 state.missing을 해제하고 배너를 갱신한다 (SPEC §2.7).
   const wasMissing = state.missing;
   if (ch.version > state.doc.version && wasMissing) {
@@ -619,7 +687,8 @@ function onExternalChange(ch) {
 }
 
 /* ---------- 링크 처리: WebView 안 이동은 하지 않는다 (SPEC §6.4, §10 P3a+ ②④) ---------- */
-document.addEventListener('click', (e) => {
+function handleDocLink(e) {
+  if (e.type === 'auxclick' && e.button !== 1) return;
   const a = e.target.closest('#doc a[href]');
   if (!a) return;
   e.preventDefault();
@@ -633,14 +702,16 @@ document.addEventListener('click', (e) => {
   const hashIdx = href.indexOf('#');
   const relPath = hashIdx >= 0 ? href.slice(0, hashIdx) : href;
   const fragment = hashIdx >= 0 ? href.slice(hashIdx + 1) : '';
-  if (/\.(md|markdown)$/i.test(relPath) && state.doc) openLink(relPath, fragment);
+  if (/\.(md|markdown)$/i.test(relPath) && state.doc) openLink(relPath, fragment, {newTab:mod(e) || e.button === 1});
   else if (relPath && state.doc) {
     // 그 밖의 로컬 파일은 WebView에서 열지 않고 OS 파일 탐색기에서 표시 (SPEC §6.4)
     const base = relPath.startsWith('/') ? '' : (state.doc.dirRel ? `${state.doc.dirRel}/` : '');
     const joined = relPath.startsWith('/') ? relPath.slice(1) : `${base}${relPath}`;
     invoke('reveal_path', { rel: joined }).catch((err) => setStatus(errText(err)));
   }
-});
+}
+document.addEventListener('click', handleDocLink);
+document.addEventListener('auxclick', handleDocLink);
 
 function setStatus(t) { $('#status').textContent = t; }
 function errText(err) { return err && err.message ? err.message : String(err); }
@@ -1876,6 +1947,45 @@ const SelfTest = (() => {
   return { onOpen, onFolderOpen, onChange, onMissing, onWriting };
 })();
 
+// 디버그 앱에서 실제 IPC와 CM6 상태 교체를 함께 확인한다.
+async function reportTabSelftest() {
+  const [a, b] = Tabs.all();
+  if (state.p11Case === 'restore') {
+    const checks = {restoredOrder:a?.name === 'a.md' && b?.name === 'b.md', restoredActive:state.doc === b};
+    await invoke('debug_report', {report:{phase:'p11', checks}});
+    return;
+  }
+  const checks = {twoTabs: !!a && !!b && state.doc === b};
+  try {
+    if (!checks.twoTabs) throw new Error('두 문서를 열지 못했습니다');
+    await Tabs.activate(a);
+    await Editing.toggle();
+    const original = Editor.getValue();
+    Editor.insertAtCursor('\nP11 임시 편집', original.length);
+    await Tabs.activate(b);
+    checks.otherTabClean = !Editing.dirty(b) && !Editing.isEditing();
+    await Tabs.activate(a);
+    checks.draft = Editing.isEditing() && Editor.getValue().endsWith('P11 임시 편집');
+    checks.draftPreview = $('#docBody').textContent.includes('P11 임시 편집');
+    const input = $('#editor .cm-content');
+    if (input) {
+      input.dispatchEvent(new KeyboardEvent('keydown', {
+        key:'z', code:'KeyZ', ctrlKey:state.platform !== 'macos', metaKey:state.platform === 'macos',
+        bubbles:true, cancelable:true,
+      }));
+      checks.undo = Editor.getValue() === original;
+    }
+    const again = await invoke('open_in_root', {rel:a.rel});
+    checks.duplicate = again.alreadyOpen && again.docId === a.docId;
+    await Tabs.activate(b);
+    await Tabs.saveSession();
+  } catch (err) {
+    await invoke('debug_report', {report:{phase:'p11', checks, error:errText(err)}});
+    return;
+  }
+  await invoke('debug_report', {report:{phase:'p11', checks}});
+}
+
 /* ---------- 시작 ---------- */
 (async function init() {
   $('#btnSidebar').onclick = toggleSidebar;
@@ -1891,6 +2001,7 @@ const SelfTest = (() => {
   let savedWidth = 'normal';
   try { savedWidth = localStorage.getItem('mdv.docWidth') || 'normal'; } catch {}
   applyDocWidth(DOC_WIDTHS.includes(savedWidth) ? savedWidth : 'normal');
+  Tabs.init();
   await Editing.init();
   if (typeof Enhance !== 'undefined') Enhance.init();
   if (typeof AgentTools !== 'undefined') await AgentTools.init();
@@ -1913,7 +2024,13 @@ const SelfTest = (() => {
   });
 
   // 리스너를 먼저 등록한 뒤 app_ready를 부른다: 준비 전 요청은 응답으로, 이후 요청은 이벤트로 정확히 한 번 (SPEC §8.1)
-  await listen('open://request', (ev) => openRequest(ev.payload));
+  const queued = [];
+  let batchTimer;
+  await listen('open://request', ev => {
+    queued.push(ev.payload);
+    clearTimeout(batchTimer);
+    batchTimer = setTimeout(() => void openBatch(queued.splice(0)), 20);
+  });
   await listen('workspace://tree', (ev) => {
     const tree = ev.payload;
     if (tree.rootGen < Math.max(workspaceTree?.rootGen ?? 0, folderView?.rootGen ?? 0)) return;
@@ -1923,10 +2040,14 @@ const SelfTest = (() => {
     updateEmptyMessage();
   });
   await listen('workspace://status', (ev) => setStatus(ev.payload));
-  await listen('doc://conflict', (ev) => onExternalChange(ev.payload));
+  await listen('workspace://new-documents', ({payload}) => {
+    if (payload.rootGen === Tabs.getRoot()) void Editing.exclusive(() => Tabs.openCreated(payload.paths));
+  });
+  await listen('doc://conflict', (ev) => onExternalChange(ev.payload, true));
   await listen('doc://external-change', (ev) => onExternalChange(ev.payload));
   await listen('doc://status', (ev) => { if (state.doc && ev.payload.docId === state.doc.docId) setStatus(ev.payload.message); });
   await listen('doc://missing', (ev) => {
+    Tabs.flag(ev.payload.docId, 'missing', true);
     if (!state.doc || ev.payload.docId !== state.doc.docId) return;
     state.missing = true;
     const anchor = Viewer.captureAnchor();
@@ -1934,6 +2055,7 @@ const SelfTest = (() => {
     if (state.selftest && !state.p2Case) SelfTest.onMissing();
   });
   await listen('doc://writing', (ev) => {
+    Tabs.flag(ev.payload.docId, 'writing', !!ev.payload.active);
     if (state.doc && ev.payload.docId === state.doc.docId) {
       state.writing = !!ev.payload.active;
       $('#writing').hidden = !state.writing;
@@ -1950,6 +2072,7 @@ const SelfTest = (() => {
   state.platform = info.platform;
   state.selftest = info.selftest;
   state.p2Case = info.p2Case;
+  state.p11Case = info.p11Case;
   if (info.recoveries.length) {
     const lines = info.recoveries.map((r) => `${r.date} — ${r.name}`).join('\n');
     Editing.ask('복구 사본', lines, [['reveal', '최근 복구 사본 보기'], ['', '확인']]).then((ans) => {
@@ -1963,9 +2086,7 @@ const SelfTest = (() => {
     await P4.initSession(hasExplicit);
   }
   if (hasExplicit) {
-    if (info.pending.length > 1 && typeof P4 !== 'undefined') {
-      P4.enqueuePending(info.pending.slice(1));
-    }
-    openRequest(info.pending[0]);
+    await openBatch(info.pending);
+    if (state.p11Case) await reportTabSelftest();
   }
 })();

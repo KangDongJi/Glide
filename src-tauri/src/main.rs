@@ -20,13 +20,16 @@ mod render;
 mod search;
 mod session;
 mod state;
+mod tabs;
 mod task;
 mod timeline;
 mod tree;
 mod watcher;
 
 use state::AppState;
-use tauri::{DragDropEvent, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{DragDropEvent, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+#[cfg(target_os = "macos")]
+use tauri::RunEvent;
 
 fn main() {
     let builder = tauri::Builder::default();
@@ -78,6 +81,8 @@ fn main() {
             timeline::timeline_diff,
             timeline::timeline_text,
             task::toggle_task,
+            tabs::close_doc,
+            tabs::activate_doc,
             commands::print_doc,
             search::search_workspace,
             search::cancel_search,

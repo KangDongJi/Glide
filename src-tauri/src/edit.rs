@@ -1,6 +1,6 @@
 //! 편집 IPC. 파일 저장·감시 재검사는 같은 문서의 잠금을 공유한다.
 use crate::{
-    commands::{CmdError, DocLoaded},
+    commands::{CmdError, Opened, TabSlot},
     fileio, paste, render, save,
     state::{AppState, DocSession, InfoPolicy},
 };
@@ -294,7 +294,7 @@ pub(crate) fn checkpoint(_step: u8) {
 pub async fn save_doc_as(
     app: AppHandle, state: State<'_, AppState>, doc_id: u64, rev: u64,
     text: String, options: Option<save::Options>,
-) -> save::Result<DocLoaded> {
+) -> save::Result<Option<Opened>> {
     let (root, doc) = session(&app, doc_id)?;
     let name = doc.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let options = options.unwrap_or_default();
@@ -341,7 +341,10 @@ pub async fn save_doc_as(
         })?;
         Ok(dest.canonicalize()?)
     }).await?;
-    crate::commands::load(&app, path, true, &state).await
+    let in_active_root = state.0.lock().unwrap().root.as_deref()
+        .is_some_and(|root| crate::paths::is_within(root, &path));
+    if !in_active_root { return Ok(None); }
+    crate::commands::load(&app, path, TabSlot::SaveAs(doc_id), &state).await.map(Some)
 }
 
 #[derive(Serialize)]

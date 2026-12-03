@@ -34,6 +34,8 @@
     "allow-timeline-diff",
     "allow-timeline-text",
     "allow-toggle-task",
+    "allow-close-doc",
+    "allow-activate-doc",
     "allow-print-doc",
     "allow-search-workspace",
     "allow-cancel-search",

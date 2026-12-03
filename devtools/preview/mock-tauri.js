@@ -28,6 +28,20 @@
   };
   const handlers = {};
   let docId = 0;
+  let nextDocId = 0;
+  let activeId = null;
+  const tabs = new Map();
+  function select(id) {
+    const tab = tabs.get(id);
+    if (!tab) return false;
+    docId = id;
+    disk = tab.disk;
+    history = tab.history;
+    docVersion = tab.version;
+    current = disk.rel;
+    return true;
+  }
+  function saveVersion() { tabs.get(docId).version = docVersion; }
   let docVersion = 0;
   let current = 'docs/architecture.md';
   let workspace = tree;
@@ -81,24 +95,33 @@
   }
   const emit = (event, payload) => handlers[event] && handlers[event]({ payload });
 
-  function loaded(rel) {
+  function loaded(rel, replaceDocId) {
+    const existing = [...tabs.values()].find(tab => tab.disk.rel === rel);
+    if (existing) return {docId:existing.disk.docId, alreadyOpen:true};
+    const replacedDocId = tabs.has(replaceDocId) ? replaceDocId : null;
+    if (tabs.size >= 20 && !replacedDocId) throw {code:'TabLimit', message:'탭을 닫아 주세요'};
+    if (replacedDocId) tabs.delete(replacedDocId);
     const s = byRel[rel] || byRel['docs/architecture.md'];
     current = byRel[rel] ? rel : 'docs/architecture.md';
-    docId += 1;
+    docId = ++nextDocId;
     docVersion = 0;
     const parts = current.split('/');
     disk = {
-      docId, name: parts[parts.length - 1], rel: current, dirRel: parts.slice(0, -1).join('/'),
+      docId, rootGen:workspace.rootGen, replacedDocId,
+      name: parts[parts.length - 1], rel: current, dirRel: parts.slice(0, -1).join('/'),
       grant: 'preview', html: s.html, frontmatter: s.frontmatter, diskHash: 'h' + docId,
       text: s.text, textInfo: { ...s.textInfo }, lineCount: s.lineCount,
     };
     history = [];
     record('open');
+    tabs.set(docId, {disk, history, version:docVersion});
+    activeId = docId;
     return { ...disk };
   }
 
   const params = new URLSearchParams(location.search);
   async function invoke(cmd, args = {}) {
+    select(args.docId ?? activeId);
     switch (cmd) {
       case 'app_ready':
         return {
@@ -110,25 +133,43 @@
         if (!openRequests.has(args.requestId)) throw { message: '이미 사용한 열기 요청입니다' };
         current = openRequests.get(args.requestId);
         openRequests.delete(args.requestId);
-        workspace = { ...tree, rootGen: workspace.rootGen + 1 };
+        if (workspace.rootName !== tree.rootName && args.allowRootSwitch === false) {
+          openRequests.set(args.requestId, current);
+          throw {code:'RootSwitchRequired', message:'작업 폴더를 바꿔야 합니다'};
+        }
+        if (workspace.rootName !== tree.rootName) {
+          workspace = {...tree, rootGen:workspace.rootGen + 1};
+          tabs.clear(); activeId = null;
+        }
         setTimeout(() => emit('workspace://tree', workspace), 0);
-        return loaded(current);
+        return loaded(current, args.replaceDocId);
+      case 'close_doc':
+        tabs.delete(args.docId);
+        if (activeId === args.docId) activeId = null;
+        return null;
+      case 'activate_doc':
+        if (!tabs.has(args.docId)) throw {code:'NotFound', message:'이미 닫힌 문서입니다'};
+        activeId = docId;
+        return {docId, version:docVersion, writing:false, missing:false, diskHash:disk.diskHash,
+          text:args.render ? disk.text : null, textInfo:disk.textInfo, html:args.render ? disk.html : null,
+          frontmatter:disk.frontmatter, lineMap:null};
       case 'open_folder': {
         const empty = params.get('folder') === 'empty';
         workspace = { ...tree, rootName: empty ? '빈 폴더' : tree.rootName, rootGen: workspace.rootGen + 1, nodes: empty ? [] : tree.nodes };
         const snapshot = workspace;
         setTimeout(() => emit('workspace://tree', snapshot), 240);
-        return { rootName: snapshot.rootName, rootGen: snapshot.rootGen };
+        tabs.clear(); activeId = null;
+        return { rootName: snapshot.rootName, rootGen: snapshot.rootGen, switched:true };
       }
       case 'open_in_root':
-        return loaded(args.rel);
+        return loaded(args.rel, args.replaceDocId);
       case 'open_link': {
         const href = String(args.href || '');
         const base = href.startsWith('/') ? [] : current.split('/').slice(0, -1);
         for (const seg of (href.startsWith('/') ? href.slice(1) : href).split('/')) {
           if (seg === '..') base.pop(); else if (seg && seg !== '.') base.push(seg);
         }
-        return loaded(base.join('/'));
+        return loaded(base.join('/'), args.replaceDocId);
       }
       case 'render_preview':
         return {
@@ -137,11 +178,14 @@
           html: renderSample(args.text),
           frontmatter: byRel[current].frontmatter,
         };
+      case 'save_doc_as':
+        return null;
       case 'save_doc':
         docVersion += 1;
         disk.text = args.text;
         disk.html = renderSample(disk.text);
         disk.diskHash = 'saved-' + docVersion;
+        saveVersion();
         record('self');
         return {
           docId: args.docId, rev: args.rev, diskHash: disk.diskHash,
@@ -178,6 +222,7 @@
         disk.text = lines.join('\n');
         disk.html = renderSample(disk.text);
         disk.diskHash = 'saved-' + (++docVersion);
+        saveVersion();
         record('self');
         return {...disk, version: docVersion, modifiedAt: Date.now() / 1000};
       }
@@ -262,7 +307,7 @@
         byRel[rel] = { html: '', frontmatter: null, text: '', lineCount: 0, textInfo: samples[0].textInfo };
         target.push({ name, rel, dir: false });
         emit('workspace://tree', workspace);
-        return loaded(rel);
+        return loaded(rel, args.replaceDocId);
       }
       case 'session_load':
         return { ...sessionPatch, recent, hasLastDoc: false, hasLastRoot: false, anchors: {} };

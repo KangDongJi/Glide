@@ -13,7 +13,13 @@ P01~P08의 MVP 기능이 구현되어 있다. Windows 디버그 검증에서 셸
 
 ## P09·P10 구현과 수용 시험
 
-P09 변경 기록·읽기 체크박스·외부 편집기와 P10 플로차트 탐색을 구현했다. 두 단계의 빌드 및 플랫폼별 수용 시험은 아직 실행하지 않았다.
+P09 변경 기록·읽기 체크박스·외부 편집기와 P10 플로차트 탐색을 구현했다. P09·P10의 기능별 플랫폼 수용 시험은 아직 실행하지 않았다.
+
+## P11 문서 탭
+
+한 작업 폴더의 여러 문서 사이에서 편집 상태를 전환하고, 폴더별 열린 문서와 앵커를 복원한다. 배경 문서의 재검사는 파일별로 합치고 활성 문서를 우선한다.
+
+Windows 디버그 빌드에서 P11 핵심 8/8, P02 기본 14/14, P03 15/15, P07 9/9를 확인했다. Rust 단위 시험은 90개 통과, 원격 네트워크 시험 1개 제외다. P11의 20탭 응답 시간·5MB 초과 편집 상태와 macOS 단축키는 실측이 남아 있다.
 
 ## UI 구조 개선 (2026-12-03)
 
@@ -63,6 +69,7 @@ P09 변경 기록·읽기 체크박스·외부 편집기와 P10 플로차트 탐
 | P08 문서 연결·내보내기 | [p5_acceptance.py](../scripts/p5_acceptance.py) |
 | P09 에이전트 문서 도구 | [P09 완료 기준](../SPEC.md#149-완료-기준), 체크박스 확인용 [security.md](../fixtures/p1a/workspace/security.md)의 복사본 |
 | P10 플로차트 도구 | [flowchart.md](../fixtures/p10/flowchart.md)의 기대값과 [P10 완료 기준](../SPEC.md#149-완료-기준) |
+| P11 문서 탭 | [p11_acceptance.py](../scripts/p11_acceptance.py), [P11 전체 완료 기준](../SPEC.md#149-완료-기준) |
 
 - macOS에서 백그라운드 앱의 `requestAnimationFrame`이 지연되면 P04 입력 지연·미니맵 보고서에 영향을 줄 수 있다. 시험 창이 전면에 있는 상태에서 재실행한다.
 - 테스트용 세션과 복구 사본은 자체 보고서 모드에서 `MDV_SELFTEST_DATA`로 지정한 경로를 사용한다. 평소 사용하는 문서와 설정을 시험에 사용하지 않는다.
@@ -80,5 +87,6 @@ P09 변경 기록·읽기 체크박스·외부 편집기와 P10 플로차트 탐
 | 다이어그램·Git 변경·내보내기 | `erd.rs`, `gitdiff.rs`, `export.rs`, `ui/diagram.js`, `ui/erd.js` |
 | P09 변경 기록·체크박스·외부 편집기 | `timeline.rs`, `task.rs`, `external_editor.rs`, `ui/agent-tools.js` |
 | P10 플로차트 도구 | `ui/diagram.js`, `ui/flowchart.js` |
+| P11 문서 탭 | `tabs.rs`, `session.rs`, `watcher.rs`, `ui/tabs.js` |
 
 Rust 파일은 `src-tauri/src/`에 있다. 새 IPC 명령은 `build.rs`, `main.rs`, `capabilities/main.json`, 미리보기 모의 API에 함께 등록한다.

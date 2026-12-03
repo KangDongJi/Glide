@@ -29,15 +29,32 @@ const Editing = (() => {
     return modalQueue;
   }
 
-  function adopt(d) {
+  function suspend() {
+    const d = state.doc;
+    if (!d) return;
+    d.editorState = mounted ? Editor.snapshot() : d.editorState;
+    if (dirty(d) && Editor.snapshotText(d.editorState, d.text) !== d.previewText) {
+      d.html = null;
+      d.frontmatter = null;
+    }
+    d.editVisible = visible;
+    d.scrollSync = sync;
+  }
+
+  function adopt(d, restore = false) {
+    const inheritMode = visible;
+    suspend();
     clearTimeout(previewTimer);
-    Editor.dispose();
+    if (!d) Editor.dispose();
     mounted = false;
+    scrollOwner = null;
     $('#findBar').hidden = true;
     state.doc = d;
     renderSaveError();
-    if (d) Object.assign(d,{rev:0,savedRev:0,version:0,baseText:d.text,previewText:d.text,conflict:null,confirmOverwrite:false});
-    visible = visible && !!d && !d.textInfo.readOnly;
+    if (d && !restore) Object.assign(d,{rev:0,savedRev:0,version:0,baseText:d.text,previewText:d.text,conflict:null,confirmOverwrite:false});
+    visible = !!d && !d.textInfo.readOnly && (restore ? !!d.editVisible : inheritMode);
+    sync = d?.scrollSync ?? true;
+    $('#btnSync').setAttribute('aria-pressed', String(sync));
     if (visible) syncMode(d, true).catch(e => { if (state.doc === d) setStatus(errText(e)); });
     display();
   }
@@ -61,11 +78,12 @@ const Editing = (() => {
     } else if (editBtn.dataset.baseTitle) editBtn.title = editBtn.dataset.baseTitle;
     $('#btnSave').disabled = !d;
     $('#btnSync').hidden = !visible;
-    if (visible && !mounted) { Editor.setValue(d.text); mounted = true; }
+    if (visible && !mounted) { Editor.setValue(d.text, d.editorState); mounted = true; }
     refresh();
   }
   function dirty(d) { return d.rev !== d.savedRev; }
-  function value(d) { return mounted && state.doc === d ? Editor.getValue() : d.text; }
+  function value(d) { return mounted && state.doc === d ? Editor.getValue() : Editor.snapshotText(d.editorState, d.text); }
+  function open(d) { return state.doc === d || Tabs.contains(d); }
   function refresh() {
     const d = state.doc;
     $('#btnConflict').hidden = !d?.conflict;
@@ -82,6 +100,7 @@ const Editing = (() => {
       document.title = d.name + ' — md-viewer';
     }
     if (typeof AgentTools !== 'undefined') AgentTools.refresh();
+    Tabs.render();
   }
   function syncMode(d, editing) {
     const task = (d.modeUpdate ?? Promise.resolve()).catch(() => {}).then(
@@ -146,9 +165,13 @@ const Editing = (() => {
   }
 
   function applySaved(d, result, text) {
-    if (state.doc !== d || result.docId !== d.docId || result.rev < d.savedRev) return;
+    if (!open(d) || result.docId !== d.docId || result.rev < d.savedRev) return;
     d.savedRev = result.rev;
     if (result.version >= d.version) {
+      if (d !== state.doc && d.previewText !== text) {
+        d.html = null;
+        d.frontmatter = null;
+      }
       d.version = result.version;
       d.diskHash = result.diskHash;
       d.textInfo = result.textInfo;
@@ -159,8 +182,10 @@ const Editing = (() => {
       d.confirmOverwrite = false;
       d.conflict = null;
     }
-    refresh();
-    renderStatusbar();
+    if (state.doc === d) {
+      refresh();
+      renderStatusbar();
+    } else Tabs.render();
   }
 
   function renderSaveError() {
@@ -180,27 +205,31 @@ const Editing = (() => {
     if (d.confirmOverwrite && !job.as &&
       await ask('외부 변경을 덮어쓸까요?', d.name, [['yes','내 변경 저장'],['','취소']]) !== 'yes') return false;
     const {text,rev,as,options} = job;
-    while (d === state.doc) {
+    while (open(d)) {
       try {
         const args = {docId:d.docId,rev,text,baseHash:d.diskHash,options};
         const saved = await invoke(as ? 'save_doc_as' : 'save_doc',args);
-        if (d !== state.doc) return false;
+        if (!open(d)) return false;
         if (as) {
-          adopt(saved);
-          saved.savedHere = true;
-          renderDoc(null);
-          DocTree.setActive(saved.rel);
-          if (typeof P5 !== 'undefined') P5.onDocLoaded();
+          if (saved) await Tabs.savedAs(d, saved);
+          else if (d === state.doc) setStatus('다른 작업 폴더에 저장했습니다');
         } else {
           d.savedHere = true;
           d.saveError = null;
           applySaved(d,saved,text);
-          renderSaveError();
-          if (typeof P5 !== 'undefined') P5.onDocSaved();
+          if (d === state.doc) {
+            renderSaveError();
+            if (typeof P5 !== 'undefined') P5.onDocSaved();
+          }
         }
         return true;
       } catch (e) {
-        if (d !== state.doc) return false;
+        if (!open(d)) return false;
+        if (d !== state.doc) {
+          d.saveError = errText(e);
+          Tabs.render();
+          return false;
+        }
         if (e.code === 'Cancelled') return false;
         if (e.code === 'EncodingUnrepresentable') {
           if (await ask('원본 인코딩을 UTF-8로 바꿀까요?',e.message,[['yes','UTF-8로 변환해 저장'],['','취소']]) !== 'yes') return false;
@@ -223,10 +252,9 @@ const Editing = (() => {
     }
     return false;
   }
-  function save(as = false, options = {utf8:false,eol:null}) {
-    const d = state.doc;
+  function save(as = false, options = {utf8:false,eol:null}, d = state.doc) {
     if (!d) return Promise.resolve(false);
-    if (d.taskToggle) return d.taskToggle.then(() => d === state.doc && save(as, options));
+    if (d.taskToggle) return d.taskToggle.then(() => open(d) && save(as, options, d));
     const job = {rev:d.rev,text:value(d),as,options};
     const done = new Promise(resolve => job.finish = resolve);
     if (d.pendingSave) d.pendingSave.finish(false);
@@ -240,19 +268,25 @@ const Editing = (() => {
           d.pendingSave = null;
           try { next.finish(await store(d,next)); }
           catch(e) {
-            if (d === state.doc) {
-              d.saveError = errText(e);
-              renderSaveError();
-            }
+            d.saveError = errText(e);
+            if (d === state.doc) renderSaveError();
             next.finish(false);
           }
         }
         d.saving = null;
         if (d === state.doc) refresh();
+        else Tabs.render();
       })();
       refresh();
     }
     return done;
+  }
+
+  function reloadFromDisk(d) {
+    if (state.doc !== d || !mounted) return;
+    const line = Editor.getTopLine();
+    Editor.setValue(d.text);
+    Editor.revealLine(line);
   }
 
   function applyTask(d, saved) {
@@ -463,7 +497,9 @@ const Editing = (() => {
     },true);
     await T.window.getCurrentWindow().onCloseRequested(e => {
       e.preventDefault();
-      transition(() => T.window.getCurrentWindow().destroy(),true);
+      exclusive(async () => {
+        if (await Tabs.confirmAll(true)) await T.window.getCurrentWindow().destroy();
+      });
     });
     initFind();
     document.addEventListener('keydown',e => {
@@ -545,5 +581,5 @@ const Editing = (() => {
     $('#findText').oninput = () => { index = -1; find(1); };
     $('#findClose').onclick = () => { $('#findBar').hidden = true; clearFindHighlights(); };
   }
-  return {init,adopt,refresh,toggle,save,external,transition,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,preview,isEditing:()=>visible,toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
+  return {init,adopt,refresh,toggle,save,external,transition,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,preview,isEditing:()=>visible,toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
 })();
