@@ -2,12 +2,12 @@
 
 이 저장소는 Rust(Tauri 2) 기반 Markdown 뷰어·에디터 `md-viewer`다. 작업을 시작하기 전에 아래 두 문서를 먼저 읽는다.
 
-1. `docs/HANDOFF.md` — 현재 진행 상태, 다음 작업, 알려진 함정
-2. `SPEC.md` — 기획·설계 기준(v3.2). 구현은 스펙의 절 번호(§)를 근거로 한다
+1. `docs/HANDOFF.md` — 구현·검증 상태, 수용 시험과 코드 위치
+2. `SPEC.md` — 현행 설계 및 인터페이스 기준. 구현은 스펙의 절 번호(§)를 근거로 한다
 
 ## 원칙
-- **스펙이 기준이다.** 스펙과 다르게 구현해야 하면 코드보다 먼저 `SPEC.md`를 고치고, §12 변경 이력에 이유를 남긴다.
-- **npm/Node를 쓰지 않는다.** UI는 `ui/`의 정적 HTML/CSS/JS다. 외부 라이브러리는 `ui/vendor/`에 내려받아 넣고 `ui/vendor/VENDOR.md`에 출처·버전·SHA-256을 기록한다(P03부터 해당).
+- **스펙이 기준이다.** 스펙과 다르게 구현해야 하면 코드보다 먼저 `SPEC.md`를 고치고, [별도 이력 파일](docs/history/CHANGELOG.md)에 이유를 남긴다.
+- **npm/Node를 쓰지 않는다.** UI는 `ui/`의 정적 HTML/CSS/JS다. 외부 라이브러리는 `ui/vendor/`에 내려받아 넣고 `ui/vendor/VENDOR.md`에 출처·버전·SHA-256을 기록한다.
 - **보안 경계를 지킨다** (SPEC §2.4, §2.6):
   - 파일 접근은 `src-tauri/src/paths.rs` 정책을 거치는 자체 명령으로만 한다. `tauri-plugin-fs`를 추가하지 않는다.
   - 새 명령은 `build.rs`의 `AppManifest` 목록, `main.rs`의 `generate_handler!`, `capabilities/main.json`, `devtools/preview/mock-tauri.js` 네 곳에 모두 등록한다.
@@ -16,14 +16,19 @@
 - **UI 문구와 주석은 한국어**로 쓴다.
 - 완료를 주장하기 전에 아래 검증을 실제로 돌리고, 결과를 숨기지 않는다.
 
-## 빌드·검증 명령 (macOS)
+## 빌드·검증
+
+저장소 루트에서 실행한다.
+
 ```bash
-. "$HOME/.cargo/env"
-cd src-tauri && cargo test                                  # 단위·골든 테스트
-cd src-tauri && cargo tauri build --debug --bundles app     # 디버그 .app
-python3 -I scripts/p1b_acceptance.py                        # P02 수용 시험 (현재 현황은 docs/HANDOFF.md 참고)
+cargo test --manifest-path src-tauri/Cargo.toml
+(cd src-tauri && cargo tauri build --debug --bundles app)  # macOS
+python3 -I scripts/p1b_acceptance.py
 ```
-- 렌더링 출력이 의도적으로 바뀌면 `UPDATE_GOLDEN=1 cargo test golden` 후 `src-tauri/tests/render/*.html` 변경을 직접 검토한다.
+
+Windows는 `src-tauri`에서 `cargo tauri build --debug --no-bundle`로 빌드한 뒤 저장소 루트에서 `python -I scripts/p1b_acceptance.py`를 실행한다. [단계별 수용 시험](docs/HANDOFF.md#수용-시험)
+
+- 렌더링 출력을 의도적으로 바꿨다면 macOS에서 `UPDATE_GOLDEN=1 cargo test --manifest-path src-tauri/Cargo.toml golden`을 실행하고 `src-tauri/tests/render/*.html`을 직접 검토한다.
 - 앱 UI 검증은 **디버그 빌드 전용 자체 보고서**로 한다: 환경 변수 `MDV_SELFTEST=<json 경로>`로 실행하면 UI가 렌더링 결과를 JSON으로 기록한다(`ui/app.js`의 `SelfTest`). 화면 캡처 권한이 없어도 된다.
   ```bash
   open -n --env MDV_SELFTEST="$TMPDIR/r.json" -a src-tauri/target/debug/bundle/macos/md-viewer.app fixtures/p1a/workspace/security.md

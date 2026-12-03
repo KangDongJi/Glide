@@ -13,7 +13,7 @@ npm·Node를 쓰지 않고 공식 배포본을 내려받아 `ui/vendor/`에 고�
 | KaTeX (JS) | `katex/katex.min.js` | `0.19.1` | `https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js` | 273,081 | `fa140498b8cfc8302cbe5e7cb1bdbc1f952bc38b3fa258ede09e73edbf9a74bc` | MIT (`katex/LICENSE`) |
 | KaTeX (CSS) | `katex/katex.min.css` | `0.19.1` | `https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css` | 24,793 | `00e0b094171b07f58422075f469b4feac2b2f7bce1aeec943c08da4d697f4dcf` | MIT (`katex/LICENSE`) |
 
-- **Mermaid 보안 패치 근거 (SPEC §13 #3)**: `GHSA-7rqq-prvp-x9jh`(CVE-2025-54881)은 `11.10.0`에서 수정되었고, 후속 공지(`GHSA-rhh3-jpg6-66xh` 등 9건)가 `11.15.0`·`11.16.1`에서 수정되어 11.x 최신 안정판 `11.17.2`로 고정했다.
+크기와 해시는 저장소에 기록한 원본 바이트 기준이다. Git이 텍스트 파일의 LF를 CRLF로 바꾸는 체크아웃에서는 원본 Git 블롭과 비교한다.
 
 ## KaTeX 폰트 (`katex@0.19.1`, `woff2` 20종)
 
