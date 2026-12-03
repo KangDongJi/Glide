@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>md-viewer</title>
+<title>MarkGlide</title>
 <!-- 내장 라이브러리 (SPEC §1.2, 오프라인) -->
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
 <link rel="stylesheet" href="app.css">
@@ -67,7 +67,7 @@
     <button id="btnForward" class="icon-btn" title="앞으로 (Alt+→)" aria-label="앞으로" disabled><svg aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
     <div class="tb-title">
       <span class="crumb" id="docCrumb"></span>
-      <span class="title" id="docTitle">md-viewer</span>
+      <span class="title" id="docTitle">MarkGlide</span>
       <span class="save-state" id="saveState" role="status"></span>
       <span class="writing" id="writing" hidden>외부에서 작성 중</span>
     </div>
@@ -129,6 +129,7 @@
         <template id="emptyTemplate">
           <div class="empty">
             <img class="empty-logo" src="icon.png" alt="" width="48" height="48">
+            <p id="emptyProductDescription">기술 문서를 읽고 편집하는 마크다운 앱</p>
             <p id="emptyMessage" role="status"></p>
             <div class="empty-actions">
               <button id="emptyOpen" class="pill primary">파일 열기</button>

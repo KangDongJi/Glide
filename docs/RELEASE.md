@@ -16,7 +16,7 @@
 배포 빌드에서 `APPLE_SIGNING_IDENTITY`에 Developer ID Application 인증서를 지정한다. Apple 공증 자격 증명은 `APPLE_ID`·`APPLE_PASSWORD`(앱 전용 암호)·`APPLE_TEAM_ID` 또는 `APPLE_API_KEY`·`APPLE_API_ISSUER`·`APPLE_API_KEY_PATH` 세트를 사용한다. [Tauri macOS 서명·공증 안내](https://v2.tauri.app/distribute/sign/macos/)
 
 ```bash
-app=src-tauri/target/release/bundle/macos/md-viewer.app
+app=src-tauri/target/release/bundle/macos/MarkGlide.app
 codesign --verify --deep --strict --verbose=2 "$app"
 spctl --assess --type execute --verbose "$app"
 xcrun stapler validate "$app"
@@ -27,6 +27,8 @@ Gatekeeper가 켜진 새 환경에 DMG로 설치하고 앱 최초 실행, `.md`�
 ## Windows
 
 NSIS 기본 설치는 현재 사용자 범위이며 설치 UI는 한국어와 영어를 제공한다. 두 번째 실행은 인수를 기존 창으로 전달한다. `.md`·`.markdown` 파일 연결에는 `tauri.windows.conf.json`의 전용 ProgID `dev.mdviewer.desktop.Markdown`을 사용한다. 기본 앱은 사용자가 선택한다.
+
+기존 `md-viewer` 설치본에서 전환할 때는 앱 데이터 삭제 옵션을 해제하고 이전 설치본을 제거한 뒤 MarkGlide를 설치한다. NSIS의 설치 경로와 제거 등록 키는 제품 이름으로 구분되며, 기존 설정을 읽는 앱 데이터 경로는 같은 번들 식별자를 사용한다.
 
 ```powershell
 Push-Location src-tauri

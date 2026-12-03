@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "md-viewer",
+  "productName": "MarkGlide",
   "version": "0.1.0",
   "identifier": "dev.mdviewer.desktop",
   "build": {

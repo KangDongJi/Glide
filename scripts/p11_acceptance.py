@@ -54,7 +54,7 @@ def main():
     exe = (
         repo / "src-tauri/target/debug/md-viewer.exe"
         if os.name == "nt"
-        else repo / "src-tauri/target/debug/bundle/macos/md-viewer.app/Contents/MacOS/md-viewer"
+        else repo / "src-tauri/target/debug/bundle/macos/MarkGlide.app/Contents/MacOS/md-viewer"
     )
     if not exe.is_file():
         raise SystemExit(f"디버그 앱이 없습니다: {exe}")

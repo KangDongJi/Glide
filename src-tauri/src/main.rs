@@ -104,7 +104,7 @@ fn main() {
             let dev_url = app.config().build.dev_url.clone();
             let saved_bounds = session::load_window_bounds(app.handle());
             let mut wb = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("md-viewer")
+                .title(app.package_info().name.as_str())
                 .inner_size(
                     saved_bounds.as_ref().map_or(1200.0, |b| b.width as f64),
                     saved_bounds.as_ref().map_or(800.0, |b| b.height as f64),

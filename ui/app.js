@@ -1,10 +1,11 @@
-// md-viewer 뷰어와 편집 UI. npm 없이 window.__TAURI__ 사용 (withGlobalTauri).
+// MarkGlide 뷰어와 편집 UI. npm 없이 window.__TAURI__ 사용 (withGlobalTauri).
 'use strict';
 
 const T = window.__TAURI__;
 const invoke = T.core.invoke;
 const listen = T.event.listen;
 const $ = (s) => document.querySelector(s);
+const APP_NAME = document.title;
 
 const state = {
   localBase: '',
@@ -543,6 +544,7 @@ function renderDoc(anchorInfo, opts = {}) {
 function updateEmptyMessage() {
   const message = $('#emptyMessage');
   if (!message) return;
+  $('#emptyProductDescription').hidden = !!folderView;
   if (!folderView) {
     message.textContent = 'Markdown 파일이나 폴더를 열거나 창으로 끌어다 놓으세요.';
   } else if (workspaceTree?.rootGen !== folderView.rootGen) {
@@ -553,9 +555,9 @@ function updateEmptyMessage() {
 }
 
 function showEmpty() {
-  $('#docTitle').textContent = 'md-viewer';
+  $('#docTitle').textContent = APP_NAME;
   $('#docCrumb').textContent = '';
-  document.title = 'md-viewer';
+  document.title = APP_NAME;
   $('#docBanners').replaceChildren();
   $('#docMeta').replaceChildren();
   $('#docBody').replaceChildren($('#emptyTemplate').content.cloneNode(true));

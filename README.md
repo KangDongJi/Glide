@@ -1,6 +1,6 @@
-# md-viewer
+# MarkGlide
 
-<img src="packaging/icon/icon-256.png" width="96" alt="md-viewer 아이콘" align="right">
+<img src="packaging/icon/icon-256.png" width="96" alt="MarkGlide 아이콘" align="right">
 
 Rust(Tauri 2)로 만든 초경량 Markdown 뷰어·에디터입니다. 개발 기술서, 아키텍처 설계서, AI 에이전트가 **지금 작성 중인** `.md`를 빠르게 열고, 외부에서 바뀌는 내용을 읽던 위치에서 확인하며, 원본 형식을 유지해 편집할 수 있습니다.
 

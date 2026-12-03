@@ -63,7 +63,7 @@ Windows 디버그 빌드에서 P11 핵심 8/8, P02 기본 14/14, P03 15/15, P07 
 
 ## 수용 시험
 
-디버그 앱을 먼저 빌드하고 GUI 세션에서 저장소 루트를 기준으로 실행한다. macOS 스크립트는 `src-tauri/target/debug/bundle/macos/md-viewer.app`을, Windows 스크립트는 `src-tauri/target/debug/md-viewer.exe`를 사용한다.
+디버그 앱을 먼저 빌드하고 GUI 세션에서 저장소 루트를 기준으로 실행한다. macOS 스크립트는 `src-tauri/target/debug/bundle/macos/MarkGlide.app`을, Windows 스크립트는 `src-tauri/target/debug/md-viewer.exe`를 사용한다.
 
 | 단계 | 실행 대상 |
 |---|---|

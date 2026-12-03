@@ -99,7 +99,7 @@ const Editing = (() => {
     if (d) {
       $('#docTitle').textContent = d.name;
       $('#docCrumb').textContent = d.dirRel ? `${d.dirRel.split('/').join(' / ')} /` : '';
-      document.title = d.name + ' — md-viewer';
+      document.title = `${d.name} — ${APP_NAME}`;
     }
     if (typeof AgentTools !== 'undefined') AgentTools.refresh();
     Tabs.render();

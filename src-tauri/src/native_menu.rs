@@ -65,13 +65,14 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 
     #[cfg(target_os = "macos")]
     let menu = {
-        let quit = item(app, "quit", "md-viewer 종료", true, "Cmd+Q")?;
-        let application = SubmenuBuilder::new(app, "md-viewer")
-            .about_with_text("md-viewer 정보", None)
+        let name = app.package_info().name.as_str();
+        let quit = item(app, "quit", &format!("{name} 종료"), true, "Cmd+Q")?;
+        let application = SubmenuBuilder::new(app, name)
+            .about_with_text(format!("{name} 정보"), None)
             .separator()
             .services_with_text("서비스")
             .separator()
-            .hide_with_text("md-viewer 숨기기")
+            .hide_with_text(format!("{name} 숨기기"))
             .hide_others_with_text("다른 앱 숨기기")
             .separator()
             .item(&quit)

@@ -285,7 +285,7 @@
         return { available: false, status: 'unavailable', added: [], modified: [], deleted: [] };
       case 'prepare_export_html':
         return {
-          html: `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${String(args.title || 'md-viewer')}</title></head><body><article class="doc">${String(args.bodyHtml || '')}</article></body></html>`,
+          html: `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${String(args.title || 'MarkGlide')}</title></head><body><article class="doc">${String(args.bodyHtml || '')}</article></body></html>`,
           embeddedImages: 0,
           skippedImages: 0,
         };

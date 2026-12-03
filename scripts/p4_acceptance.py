@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 APP_BIN = ROOT / (
     "src-tauri/target/debug/md-viewer.exe"
     if os.name == "nt"
-    else "src-tauri/target/debug/bundle/macos/md-viewer.app/Contents/MacOS/md-viewer"
+    else "src-tauri/target/debug/bundle/macos/MarkGlide.app/Contents/MacOS/md-viewer"
 )
 REPORT = Path(tempfile.gettempdir()) / f"mdv-p4-report-{os.getpid()}.json"
 
