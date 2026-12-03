@@ -164,7 +164,10 @@ html,body{margin:0;height:100%;background:var(--shell-bg);color:var(--doc-text);
 ::selection{background:var(--doc-selection)}
 ::highlight(mdv-find){background-color:var(--doc-find-match);color:var(--doc-text)}
 ::highlight(mdv-find-current){background-color:var(--doc-find-current);color:var(--doc-text)}
-.app{display:grid;grid-template-rows:auto 1fr auto;height:100vh}
+.app{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;height:100vh}
+.app>.doc-tabs{grid-row:2}
+.app>.layout{grid-row:3}
+.app>.statusbar{grid-row:4}
 .muted{color:var(--doc-text-muted)}
 .spacer{flex:1}
 [hidden]{display:none!important}
@@ -448,8 +451,8 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 
 /* 우측 패널: 목차·미니맵 (셸 층, SPEC §3.3) */
 .right-panel{grid-area:right;background:var(--shell-sidebar);border-left:var(--doc-rule-width) solid var(--doc-border);display:flex;flex-direction:column;min-height:0;overflow:hidden}
-.rp-tabs{display:flex;gap:2px;padding:8px 10px 6px;border-bottom:var(--doc-rule-width) solid var(--doc-border)}
-.rp-tab{flex:1;height:26px;font-size:12px;font-weight:500;color:var(--doc-text-muted);border-radius:7px;padding:0 8px}
+.rp-tabs{display:flex;flex-wrap:wrap;gap:2px;padding:8px 10px 6px;border-bottom:var(--doc-rule-width) solid var(--doc-border)}
+.rp-tab{flex:1 1 auto;height:26px;font-size:12px;font-weight:500;color:var(--doc-text-muted);border-radius:7px;padding:0 4px;white-space:nowrap}
 .rp-tab[aria-selected="true"]{background:var(--shell-elev);color:var(--doc-text);border:1px solid var(--doc-border)}
 .rp-body{flex:1;overflow:auto;min-height:0;padding:8px 8px 16px}
 .toc-list{list-style:none;margin:0;padding:0}

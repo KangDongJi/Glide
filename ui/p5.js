@@ -351,6 +351,13 @@ const P5 = (() => {
     }
 
     const bodyClone = bodyEl.cloneNode(true);
+    for (const control of bodyClone.querySelectorAll('.mdv-task-toggle')) {
+      const input = control.querySelector('input[type="checkbox"]');
+      if (input) {
+        input.removeAttribute('aria-hidden');
+        control.replaceWith(input);
+      }
+    }
     const liveCards = [...bodyEl.querySelectorAll('.mermaid-card')];
     const cloneCards = [...bodyClone.querySelectorAll('.mermaid-card')];
 

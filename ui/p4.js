@@ -54,7 +54,7 @@ const P4 = (() => {
     if (patch.anchorKey && patch.anchor) {
       sessionView.anchors[patch.anchorKey] = patch.anchor;
     }
-    invoke('session_save', { patch }).catch(() => {});
+    return invoke('session_save', { patch }).catch(() => {});
   }
 
   function scheduleAnchorSave() {
@@ -68,6 +68,7 @@ const P4 = (() => {
         historyStack[historyIdx].anchor = anchor;
       }
       saveSession({ anchorKey: state.doc.rel, anchor });
+      Tabs.saveSession();
     }, 350);
   }
 
@@ -84,11 +85,13 @@ const P4 = (() => {
           recent: Array.isArray(view.recent) ? view.recent : [],
           anchors: view.anchors && typeof view.anchors === 'object' ? view.anchors : {},
         };
+        Tabs.setAutoOpen(view.autoOpenTabs);
+        if (typeof applyExternalEditor === 'function') applyExternalEditor(view.editor);
         if (view.theme && typeof applyTheme === 'function') applyTheme(view.theme, false);
         if (view.docWidth && typeof applyDocWidth === 'function') applyDocWidth(view.docWidth, false);
         if (view.sideWidth) $('#layout')?.style.setProperty('--side-w', view.sideWidth);
         if (typeof view.sidebarHidden === 'boolean') hooks.applySidebarHidden(view.sidebarHidden, false);
-        if (view.rightTab === 'toc' || view.rightTab === 'minimap' || view.rightTab === 'links') Enhance.setRightTab(view.rightTab, false);
+        if (['toc', 'minimap', 'links', 'timeline'].includes(view.rightTab)) Enhance.setRightTab(view.rightTab, false);
         if (typeof view.rightHidden === 'boolean') Enhance.setRightHidden(view.rightHidden, true, false);
         Enhance.setRightWidth(view.rightWidth);
         if (typeof view.showHidden === 'boolean') DocTree.setShowHidden(view.showHidden, true);

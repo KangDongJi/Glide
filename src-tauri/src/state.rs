@@ -29,6 +29,9 @@ pub struct DocSession {
     pub must_write: bool,
     /// 사용자가 이 문서 세션에서 "원격 이미지 보기"를 눌렀는지 (SPEC §2.4, 새 세션마다 false)
     pub allow_remote: bool,
+    pub editing: bool,
+    pub timeline: std::sync::Arc<Mutex<crate::timeline::Timeline>>,
+    pub writing: crate::watcher::WritingTracker,
 }
 
 /// 디스크에서 읽은 새 내용을 세션에 반영할 때, 저장 형식(`info`)을 바꿀지 정한다.
@@ -78,6 +81,8 @@ pub struct Inner {
     /// 루트를 바꿀 때마다 새로 발급. 바뀌면 이전 mdlocal URL은 모두 거부된다.
     pub grant: String,
     pub docs: HashMap<u64, DocSession>,
+    pub doc_paths: HashMap<PathBuf, u64>,
+    pub active_doc: Option<u64>,
     pub next_doc_id: u64,
     /// OS·대화상자가 승인한 경로. 요청 ID로 한 번만 꺼낼 수 있다.
     pub open_grants: HashMap<u64, OpenGrant>,
@@ -115,6 +120,8 @@ impl Inner {
         self.root_gen += 1;
         self.grant = new_grant();
         self.docs.clear();
+        self.doc_paths.clear();
+        self.active_doc = None;
         true
     }
 
@@ -132,12 +139,22 @@ impl Inner {
         }
     }
 
-    pub fn new_doc(&mut self, path: PathBuf, disk_hash: String, text: String, info: crate::fileio::TextInfo) -> u64 {
+    pub fn close_doc(&mut self, id: u64) {
+        if let Some(doc) = self.docs.remove(&id) {
+            self.doc_paths.remove(&doc.path);
+        }
+        if self.active_doc == Some(id) {
+            self.active_doc = None;
+        }
+    }
+
+    pub fn new_doc(&mut self, path: PathBuf, disk_hash: String, text: String, info: crate::fileio::TextInfo, byte_len: usize) -> u64 {
         self.next_doc_id += 1;
         let id = self.next_doc_id;
-        // 전환을 확인한 뒤에는 새 문서만 활성 상태로 유지한다.
-        self.docs.clear();
+        self.doc_paths.insert(path.clone(), id);
+        self.active_doc = Some(id);
         let disk_info = info.clone();
+        let timeline = crate::timeline::Timeline::opened(id, &disk_hash, &text, byte_len);
         self.docs.insert(id, DocSession {
             path, disk_hash, text, info, disk_info,
             gate: Default::default(),
@@ -150,6 +167,9 @@ impl Inner {
             missing: false,
             must_write: false,
             allow_remote: false,
+            editing: false,
+            timeline: std::sync::Arc::new(Mutex::new(timeline)),
+            writing: Default::default(),
         });
         id
     }
@@ -189,6 +209,7 @@ mod tests {
             path: PathBuf::from("/w/a.md"), disk_hash: "h0".into(), text: d.text, disk_info: d.info.clone(), info: d.info,
             gate: Default::default(), saves: Default::default(),
             saved_rev: 0, edited_rev: 0, save_gen: 0, version: 0, last_save: None, missing: false, must_write: false, allow_remote: false,
+            editing: false, timeline: Default::default(), writing: Default::default(),
         }
     }
 

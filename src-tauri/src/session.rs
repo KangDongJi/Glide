@@ -1,7 +1,7 @@
 //! 세션 저장·복원: 최근 파일 20개, 창 위치·크기, 패널 상태, 문서별 스크롤 앵커, 테마 (SPEC §8.2).
 //!
 //! - 전체 파일 경로는 Rust의 `session.json`에만 보관하고, WebView에는 표시 이름과 불투명 ID만 전달한다.
-//! - 명시적 열기 요청(CLI·Finder·드롭)이 있으면 문서를 자동 복원하지 않고 패널·창 상태만 복원한다 (§8.1).
+//! - 루트별 열린 탭은 루트가 확인된 뒤 복원한다 (§8.1, §14.5).
 
 use crate::commands::CmdError;
 use crate::open_queue::{self, OpenRequest};
@@ -44,6 +44,19 @@ struct RecentEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
+pub struct WorkspaceTabs {
+    pub active: Option<String>,
+    pub items: Vec<SavedTab>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedTab {
+    pub rel: String,
+    pub anchor: Option<ScrollAnchor>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 struct SessionDisk {
     #[serde(default)]
     recent: Vec<RecentEntry>,
@@ -57,10 +70,14 @@ struct SessionDisk {
     side_width: Option<String>,
     doc_width: Option<String>,
     theme: Option<String>,
+    editor: Option<crate::external_editor::Editor>,
     show_hidden: Option<bool>,
     /// 문서 식별 키(해시 또는 상대경로) → 스크롤 앵커
     #[serde(default)]
     anchors: HashMap<String, ScrollAnchor>,
+    #[serde(default)]
+    tabs_by_root: HashMap<String, WorkspaceTabs>,
+    auto_open_tabs: Option<bool>,
 }
 
 /// WebView에 전달하는 세션 스냅샷 (전체 파일 경로 미포함).
@@ -85,8 +102,11 @@ pub struct SessionView {
     pub side_width: Option<String>,
     pub doc_width: Option<String>,
     pub theme: Option<String>,
+    pub editor: Option<crate::external_editor::Editor>,
     pub show_hidden: Option<bool>,
     pub anchors: HashMap<String, ScrollAnchor>,
+    pub tabs: Option<WorkspaceTabs>,
+    pub auto_open_tabs: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -99,9 +119,19 @@ pub struct SessionPatch {
     pub side_width: Option<String>,
     pub doc_width: Option<String>,
     pub theme: Option<String>,
+    pub editor: Option<crate::external_editor::Editor>,
     pub show_hidden: Option<bool>,
     pub anchor_key: Option<String>,
     pub anchor: Option<ScrollAnchor>,
+    pub tab_root_gen: Option<u64>,
+    pub tabs: Option<WorkspaceTabs>,
+    pub auto_open_tabs: Option<bool>,
+}
+
+pub(crate) fn last_root(app: &AppHandle) -> Option<PathBuf> {
+    let disk = load_disk(&data_dir(app)?);
+    let root = PathBuf::from(disk.last_root_path?).canonicalize().ok()?;
+    root.is_dir().then_some(root)
 }
 
 fn data_dir(app: &AppHandle) -> Option<PathBuf> {
@@ -205,11 +235,18 @@ pub fn session_load(app: AppHandle) -> SessionView {
             side_width: None,
             doc_width: None,
             theme: None,
+            editor: None,
             show_hidden: None,
             anchors: HashMap::new(),
+            tabs: None,
+            auto_open_tabs: None,
         };
     };
     let disk = load_disk(&dir);
+    let current_root = app.state::<crate::state::AppState>().0.lock().unwrap().root.clone();
+    let root_key = current_root.as_deref().map(Path::to_string_lossy)
+        .or_else(|| disk.last_root_path.as_deref().map(std::borrow::Cow::Borrowed));
+    let tabs = root_key.and_then(|root| disk.tabs_by_root.get(root.as_ref())).cloned();
     let has_last_doc = disk.last_doc_path.as_deref().is_some_and(|p| Path::new(p).is_file());
     let has_last_root = disk.last_root_path.as_deref().is_some_and(|p| Path::new(p).is_dir());
     let recent = disk
@@ -229,19 +266,50 @@ pub fn session_load(app: AppHandle) -> SessionView {
         side_width: disk.side_width,
         doc_width: disk.doc_width,
         theme: disk.theme,
+        editor: disk.editor,
         show_hidden: disk.show_hidden,
         anchors: disk.anchors,
+        tabs,
+        auto_open_tabs: disk.auto_open_tabs,
     }
 }
 
 /// UI 패널·테마·스크롤 앵커를 세션 파일에 반영한다 (SPEC §2.5, §8.2).
 #[tauri::command]
-pub fn session_save(app: AppHandle, patch: SessionPatch) -> Result<(), CmdError> {
+pub fn session_save(app: AppHandle, mut patch: SessionPatch) -> Result<(), CmdError> {
     let Some(dir) = data_dir(&app) else { return Ok(()) };
     let _guard = SESSION_WRITE.lock().unwrap();
     let mut disk = load_disk(&dir);
+    if let Some(tabs) = patch.tabs.take() {
+        let state = app.state::<crate::state::AppState>();
+        let inner = state.0.lock().unwrap();
+        if patch.tab_root_gen == Some(inner.root_gen) {
+            if let Some(root) = inner.root.as_deref() {
+                save_tabs(&mut disk, root, tabs);
+            }
+        }
+    }
     apply_patch(&mut disk, patch);
     save_disk(&dir, &disk)
+}
+
+fn save_tabs(disk: &mut SessionDisk, root: &Path, mut tabs: WorkspaceTabs) {
+    let mut seen = std::collections::HashSet::new();
+    tabs.items.retain(|tab| {
+        let rel = Path::new(&tab.rel);
+        !tab.rel.is_empty() && tab.rel.len() <= 4096 && crate::paths::is_markdown(rel)
+            && rel.components().all(|pair| matches!(pair, std::path::Component::Normal(_)))
+            && seen.insert(tab.rel.clone())
+    });
+    tabs.items.truncate(crate::tabs::MAX_TABS);
+    tabs.active = tabs.active.filter(|active| tabs.items.iter().any(|tab| &tab.rel == active));
+    let key = root.to_string_lossy().into_owned();
+    disk.last_root_path = Some(key.clone());
+    disk.last_doc_path = tabs.active.as_ref().map(|rel| root.join(rel).to_string_lossy().into_owned());
+    if disk.tabs_by_root.len() >= MAX_RECENT_FILES && !disk.tabs_by_root.contains_key(&key) {
+        if let Some(old) = disk.tabs_by_root.keys().next().cloned() { disk.tabs_by_root.remove(&old); }
+    }
+    disk.tabs_by_root.insert(key, tabs);
 }
 
 fn apply_patch(disk: &mut SessionDisk, patch: SessionPatch) {
@@ -252,6 +320,8 @@ fn apply_patch(disk: &mut SessionDisk, patch: SessionPatch) {
     if let Some(v) = patch.side_width { disk.side_width = Some(v); }
     if let Some(v) = patch.doc_width { disk.doc_width = Some(v); }
     if let Some(v) = patch.theme { disk.theme = Some(v); }
+    if let Some(v) = patch.editor { disk.editor = Some(v); }
+    if let Some(v) = patch.auto_open_tabs { disk.auto_open_tabs = Some(v); }
     if let Some(v) = patch.show_hidden { disk.show_hidden = Some(v); }
     if let (Some(key), Some(anchor)) = (patch.anchor_key, patch.anchor) {
         if !key.is_empty() && key.len() <= 256 {
@@ -330,15 +400,18 @@ mod tests {
             side_width: Some("280px".into()),
             doc_width: Some("wide".into()),
             theme: Some("dark".into()),
+            editor: Some(crate::external_editor::Editor::Vscode),
             show_hidden: Some(true),
             anchor_key: Some("docs/a.md".into()),
             anchor: Some(ScrollAnchor { line: 42, ratio: 0.35 }),
+            ..Default::default()
         });
         save_disk(&dir, &disk).unwrap();
         let loaded = load_disk(&dir);
         assert_eq!(loaded.sidebar_hidden, Some(true));
         assert_eq!(loaded.right_tab.as_deref(), Some("minimap"));
         assert_eq!(loaded.right_width, Some(310));
+        assert!(matches!(loaded.editor, Some(crate::external_editor::Editor::Vscode)));
         assert_eq!(loaded.anchors.get("docs/a.md"), Some(&ScrollAnchor { line: 42, ratio: 0.35 }));
         let _ = fs::remove_dir_all(&dir);
     }

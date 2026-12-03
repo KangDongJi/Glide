@@ -1,6 +1,6 @@
 //! 편집 IPC. 파일 저장·감시 재검사는 같은 문서의 잠금을 공유한다.
 use crate::{
-    commands::{CmdError, DocLoaded},
+    commands::{CmdError, Opened, TabSlot},
     fileio, paste, render, save,
     state::{AppState, DocSession, InfoPolicy},
 };
@@ -10,14 +10,14 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-fn closed() -> CmdError {
+pub(crate) fn closed() -> CmdError {
     CmdError::new("NotFound", "이미 닫힌 문서입니다")
 }
 fn superseded() -> CmdError {
     CmdError::new("Superseded", "더 최근 저장 요청이 있습니다")
 }
 
-fn session(app: &AppHandle, id: u64) -> save::Result<(PathBuf, DocSession)> {
+pub(crate) fn session(app: &AppHandle, id: u64) -> save::Result<(PathBuf, DocSession)> {
     let state = app.state::<AppState>();
     let inner = state.0.lock().unwrap();
     let root = inner.root.clone().ok_or_else(closed)?;
@@ -25,16 +25,29 @@ fn session(app: &AppHandle, id: u64) -> save::Result<(PathBuf, DocSession)> {
     Ok((root, doc))
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> save::Result<T> + Send + 'static) -> save::Result<T> {
+pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> save::Result<T> + Send + 'static) -> save::Result<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| CmdError::new("IoError", e.to_string()))?
 }
 
 #[tauri::command]
-pub fn mark_edited(doc_id: u64, rev: u64, state: State<'_, AppState>) -> save::Result<()> {
-    let mut inner = state.0.lock().unwrap();
-    let doc = inner.docs.get_mut(&doc_id).ok_or_else(closed)?;
-    doc.edited_rev = doc.edited_rev.max(rev);
-    Ok(())
+pub async fn mark_edited(app: AppHandle, doc_id: u64, rev: u64, editing: Option<bool>) -> save::Result<()> {
+    if let Some(editing) = editing {
+        blocking(move || {
+            let (_, initial) = session(&app, doc_id)?;
+            let _guard = initial.gate.lock().unwrap();
+            let state = app.state::<AppState>();
+            let mut inner = state.0.lock().unwrap();
+            let doc = inner.docs.get_mut(&doc_id).ok_or_else(closed)?;
+            doc.editing = editing;
+            Ok(())
+        }).await
+    } else {
+        let state = app.state::<AppState>();
+        let mut inner = state.0.lock().unwrap();
+        let doc = inner.docs.get_mut(&doc_id).ok_or_else(closed)?;
+        doc.edited_rev = doc.edited_rev.max(rev);
+        Ok(())
+    }
 }
 
 #[derive(Serialize)]
@@ -127,6 +140,8 @@ pub struct SaveQueue {
 }
 
 impl SaveQueue {
+    pub(crate) fn is_running(&self) -> bool { self.running }
+
     /// 이미 쓰기 중이면 최신 스냅샷 하나만 대기시킨다.
     fn submit(&mut self, job: SaveJob) -> save::Result<Option<SaveJob>> {
         if job.rev < self.latest_rev {
@@ -196,11 +211,21 @@ fn save_one(app: &AppHandle, doc_id: u64, job: &SaveJob) -> save::Result<Saved> 
     } else {
         &job.base_hash
     };
-    let (disk_hash, info, changed) = save::persist(&root, &doc, base, &job.text, &job.options, checkpoint)
-        .map_err(|e| match e.code {
-            "EncodingUnrepresentable" | "MixedEol" => e,
-            _ => recover_error(app, &doc, doc_id, &job.text, e),
+    let (disk_hash, info, bytes_written) = save::persist(&root, &doc, base, &job.text, &job.options, checkpoint)
+        .map_err(|e| {
+            if e.code == "ConflictDisk" {
+                if let Ok(bytes) = save::disk_bytes(&root, &doc.path) {
+                    let hash = blake3::hash(&bytes).to_hex().to_string();
+                    let disk = fileio::decode(&bytes);
+                    record_external(app, doc_id, &doc, &hash, &disk.text, bytes.len());
+                }
+            }
+            match e.code {
+                "EncodingUnrepresentable" | "MixedEol" => e,
+                _ => recover_error(app, &doc, doc_id, &job.text, e),
+            }
         })?;
+    let changed = bytes_written.is_some();
     let (saved, idx_update) = {
         let mut inner = state.0.lock().unwrap();
         let root_gen = inner.root_gen;
@@ -224,16 +249,33 @@ fn save_one(app: &AppHandle, doc_id: u64, job: &SaveJob) -> save::Result<Saved> 
             changed.then_some((root_gen, show_hidden, doc_path)),
         )
     };
+    if let Some(bytes) = bytes_written {
+        let event = doc.timeline.lock().unwrap().record(
+            doc_id, crate::timeline::Source::Saved, &saved.disk_hash, &job.text, bytes, Instant::now(), false,
+        );
+        crate::timeline::emit(app, event);
+    }
     if let Some((root_gen, show_hidden, doc_path)) = idx_update {
-        if app.state::<crate::search::SearchState>().on_fs_paths(&root, root_gen, show_hidden, &[doc_path]) {
-            let _ = tauri::Emitter::emit_to(app, "main", "workspace://links-updated", serde_json::json!({}));
-        }
+        update_links(app, &root, root_gen, show_hidden, doc_path);
     }
     Ok(saved)
 }
 
+pub(crate) fn update_links(app: &AppHandle, root: &std::path::Path, root_gen: u64, show_hidden: bool, path: PathBuf) {
+    if app.state::<crate::search::SearchState>().on_fs_paths(root, root_gen, show_hidden, &[path]) {
+        let _ = tauri::Emitter::emit_to(app, "main", "workspace://links-updated", serde_json::json!({}));
+    }
+}
+
+fn record_external(app: &AppHandle, doc_id: u64, doc: &DocSession, hash: &str, text: &str, bytes: usize) {
+    let event = doc.timeline.lock().unwrap().record(
+        doc_id, crate::timeline::Source::External, hash, text, bytes, Instant::now(), doc.writing.active,
+    );
+    crate::timeline::emit(app, event);
+}
+
 // 자체 시험 실행에서만 외부 쓰기와 저장 검사 시점을 동기화한다.
-fn checkpoint(_step: u8) {
+pub(crate) fn checkpoint(_step: u8) {
     #[cfg(debug_assertions)]
     if let (Ok(report), Ok(stage)) = (std::env::var("MDV_SELFTEST"), std::env::var("MDV_SAVE_STEP")) {
         if stage.parse::<u8>().ok() == Some(_step) {
@@ -252,7 +294,7 @@ fn checkpoint(_step: u8) {
 pub async fn save_doc_as(
     app: AppHandle, state: State<'_, AppState>, doc_id: u64, rev: u64,
     text: String, options: Option<save::Options>,
-) -> save::Result<DocLoaded> {
+) -> save::Result<Option<Opened>> {
     let (root, doc) = session(&app, doc_id)?;
     let name = doc.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let options = options.unwrap_or_default();
@@ -299,7 +341,10 @@ pub async fn save_doc_as(
         })?;
         Ok(dest.canonicalize()?)
     }).await?;
-    crate::commands::load(&app, path, true, &state).await
+    let in_active_root = state.0.lock().unwrap().root.as_deref()
+        .is_some_and(|root| crate::paths::is_within(root, &path));
+    if !in_active_root { return Ok(None); }
+    crate::commands::load(&app, path, TabSlot::SaveAs(doc_id), &state).await.map(Some)
 }
 
 #[derive(Serialize)]
@@ -324,11 +369,11 @@ pub async fn resolve_conflict(
         let bytes = save::disk_bytes(&root,&doc.path)?;
         let hash = blake3::hash(&bytes).to_hex().to_string();
         let disk = fileio::decode(&bytes);
+        if hash != doc.disk_hash {
+            record_external(&app, doc_id, &doc, &hash, &disk.text, bytes.len());
+        }
         let diff = match choice.as_str() {
-            "showDiff" => Some(similar::TextDiff::configure()
-                .timeout(std::time::Duration::from_millis(300))
-                .diff_lines(&disk.text, &text)
-                .unified_diff().header("디스크본", "편집본").to_string()),
+            "showDiff" => Some(unified_diff(&disk.text, &text, "디스크본", "편집본")),
             "inspect" => None,
             "takeDisk" | "keepMine" if expected.as_ref() == Some(&hash) => None,
             "takeDisk" | "keepMine" => return Err(CmdError::new("ConflictDisk","선택하는 동안 파일이 다시 바뀌었습니다")),
@@ -353,6 +398,26 @@ pub async fn resolve_conflict(
         }
         Ok(Disk {doc_id,disk_hash:hash,text:disk.text,text_info,diff,version:d.version})
     }).await
+}
+
+pub(crate) fn unified_diff(before: &str, after: &str, from: &str, to: &str) -> String {
+    similar::TextDiff::configure()
+        .timeout(std::time::Duration::from_millis(300))
+        .diff_lines(before, after)
+        .unified_diff().header(from, to).to_string()
+}
+
+pub(crate) fn line_changes(before: &str, after: &str) -> (usize, usize) {
+    similar::TextDiff::configure()
+        .timeout(std::time::Duration::from_millis(300))
+        .diff_lines(before, after)
+        .ops().iter()
+        .fold((0, 0), |(added, removed), op| match *op {
+            similar::DiffOp::Equal { .. } => (added, removed),
+            similar::DiffOp::Insert { new_len, .. } => (added + new_len, removed),
+            similar::DiffOp::Delete { old_len, .. } => (added, removed + old_len),
+            similar::DiffOp::Replace { old_len, new_len, .. } => (added + new_len, removed + old_len),
+        })
 }
 
 #[derive(Serialize)]

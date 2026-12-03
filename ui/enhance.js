@@ -463,7 +463,9 @@ const Enhance = (() => {
       const btnCopySec = iconBtn('i-copy', '이 섹션의 Markdown 원문 복사', () => copySection(h, doc));
       const btnAnchor = iconBtn('i-link', '이 제목으로 가는 링크 복사', () => copySectionAnchor(h, doc));
 
-      tools.append(btnFold, btnCopySec, btnAnchor);
+      const btnEditor = iconBtn('i-pen', '이 섹션을 외부 편집기에서 열기', () => openInEditor(Viewer.startLine(h)));
+      btnEditor.disabled = state.missing;
+      tools.append(btnFold, btnCopySec, btnAnchor, btnEditor);
       h.appendChild(tools);
     }
   }
@@ -625,21 +627,17 @@ const Enhance = (() => {
   function setRightTab(tab, persist = true) {
     if (tab === 'minimap' && !minimapEnabled) tab = 'toc';   // 숨긴 미니맵은 세션 복원으로도 열지 않음
     rightTab = tab;
-    document.getElementById('tabToc')?.setAttribute('aria-selected', String(tab === 'toc'));
-    document.getElementById('tabMinimap')?.setAttribute('aria-selected', String(tab === 'minimap'));
-    document.getElementById('tabLinks')?.setAttribute('aria-selected', String(tab === 'links'));
-    for (const button of document.querySelectorAll('.rp-tab')) {
-      button.tabIndex = button.getAttribute('aria-selected') === 'true' ? 0 : -1;
+    for (const item of document.querySelectorAll('#rightPanel [data-right-tab]')) {
+      const selected = item.dataset.rightTab === tab;
+      item.setAttribute('aria-selected', String(selected));
+      item.tabIndex = selected ? 0 : -1;
+      const pane = document.getElementById(item.getAttribute('aria-controls'));
+      if (pane) pane.hidden = !selected;
     }
-    const tocEl = document.getElementById('tocPane');
-    const mmEl = document.getElementById('minimapPane');
-    const lkEl = document.getElementById('linksPane');
-    if (tocEl) tocEl.hidden = tab !== 'toc';
-    if (mmEl) mmEl.hidden = tab !== 'minimap';
-    if (lkEl) lkEl.hidden = tab !== 'links';
     if (tab === 'minimap') renderMinimap();
     else clearMinimap();
     if (tab === 'links' && typeof P5 !== 'undefined') P5.onLinksTabActivated();
+    if (tab === 'timeline' && typeof AgentTools !== 'undefined') AgentTools.refresh();
     if (persist && typeof P4 !== 'undefined') P4.saveSession({ rightTab: tab });
   }
 
@@ -941,24 +939,20 @@ const Enhance = (() => {
   function init() {
     const btnRight = document.getElementById('btnRight');
     if (btnRight) btnRight.onclick = toggleRightPanel;
-    const tabToc = document.getElementById('tabToc');
-    const tabMm = document.getElementById('tabMinimap');
-    const tabLinks = document.getElementById('tabLinks');
-    if (tabToc) tabToc.onclick = () => setRightTab('toc');
-    if (tabMm) tabMm.onclick = () => setRightTab('minimap');
-    applyMinimapEnabled();
-    if (tabLinks) tabLinks.onclick = () => setRightTab('links');
-    document.querySelector('#rightPanel [role="tablist"]').addEventListener('keydown', (e) => {
-      if (e.altKey || e.metaKey || e.ctrlKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-      const tabs = [...e.currentTarget.querySelectorAll('[role="tab"]:not([hidden])')];
-      const index = tabs.indexOf(e.target);
-      if (index < 0) return;
+    const tabs = [...document.querySelectorAll('#rightPanel [data-right-tab]')];
+    for (const tab of tabs) tab.onclick = () => setRightTab(tab.dataset.rightTab);
+    document.querySelector('#rightPanel [role="tablist"]')?.addEventListener('keydown', e => {
+      const visible = tabs.filter(tab => !tab.hidden);
+      const index = visible.indexOf(e.target);
+      if (index < 0 || e.altKey || e.metaKey || e.ctrlKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
       e.preventDefault();
-      const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 :
-        (index + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-      tabs[next].click();
-      tabs[next].focus();
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? visible.length - 1
+        : (index + (e.key === 'ArrowRight' ? 1 : -1) + visible.length) % visible.length;
+      setRightTab(visible[next].dataset.rightTab);
+      visible[next].focus();
     });
+    applyMinimapEnabled();
+    setRightTab(rightTab, false);
     initRightResize();
 
     const btnDiffToggle = document.getElementById('btnDiffToggle');

@@ -32,15 +32,15 @@ const P2SelfTest = (() => {
         Editor.insertAtCursor('첫 편집');
         const text = Editor.getValue();
         const result = await invoke('save_doc',{docId:d.docId,rev:d.rev,text,baseHash:d.diskHash});
-        // A 응답의 UI 전달을 보류한 채 실제 전환 확인을 거친다.
-        const opening = openInRoot('B.md');
-        await waitFor(() => $('#choiceDialog').open);
-        $('#choiceDialog').close('discard');
-        await opening;
+        // A 응답을 보류한 채 B를 새 탭에서 열고, 늦은 저장이 A만 갱신하는지 확인한다.
+        await openInRoot('B.md');
         const b = state.doc;
+        if (!Editing.isEditing()) await Editing.toggle();
         Editor.insertAtCursor('B 편집');
         Editing.applySaved(d,result,text);
-        ok = b !== d && b.name === 'B.md' && b.savedRev === 0 && $('#saveState').textContent === '미저장' && Editor.getValue().includes('B 편집');
+        ok = b !== d && b.name === 'B.md' && Tabs.contains(d) && !$('#choiceDialog').open
+          && d.savedRev === result.rev && d.diskHash === result.diskHash
+          && b.savedRev === 0 && $('#saveState').textContent === '미저장' && Editor.getValue().includes('B 편집');
       } else if (['conflict','readonly','locked'].includes(test)) {
         Editor.insertAtCursor('편집본');
         ok = !await Editing.save() && Editor.getValue().includes('편집본') && d.rev > d.savedRev;
