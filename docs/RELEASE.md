@@ -42,7 +42,7 @@ codesign --verify --deep --strict --verbose=2 src-tauri/target/release/bundle/ma
 spctl --assess --type execute --verbose src-tauri/target/release/bundle/macos/md-viewer.app
 xcrun stapler validate src-tauri/target/release/bundle/macos/md-viewer.app
 ```
-- **깨끗한 Mac 첫 실행 검증(§10 P4 ⑦)**: 서명·공증·스테이플 완료 후 Gatekeeper가 켜진 Mac에서 `.dmg`로 설치해 `.md`/`.markdown` 더블클릭(콜드·웜 스타트) 및 Markdown UTI(`net.daringfireball.markdown`) 인식을 확인한다.
+- **깨끗한 Mac 첫 실행 검증(§10 P07 ⑦)**: 서명·공증·스테이플 완료 후 Gatekeeper가 켜진 Mac에서 `.dmg`로 설치해 `.md`/`.markdown` 더블클릭(콜드·웜 스타트) 및 Markdown UTI(`net.daringfireball.markdown`) 인식을 확인한다.
 
 ---
 
@@ -71,7 +71,7 @@ cargo tauri build --bundles nsis --config '{"bundle":{"windows":{"webviewInstall
 
 ---
 
-## 4. 크기 실측 기록 (SPEC §10 P4 ⑥, §13 #12)
+## 4. 크기 실측 기록 (SPEC §10 P07 ⑥, §13 #12)
 
 macOS 릴리스 빌드(`cargo tauri build --bundles app`, Apple Silicon, `opt-level = "z"`, `lto = true`, `strip = true`, 미서명) 실측 결과:
 

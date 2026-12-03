@@ -7,7 +7,7 @@
 
 ## 원칙
 - **스펙이 기준이다.** 스펙과 다르게 구현해야 하면 코드보다 먼저 `SPEC.md`를 고치고, §12 변경 이력에 이유를 남긴다.
-- **npm/Node를 쓰지 않는다.** UI는 `ui/`의 정적 HTML/CSS/JS다. 외부 라이브러리는 `ui/vendor/`에 내려받아 넣고 `ui/vendor/VENDOR.md`에 출처·버전·SHA-256을 기록한다(P2부터 해당).
+- **npm/Node를 쓰지 않는다.** UI는 `ui/`의 정적 HTML/CSS/JS다. 외부 라이브러리는 `ui/vendor/`에 내려받아 넣고 `ui/vendor/VENDOR.md`에 출처·버전·SHA-256을 기록한다(P03부터 해당).
 - **보안 경계를 지킨다** (SPEC §2.4, §2.6):
   - 파일 접근은 `src-tauri/src/paths.rs` 정책을 거치는 자체 명령으로만 한다. `tauri-plugin-fs`를 추가하지 않는다.
   - 새 명령은 `build.rs`의 `AppManifest` 목록, `main.rs`의 `generate_handler!`, `capabilities/main.json`, `devtools/preview/mock-tauri.js` 네 곳에 모두 등록한다.
@@ -21,7 +21,7 @@
 . "$HOME/.cargo/env"
 cd src-tauri && cargo test                                  # 단위·골든 테스트
 cd src-tauri && cargo tauri build --debug --bundles app     # 디버그 .app
-python3 -I scripts/p1b_acceptance.py                        # P1b 수용 시험 (현재 현황은 docs/HANDOFF.md 참고)
+python3 -I scripts/p1b_acceptance.py                        # P02 수용 시험 (현재 현황은 docs/HANDOFF.md 참고)
 ```
 - 렌더링 출력이 의도적으로 바뀌면 `UPDATE_GOLDEN=1 cargo test golden` 후 `src-tauri/tests/render/*.html` 변경을 직접 검토한다.
 - 앱 UI 검증은 **디버그 빌드 전용 자체 보고서**로 한다: 환경 변수 `MDV_SELFTEST=<json 경로>`로 실행하면 UI가 렌더링 결과를 JSON으로 기록한다(`ui/app.js`의 `SelfTest`). 화면 캡처 권한이 없어도 된다.
