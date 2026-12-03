@@ -83,7 +83,8 @@ def bring_to_front(pid: int):
 def read_report():
     try:
         return json.loads(REPORT.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
+    # Windows의 보고서 교체 순간에는 파일이 잠시 없거나 읽기 잠금이 걸릴 수 있다.
+    except (FileNotFoundError, PermissionError, json.JSONDecodeError):
         return None
 
 
@@ -336,9 +337,12 @@ def main():
             stats = r_chg.get("stats") or {}
             dom_ms = r_chg.get("domMs")
             wall_ms = round((r_chg["renderedAt"] - stop_t) * 1000) if isinstance(r_chg.get("renderedAt"), (int, float)) else None
+            since_emit_ms = r_chg.get("totalMs")
+            to_emit_ms = wall_ms - since_emit_ms if wall_ms is not None and since_emit_ms is not None else None
             check("⑪-b 1MB·다이어그램 30개 외부 변경 UI 반영 < 500ms (캐시 적중, SPEC §10 P3a ③)",
                   stats.get("cacheHits") == 30 and dom_ms is not None and dom_ms < 500 and (wall_ms is not None and wall_ms < 1000),
-                  f"size={perf_bytes//1024}KB init={r_init.get('initialMs')}ms cacheHits={stats.get('cacheHits')}/30 dom={dom_ms}ms wall={wall_ms}ms")
+                  f"size={perf_bytes//1024}KB init={r_init.get('initialMs')}ms cacheHits={stats.get('cacheHits')}/30 "
+                  f"dom={dom_ms}ms wall={wall_ms}ms writeToEmit={to_emit_ms}ms")
 
         # --- 4. p3a-minimap.md (2단계: 미니맵 스크롤바 조작 — 클릭 가운데 정렬, 끌기, 휠, 긴 문서 가시성, 접근성) ---
         mm_doc = ws / "p3a-minimap.md"

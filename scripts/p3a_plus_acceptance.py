@@ -74,7 +74,7 @@ def launch_doc(doc: Path):
 def read_report():
     try:
         return json.loads(REPORT.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
+    except (FileNotFoundError, PermissionError, json.JSONDecodeError):
         return None
 
 

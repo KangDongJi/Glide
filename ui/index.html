@@ -62,10 +62,11 @@
     <div class="tb-title">
       <span class="crumb" id="docCrumb"></span>
       <span class="title" id="docTitle">md-viewer</span>
+      <span class="save-state" id="saveState" role="status"></span>
       <span class="writing" id="writing" hidden>외부에서 작성 중</span>
     </div>
     <span class="spacer"></span>
-    <span class="status" id="status"></span>
+    <span class="status" id="status" role="status"></span>
     <div id="gitTools" class="git-tools" hidden>
       <button id="btnGitDiff" class="pill git-pill" aria-pressed="true" title="Git HEAD 대비 변경 여백 표시 토글">Git</button>
     </div>
@@ -88,7 +89,7 @@
     <button id="btnRight" class="icon-btn" data-shortcut="⇧\" title="목차 / 미니맵" aria-label="우측 패널" aria-expanded="true" aria-controls="rightPanel"><svg aria-hidden="true"><use href="#i-panel-right"/></svg></button>
     <div class="menu-anchor">
       <button id="btnMenu" class="icon-btn" title="문서 메뉴" aria-label="문서 메뉴" aria-haspopup="menu" aria-expanded="false" aria-controls="appMenu"><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
-      <div id="appMenu" class="app-menu" role="menu" hidden></div>
+      <div id="appMenu" class="app-menu" role="menu" aria-labelledby="btnMenu" hidden></div>
     </div>
   </header>
   <main class="layout" id="layout">
@@ -114,29 +115,36 @@
     <section id="editor" aria-label="문서 원문" hidden></section>
     <section class="content" id="content">
       <article class="doc" id="doc">
+        <div id="saveError" hidden></div>
         <div id="docBanners"></div>
         <div id="docMeta"></div>
-        <div id="docBody">
+        <div id="docBody"></div>
+        <template id="emptyTemplate">
           <div class="empty">
             <img class="empty-logo" src="icon.png" alt="" width="48" height="48">
-            <p>Markdown 파일이나 폴더를 열거나 창으로 끌어다 놓으세요.</p>
+            <p id="emptyMessage" role="status"></p>
             <div class="empty-actions">
               <button id="emptyOpen" class="pill primary">파일 열기</button>
               <button id="emptyFolder" class="pill">폴더 열기</button>
             </div>
             <p class="muted empty-hint" id="emptyHint"></p>
+            <section id="emptyRecents" class="empty-recents" aria-labelledby="emptyRecentHeading" hidden>
+              <h2 id="emptyRecentHeading">최근 문서</h2>
+              <ul id="emptyRecentList"></ul>
+            </section>
           </div>
-        </div>
+        </template>
       </article>
     </section>
-    <aside class="right-panel" id="rightPanel" aria-label="목차 및 미니맵">
-      <div class="rp-tabs" role="tablist">
+    <div class="right-resize" id="rightResize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="rightPanel" aria-label="우측 패널 너비" aria-valuemin="180" aria-valuemax="480" aria-valuenow="232" title="드래그 또는 방향키로 너비 조절"></div>
+    <aside class="right-panel" id="rightPanel" aria-label="목차, 미니맵 및 링크">
+      <div class="rp-tabs" role="tablist" aria-label="우측 패널 보기">
         <button id="tabToc" class="rp-tab" role="tab" aria-selected="true" aria-controls="tocPane">목차</button>
-        <button id="tabMinimap" class="rp-tab" role="tab" aria-selected="false" aria-controls="minimapPane">미니맵</button>
-        <button id="tabLinks" class="rp-tab" role="tab" aria-selected="false" aria-controls="linksPane">링크</button>
+        <button id="tabMinimap" class="rp-tab" role="tab" aria-selected="false" aria-controls="minimapPane" tabindex="-1">미니맵</button>
+        <button id="tabLinks" class="rp-tab" role="tab" aria-selected="false" aria-controls="linksPane" tabindex="-1">링크</button>
       </div>
-      <div id="tocPane" class="rp-body" role="tabpanel"></div>
-      <div id="minimapPane" class="rp-body minimap-pane" role="tabpanel" aria-labelledby="tabMinimap" hidden>
+      <div id="tocPane" class="rp-body" role="tabpanel" aria-labelledby="tabToc" tabindex="0"></div>
+      <div id="minimapPane" class="rp-body minimap-pane" role="tabpanel" aria-labelledby="tabMinimap" tabindex="0" hidden>
         <div id="minimapSurface" class="minimap-surface" aria-hidden="true">
           <div id="minimapViewport" class="minimap-viewport"></div>
           <div id="minimapTrack" class="minimap-track">
@@ -144,7 +152,7 @@
           </div>
         </div>
       </div>
-      <div id="linksPane" class="rp-body p5-links-pane" role="tabpanel" aria-labelledby="tabLinks" hidden>
+      <div id="linksPane" class="rp-body p5-links-pane" role="tabpanel" aria-labelledby="tabLinks" tabindex="0" hidden>
         <section class="p5-section" aria-label="백링크">
           <div class="p5-head">
             <span class="p5-title">백링크</span>
@@ -166,24 +174,35 @@
   </main>
   <form id="findBar" hidden role="search"><input id="findText" type="search" aria-label="문서 검색" placeholder="문서에서 찾기"><span id="findCount"></span><button type="button" id="findPrev">이전</button><button>다음</button><button type="button" id="findClose">닫기</button></form>
   <dialog id="choiceDialog" aria-labelledby="choiceTitle"><h2 id="choiceTitle"></h2><pre id="choiceDetail"></pre><div id="choiceButtons"></div></dialog>
+  <dialog id="createDocDialog" class="p4-modal" aria-labelledby="createDocTitle">
+    <form id="createDocForm" class="create-doc-form">
+      <h2 id="createDocTitle">새 문서</h2>
+      <label for="createDocName">파일 이름 (.md 생략 가능)</label>
+      <input id="createDocName" class="p4-modal-input" type="text" autocomplete="off" spellcheck="false" required>
+      <div class="create-doc-actions">
+        <button type="button" id="createDocCancel" class="pill">취소</button>
+        <button type="submit" class="pill primary">만들기</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="quickOpenDialog" class="p4-modal" aria-label="빠른 열기">
     <div class="p4-modal-head">
-      <input id="quickOpenInput" class="p4-modal-input" type="search" aria-label="파일명·제목으로 빠른 열기" placeholder="파일명 또는 제목 입력…" autocomplete="off" spellcheck="false">
+      <input id="quickOpenInput" class="p4-modal-input" type="search" role="combobox" aria-controls="quickOpenList" aria-expanded="false" aria-autocomplete="list" aria-label="파일명·제목으로 빠른 열기" placeholder="파일명 또는 제목 입력…" autocomplete="off" spellcheck="false">
       <button type="button" id="quickOpenClose" class="blk-btn">닫기</button>
     </div>
     <div id="quickOpenList" class="p4-modal-list" role="listbox" aria-label="빠른 열기 목록"></div>
   </dialog>
   <dialog id="workspaceSearchDialog" class="p4-modal p4-search-modal" aria-label="워크스페이스 전체 검색">
     <form id="wsSearchForm" class="p4-modal-head">
-      <input id="wsSearchInput" class="p4-modal-input" type="search" aria-label="워크스페이스 전체 검색어" placeholder="워크스페이스 전체 검색…" autocomplete="off" spellcheck="false">
+      <input id="wsSearchInput" class="p4-modal-input" type="search" role="combobox" aria-controls="wsSearchList" aria-expanded="false" aria-autocomplete="list" aria-label="워크스페이스 전체 검색어" placeholder="워크스페이스 전체 검색…" autocomplete="off" spellcheck="false">
       <button type="button" id="wsSearchCancel" class="blk-btn" hidden>취소</button>
       <button type="submit" class="blk-btn">검색</button>
       <button type="button" id="wsSearchClose" class="blk-btn">닫기</button>
     </form>
-    <div id="wsSearchStatus" class="p4-modal-status muted">검색어를 입력하세요</div>
-    <div id="wsSearchList" class="p4-modal-list" aria-label="검색 결과"></div>
+    <div id="wsSearchStatus" class="p4-modal-status muted" role="status">검색어를 입력하세요</div>
+    <div id="wsSearchList" class="p4-modal-list" role="listbox" aria-label="검색 결과"></div>
   </dialog>
-  <div id="treeCtxMenu" class="app-menu tree-ctx-menu" role="menu" hidden></div>
+  <div id="treeCtxMenu" class="app-menu tree-ctx-menu" role="menu" aria-label="문서 트리 메뉴" hidden></div>
   <footer class="statusbar" id="statusbar"></footer>
 </div>
 </body>

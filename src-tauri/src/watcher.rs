@@ -121,7 +121,14 @@ pub fn emit_tree(app: &AppHandle, root: &Path, root_gen: u64) {
     let watch = app.state::<WatchState>();
     let show_hidden = state.0.lock().unwrap().show_hidden;
     apply_tree(&state, &watch, root, root_gen, |r| crate::tree::scan_with_options(r, show_hidden), |tree| {
-        let _ = app.emit_to("main", "workspace://tree", tree);
+        #[derive(Serialize, Clone)]
+        #[serde(rename_all = "camelCase")]
+        struct WorkspaceTree {
+            root_gen: u64,
+            #[serde(flatten)]
+            tree: crate::tree::Tree,
+        }
+        let _ = app.emit_to("main", "workspace://tree", WorkspaceTree { root_gen, tree });
     });
 }
 

@@ -69,7 +69,8 @@ def launch(doc: Path):
 def read_report():
     try:
         return json.loads(REPORT.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
+    # Windows의 보고서 교체 순간에는 파일이 잠시 없거나 읽기 잠금이 걸릴 수 있다.
+    except (FileNotFoundError, PermissionError, json.JSONDecodeError):
         return None
 
 

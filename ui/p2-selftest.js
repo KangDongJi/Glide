@@ -27,7 +27,7 @@ const P2SelfTest = (() => {
         Editor.insertAtCursor('첫 편집');
         const saved = Editing.save();
         Editor.insertAtCursor('추가 입력');
-        ok = await saved && d.savedRev < d.rev && $('#docTitle').textContent.startsWith('●') && Editor.getValue().includes('추가 입력');
+        ok = await saved && d.savedRev < d.rev && $('#saveState').textContent === '미저장' && Editor.getValue().includes('추가 입력');
       } else if (test === 'switch') {
         Editor.insertAtCursor('첫 편집');
         const text = Editor.getValue();
@@ -40,7 +40,7 @@ const P2SelfTest = (() => {
         const b = state.doc;
         Editor.insertAtCursor('B 편집');
         Editing.applySaved(d,result,text);
-        ok = b !== d && b.name === 'B.md' && b.savedRev === 0 && $('#docTitle').textContent.startsWith('●') && Editor.getValue().includes('B 편집');
+        ok = b !== d && b.name === 'B.md' && b.savedRev === 0 && $('#saveState').textContent === '미저장' && Editor.getValue().includes('B 편집');
       } else if (['conflict','readonly','locked'].includes(test)) {
         Editor.insertAtCursor('편집본');
         ok = !await Editing.save() && Editor.getValue().includes('편집본') && d.rev > d.savedRev;
@@ -99,7 +99,7 @@ const P2SelfTest = (() => {
         $('#choiceDialog').close('yes');
         const savedOk = await saving;
         ok = sawMissingBanner && bannerCleared && !state.missing && savedOk
-          && !$('#docTitle').textContent.startsWith('●')
+          && $('#saveState').textContent === '저장됨'
           && Editor.getValue().includes('미저장 ');
       } else if (test === 'paste') {
         await Promise.all([Editing.pasteAtCursor(),Editing.pasteAtCursor()]);

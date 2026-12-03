@@ -12,6 +12,7 @@
   };
   const tree = {
     rootName: 'payments-docs',
+    rootGen: 1,
     truncated: false,
     nodes: [
       { name: 'docs', rel: 'docs', dir: true, children: [
@@ -29,6 +30,16 @@
   let docId = 0;
   let docVersion = 0;
   let current = 'docs/architecture.md';
+  let workspace = tree;
+  let requestSeq = 1;
+  const openRequests = new Map([[1, current]]);
+  const recent = [
+    { id: 'preview-architecture', name: 'architecture.md', folder: false },
+    { id: 'preview-adr', name: '007-idempotency.md', folder: false },
+  ];
+  const recentRel = new Map([[recent[0].id, current], [recent[1].id, 'docs/adr/007-idempotency.md']]);
+  let sessionPatch = {};
+  try { sessionPatch = JSON.parse(localStorage.getItem('mdv.previewSession')) || {}; } catch {}
   const emit = (event, payload) => handlers[event] && handlers[event]({ payload });
 
   function loaded(rel) {
@@ -54,8 +65,19 @@
           selftest: false, p2Case: null, recoveries: [],
         };
       case 'open_doc':
-        setTimeout(() => emit('workspace://tree', tree), 0);
+        if (!openRequests.has(args.requestId)) throw { message: '이미 사용한 열기 요청입니다' };
+        current = openRequests.get(args.requestId);
+        openRequests.delete(args.requestId);
+        workspace = { ...tree, rootGen: workspace.rootGen + 1 };
+        setTimeout(() => emit('workspace://tree', workspace), 0);
         return loaded(current);
+      case 'open_folder': {
+        const empty = params.get('folder') === 'empty';
+        workspace = { ...tree, rootName: empty ? '빈 폴더' : tree.rootName, rootGen: workspace.rootGen + 1, nodes: empty ? [] : tree.nodes };
+        const snapshot = workspace;
+        setTimeout(() => emit('workspace://tree', snapshot), 240);
+        return { rootName: snapshot.rootName, rootGen: snapshot.rootGen };
+      }
       case 'open_in_root':
         return loaded(args.rel);
       case 'open_link': {
@@ -100,7 +122,7 @@
           mermaid: 'erDiagram\n  users {\n    BIGINT id PK\n  }\n  orders {\n    BIGINT id PK\n    BIGINT user_id FK\n  }\n  users ||..o{ orders : "user_id"',
         };
       case 'set_show_hidden':
-        setTimeout(() => emit('workspace://tree', tree), 0);
+        setTimeout(() => emit('workspace://tree', workspace), 0);
         return null;
       case 'search_workspace': {
         const q = String(args.query || '').trim().toLowerCase();
@@ -123,7 +145,10 @@
       case 'cancel_link_check':
       case 'reveal_path':
       case 'reveal_recovery':
+        return null;
       case 'session_save':
+        Object.assign(sessionPatch, args.patch);
+        try { localStorage.setItem('mdv.previewSession', JSON.stringify(sessionPatch)); } catch {}
         return null;
       case 'get_backlinks':
         return { rel: args.rel || current, items: [], indexedDocs: Object.keys(byRel).length };
@@ -137,19 +162,47 @@
           embeddedImages: 0,
           skippedImages: 0,
         };
-      case 'create_doc':
-        return loaded(current);
+      case 'create_doc': {
+        if (!args.name || /[\\/]/.test(args.name)) throw { message: '파일 이름을 확인하세요' };
+        const name = /\.(md|markdown)$/i.test(args.name) ? args.name : `${args.name}.md`;
+        const rel = args.dirRel ? `${args.dirRel}/${name}` : name;
+        const findDir = (nodes) => {
+          for (const node of nodes) {
+            if (!node.dir) continue;
+            if (node.rel === args.dirRel) return node.children;
+            const children = findDir(node.children);
+            if (children) return children;
+          }
+          return null;
+        };
+        const target = args.dirRel ? findDir(workspace.nodes) : workspace.nodes;
+        if (!target || target.some((node) => node.name === name)) throw { message: '같은 이름의 파일이 있거나 폴더를 찾을 수 없습니다' };
+        byRel[rel] = { html: '', frontmatter: null, text: '', lineCount: 0, textInfo: samples[0].textInfo };
+        target.push({ name, rel, dir: false });
+        emit('workspace://tree', workspace);
+        return loaded(rel);
+      }
       case 'session_load':
-        return { recent: [], hasLastDoc: false, hasLastRoot: false, anchors: {} };
-      case 'session_open_recent':
-        return { requestId: 1, name: 'architecture.md', folder: false };
+        return { ...sessionPatch, recent, hasLastDoc: false, hasLastRoot: false, anchors: {} };
+      case 'session_open_recent': {
+        const rel = recentRel.get(args.id);
+        if (!rel) throw { message: '최근 문서를 찾을 수 없습니다' };
+        const requestId = ++requestSeq;
+        openRequests.set(requestId, rel);
+        return { requestId, name: rel.split('/').at(-1), folder: false };
+      }
       case 'allow_remote_images':
         return { base: `${location.origin}/mdlocal/r-preview/${args.docId}/` };
       case 'mark_edited':
       case 'print_doc':
-      case 'pick_open':
-      case 'pick_folder':
       case 'open_external':
+        return null;
+      case 'pick_open':
+        openRequests.set(++requestSeq, 'docs/architecture.md');
+        emit('open://request', { requestId: requestSeq, name: 'architecture.md', folder: false });
+        return null;
+      case 'pick_folder':
+        emit('open://request', { requestId: ++requestSeq, name: tree.rootName, folder: true });
         return null;
       default:
         console.warn('[mock] 처리하지 않은 명령', cmd, args);

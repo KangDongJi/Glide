@@ -251,16 +251,15 @@ def main():
             b_backlinks = r_lk.get("bBacklinksInit") or []
             c_before = [x["sourceRel"] for x in (r_lk.get("cBacklinksBefore") or [])]
 
-            # 기대 깨진 링크 5건 (missingFile 1, missingAnchor 2, outsideRoot 2)
+            # Windows에서는 심볼릭 링크를 생성하지 않으므로 그 경로도 없는 파일로 보고한다.
             reasons = {(x["sourceRel"], x["line"], x["reason"]) for x in broken_init}
             expected_init = {
                 ("docs/a.md", 5, "missingFile"),
                 ("docs/a.md", 6, "missingAnchor"),
                 ("docs/a.md", 7, "missingAnchor"),
                 ("docs/a.md", 8, "outsideRoot"),
+                ("docs/a.md", 10, "missingFile" if os.name == "nt" else "outsideRoot"),
             }
-            if os.name != "nt":
-                expected_init.add(("docs/a.md", 10, "outsideRoot"))
 
             # 파일 이름 변경: p5-links-b.md → p5-links-b-renamed.md
             os.rename(links_ws / "docs" / "p5-links-b.md", links_ws / "docs" / "p5-links-b-renamed.md")

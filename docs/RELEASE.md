@@ -59,3 +59,5 @@ try {
 ```
 
 설치기는 `src-tauri/target/release/bundle/nsis/`에 생성된다. 배포 시 Authenticode 서명을 설정하고, 설치·업데이트·제거와 파일 연결 정리, 단일 인스턴스를 확인한다. [Tauri Windows 설치기 안내](https://v2.tauri.app/distribute/windows-installer/)
+
+2026-12-03 x64 미서명 릴리스 실측은 `md-viewer.exe` 10.27 MiB, NSIS 설치기 6.09 MiB다. 현재 사용자 범위에서의 설치·실행·제거 결과는 [인계 문서](HANDOFF.md#windows-재검증-2026-12-03)에 있다.

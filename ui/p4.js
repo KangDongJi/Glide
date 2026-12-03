@@ -7,12 +7,13 @@ const P4 = (() => {
   let historyStack = [];
   let historyIdx = -1;
   let openQueue = [];
+  let openingQueuedRequest = false;
   let searchReqSeq = 0;
   let activeSearchReq = 0;
   let searchHits = [];
   let searchDoneState = null;
   let quickItems = [];
-  let quickSelIdx = 0;
+  let wsTimer = null;
   let anchorSaveTimer = null;
   let lastRootName = '';
   let hooks = {
@@ -79,16 +80,17 @@ const P4 = (() => {
       const view = await invoke('session_load');
       if (view) {
         sessionView = {
+          ...view,
           recent: Array.isArray(view.recent) ? view.recent : [],
           anchors: view.anchors && typeof view.anchors === 'object' ? view.anchors : {},
-          ...view,
         };
         if (view.theme && typeof applyTheme === 'function') applyTheme(view.theme, false);
         if (view.docWidth && typeof applyDocWidth === 'function') applyDocWidth(view.docWidth, false);
         if (view.sideWidth) $('#layout')?.style.setProperty('--side-w', view.sideWidth);
         if (typeof view.sidebarHidden === 'boolean') hooks.applySidebarHidden(view.sidebarHidden, false);
-        if (view.rightTab === 'toc' || view.rightTab === 'minimap' || view.rightTab === 'links') Enhance.setRightTab(view.rightTab);
-        if (typeof view.rightHidden === 'boolean') Enhance.setRightHidden(view.rightHidden, true);
+        if (view.rightTab === 'toc' || view.rightTab === 'minimap' || view.rightTab === 'links') Enhance.setRightTab(view.rightTab, false);
+        if (typeof view.rightHidden === 'boolean') Enhance.setRightHidden(view.rightHidden, true, false);
+        Enhance.setRightWidth(view.rightWidth);
         if (typeof view.showHidden === 'boolean') DocTree.setShowHidden(view.showHidden, true);
 
         // SPEC §8.1 우선순위: 명시적 열기 요청(CLI·Finder·드롭) > 세션 복원
@@ -100,14 +102,52 @@ const P4 = (() => {
         }
       }
     } catch {}
+    renderRecentDocs();
     return sessionView;
   }
 
   async function refreshSessionRecent() {
     try {
       const view = await invoke('session_load');
-      if (view && Array.isArray(view.recent)) sessionView.recent = view.recent;
+      if (view && Array.isArray(view.recent)) {
+        sessionView.recent = view.recent;
+        renderRecentDocs();
+      }
     } catch {}
+  }
+
+  function renderRecentDocs() {
+    const section = $('#emptyRecents');
+    if (!section) return;
+    const list = $('#emptyRecentList');
+    const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.recentId : null;
+    const recent = sessionView.recent.filter((item) => !item.folder).slice(0, 5);
+    list.replaceChildren();
+    section.hidden = recent.length === 0;
+    for (const item of recent) {
+      const li = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'recent-doc';
+      button.dataset.recentId = item.id;
+      button.textContent = item.name;
+      button.title = item.name;
+      button.onclick = () => openRecent(item.id);
+      li.appendChild(button);
+      list.appendChild(li);
+      if (focusedId === item.id) button.focus();
+    }
+    if (focusedId && !recent.some((item) => item.id === focusedId)) $('#emptyOpen').focus();
+  }
+
+  async function openRecent(id) {
+    try {
+      const req = await invoke('session_open_recent', { id });
+      if (req) await hooks.openRequest(req);
+    } catch (e) {
+      setStatus(`열기 실패: ${errText(e)}`);
+      refreshSessionRecent();
+    }
   }
 
   /* ---------- 3. 문서 이동 히스토리 (SPEC §7, §8.2) ---------- */
@@ -198,17 +238,24 @@ const P4 = (() => {
     if (!box || !list) return;
     box.hidden = openQueue.length === 0;
     list.replaceChildren();
-    for (let i = 0; i < openQueue.length; i++) {
-      const req = openQueue[i];
+    for (const req of openQueue) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'queue-item';
       btn.textContent = req.name;
       btn.title = req.folder ? `폴더 열기: ${req.name}` : `대기 문서 열기: ${req.name}`;
-      btn.onclick = () => {
-        openQueue.splice(i, 1);
-        renderOpenQueue();
-        hooks.openRequest(req);
+      btn.onclick = async () => {
+        if (openingQueuedRequest) return;
+        openingQueuedRequest = true;
+        try {
+          // Rust까지 전달한 요청은 열기 실패 때도 ID가 소비된다.
+          if (await hooks.openRequest(req)) {
+            openQueue = openQueue.filter((item) => item.requestId !== req.requestId);
+            renderOpenQueue();
+          }
+        } finally {
+          openingQueuedRequest = false;
+        }
       };
       list.appendChild(btn);
     }
@@ -279,13 +326,42 @@ const P4 = (() => {
     return items.slice(0, 60);
   }
 
-  function renderQuickOpenList() {
+  function activeResult(input) {
+    return document.getElementById(input.getAttribute('aria-activedescendant'));
+  }
+
+  function selectResult(input, row) {
+    activeResult(input)?.setAttribute('aria-selected', 'false');
+    if (row) {
+      row.setAttribute('aria-selected', 'true');
+      input.setAttribute('aria-activedescendant', row.id);
+      row.scrollIntoView({ block: 'nearest' });
+    } else {
+      input.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  function moveResult(e, input) {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const rows = [...document.getElementById(input.getAttribute('aria-controls')).querySelectorAll('[role="option"]')];
+    if (!rows.length) return;
+    const index = rows.indexOf(activeResult(input));
+    const next = e.key === 'ArrowDown' ? (index + 1) % rows.length :
+      (index <= 0 ? rows.length - 1 : index - 1);
+    selectResult(input, rows[next]);
+  }
+
+  function renderQuickOpenList(keepSelection = false) {
     const input = $('#quickOpenInput');
     const list = $('#quickOpenList');
     if (!input || !list) return;
+    const previousRow = activeResult(input);
+    const previous = keepSelection && previousRow ? quickItems[Number(previousRow.dataset.index)] : null;
     quickItems = buildQuickItems(input.value);
-    if (quickSelIdx >= quickItems.length) quickSelIdx = Math.max(0, quickItems.length - 1);
+    selectResult(input, null);
     list.replaceChildren();
+    input.setAttribute('aria-expanded', String(quickItems.length > 0));
     if (!quickItems.length) {
       const empty = document.createElement('div');
       empty.className = 'modal-empty muted';
@@ -296,9 +372,12 @@ const P4 = (() => {
     quickItems.forEach((it, idx) => {
       const row = document.createElement('button');
       row.type = 'button';
-      row.className = 'qo-row' + (idx === quickSelIdx ? ' active' : '');
+      row.className = 'qo-row';
+      row.id = `quick-option-${idx}`;
+      row.dataset.index = String(idx);
+      row.tabIndex = -1;
       row.setAttribute('role', 'option');
-      row.setAttribute('aria-selected', String(idx === quickSelIdx));
+      row.setAttribute('aria-selected', 'false');
       const main = document.createElement('span');
       main.className = 'qo-title';
       main.textContent = it.title;
@@ -309,6 +388,9 @@ const P4 = (() => {
       row.onclick = () => selectQuickItem(it);
       list.appendChild(row);
     });
+    const index = previous ? quickItems.findIndex((item) => item.kind === previous.kind &&
+      item.rel === previous.rel && item.id === previous.id) : 0;
+    selectResult(input, list.children[Math.max(0, index)]);
   }
 
   async function selectQuickItem(it) {
@@ -317,12 +399,7 @@ const P4 = (() => {
     if (it.kind === 'workspace') {
       await hooks.openInRoot(it.rel);
     } else if (it.kind === 'recent') {
-      try {
-        const req = await invoke('session_open_recent', { id: it.id });
-        if (req) await hooks.openRequest(req);
-      } catch (e) {
-        setStatus(`열기 실패: ${errText(e)}`);
-      }
+      await openRecent(it.id);
     }
   }
 
@@ -331,12 +408,11 @@ const P4 = (() => {
     const input = $('#quickOpenInput');
     if (!dlg || !input) return;
     refreshSessionRecent().then(() => {
-      if (dlg.open) renderQuickOpenList();
+      if (dlg.open) renderQuickOpenList(true);
     });
     input.value = '';
-    quickSelIdx = 0;
-    renderQuickOpenList();
     if (!dlg.open) dlg.showModal();
+    renderQuickOpenList();
     input.focus();
   }
 
@@ -351,6 +427,7 @@ const P4 = (() => {
     const input = $('#wsSearchInput');
     if (!dlg || !input) return;
     if (!dlg.open) dlg.showModal();
+    input.setAttribute('aria-expanded', String($('#wsSearchList').childElementCount > 0));
     input.focus();
     input.select();
   }
@@ -361,6 +438,7 @@ const P4 = (() => {
   }
 
   function startWorkspaceSearch(query) {
+    clearTimeout(wsTimer);
     const q = String(query || '').trim();
     const prevReq = activeSearchReq;
     if (prevReq > 0) invoke('cancel_search', { reqId: prevReq }).catch(() => {});
@@ -375,12 +453,15 @@ const P4 = (() => {
       return reqId;
     }
     invoke('search_workspace', { reqId, query: q }).catch((e) => {
-      if (activeSearchReq === reqId) setStatus(`검색 실패: ${errText(e)}`);
+      if (activeSearchReq !== reqId) return;
+      $('#wsSearchCancel').hidden = true;
+      $('#wsSearchStatus').textContent = `검색 실패: ${errText(e)}`;
     });
     return reqId;
   }
 
   function cancelWorkspaceSearch() {
+    clearTimeout(wsTimer);
     const prev = activeSearchReq;
     activeSearchReq = ++searchReqSeq; // 이전 reqId의 남은 이벤트 즉시 폐기
     if (prev > 0) invoke('cancel_search', { reqId: prev }).catch(() => {});
@@ -417,6 +498,8 @@ const P4 = (() => {
     const list = $('#wsSearchList');
     const st = $('#wsSearchStatus');
     const cancelBtn = $('#wsSearchCancel');
+    selectResult($('#wsSearchInput'), null);
+    $('#wsSearchInput').setAttribute('aria-expanded', 'false');
     if (list) list.replaceChildren();
     if (st) st.textContent = searching && q ? '검색 중…' : '검색어를 입력하세요';
     if (cancelBtn) cancelBtn.hidden = !(searching && q);
@@ -430,6 +513,10 @@ const P4 = (() => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'ws-hit';
+      btn.id = `search-option-${list.childElementCount + frag.childElementCount}`;
+      btn.tabIndex = -1;
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', 'false');
 
       const head = document.createElement('div');
       head.className = 'ws-hit-head';
@@ -462,6 +549,7 @@ const P4 = (() => {
       frag.appendChild(btn);
     }
     list.appendChild(frag);
+    $('#wsSearchInput').setAttribute('aria-expanded', String($('#workspaceSearchDialog').open && list.childElementCount > 0));
   }
 
   /* ---------- 7. 초기화 ---------- */
@@ -476,35 +564,48 @@ const P4 = (() => {
 
     // 빠른 열기 모달
     const qoInput = $('#quickOpenInput');
-    qoInput?.addEventListener('input', () => { quickSelIdx = 0; renderQuickOpenList(); });
+    qoInput?.addEventListener('input', () => renderQuickOpenList());
     qoInput?.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown') {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter') {
         e.preventDefault();
-        if (quickItems.length) { quickSelIdx = (quickSelIdx + 1) % quickItems.length; renderQuickOpenList(); }
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        if (quickItems.length) { quickSelIdx = (quickSelIdx - 1 + quickItems.length) % quickItems.length; renderQuickOpenList(); }
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        if (quickItems[quickSelIdx]) selectQuickItem(quickItems[quickSelIdx]);
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        closeQuickOpen();
-      }
+        activeResult(qoInput)?.click();
+      } else moveResult(e, qoInput);
+    });
+    $('#quickOpenDialog').addEventListener('close', () => {
+      if ($('#quickOpenDialog').open) return;
+      selectResult(qoInput, null);
+      qoInput.setAttribute('aria-expanded', 'false');
     });
     $('#quickOpenClose')?.addEventListener('click', closeQuickOpen);
     $('#quickOpenDialog')?.addEventListener('click', (e) => { if (e.target === $('#quickOpenDialog')) closeQuickOpen(); });
 
     // 전체 검색 모달
-    let wsTimer = null;
+    const wsInput = $('#wsSearchInput');
     $('#wsSearchForm')?.addEventListener('submit', (e) => {
       e.preventDefault();
-      clearTimeout(wsTimer);
-      startWorkspaceSearch($('#wsSearchInput')?.value || '');
+      startWorkspaceSearch(wsInput.value);
     });
-    $('#wsSearchInput')?.addEventListener('input', () => {
+    wsInput.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      const selected = activeResult(wsInput);
+      if (e.key === 'Enter' && selected) {
+        e.preventDefault();
+        selected.click();
+      } else moveResult(e, wsInput);
+    });
+    wsInput.addEventListener('input', () => {
       clearTimeout(wsTimer);
-      wsTimer = setTimeout(() => startWorkspaceSearch($('#wsSearchInput')?.value || ''), 160);
+      const prev = activeSearchReq;
+      activeSearchReq = 0;
+      if (prev > 0) invoke('cancel_search', { reqId: prev }).catch(() => {});
+      renderSearchResults(wsInput.value.trim(), true);
+      wsTimer = setTimeout(() => startWorkspaceSearch(wsInput.value), 160);
+    });
+    $('#workspaceSearchDialog').addEventListener('close', () => {
+      if ($('#workspaceSearchDialog').open) return;
+      selectResult(wsInput, null);
+      wsInput.setAttribute('aria-expanded', 'false');
     });
     $('#wsSearchCancel')?.addEventListener('click', cancelWorkspaceSearch);
     $('#wsSearchClose')?.addEventListener('click', closeWorkspaceSearch);
@@ -521,6 +622,8 @@ const P4 = (() => {
   return {
     init,
     initSession,
+    renderRecentDocs,
+    refreshSessionRecent,
     saveSession,
     savedAnchorFor,
     recordDocVisit,

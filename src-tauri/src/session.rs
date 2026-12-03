@@ -9,10 +9,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
 const MAX_RECENT_FILES: usize = 20;
 const MAX_SAVED_ANCHORS: usize = 100;
+// 창 이벤트와 IPC가 같은 세션 파일을 부분 갱신할 때 서로의 필드를 덮어쓰지 않게 한다.
+static SESSION_WRITE: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +53,7 @@ struct SessionDisk {
     sidebar_hidden: Option<bool>,
     right_hidden: Option<bool>,
     right_tab: Option<String>,
+    right_width: Option<u16>,
     side_width: Option<String>,
     doc_width: Option<String>,
     theme: Option<String>,
@@ -77,6 +81,7 @@ pub struct SessionView {
     pub sidebar_hidden: Option<bool>,
     pub right_hidden: Option<bool>,
     pub right_tab: Option<String>,
+    pub right_width: Option<u16>,
     pub side_width: Option<String>,
     pub doc_width: Option<String>,
     pub theme: Option<String>,
@@ -90,6 +95,7 @@ pub struct SessionPatch {
     pub sidebar_hidden: Option<bool>,
     pub right_hidden: Option<bool>,
     pub right_tab: Option<String>,
+    pub right_width: Option<u16>,
     pub side_width: Option<String>,
     pub doc_width: Option<String>,
     pub theme: Option<String>,
@@ -151,6 +157,7 @@ pub fn save_window_bounds(app: &AppHandle, bounds: WindowBounds) {
     if bounds.width < 640 || bounds.height < 400 {
         return;
     }
+    let _guard = SESSION_WRITE.lock().unwrap();
     let mut disk = load_disk(&dir);
     disk.window = Some(bounds);
     let _ = save_disk(&dir, &disk);
@@ -159,6 +166,7 @@ pub fn save_window_bounds(app: &AppHandle, bounds: WindowBounds) {
 /// 문서 또는 폴더가 열렸을 때 최근 목록(최대 20개)과 마지막 세션을 기록한다.
 pub fn record_opened(app: &AppHandle, path: &Path, root: Option<&Path>, folder: bool) {
     let Some(dir) = data_dir(app) else { return };
+    let _guard = SESSION_WRITE.lock().unwrap();
     let mut disk = load_disk(&dir);
     record_opened_in(&mut disk, path, root, folder);
     let _ = save_disk(&dir, &disk);
@@ -193,6 +201,7 @@ pub fn session_load(app: AppHandle) -> SessionView {
             sidebar_hidden: None,
             right_hidden: None,
             right_tab: None,
+            right_width: None,
             side_width: None,
             doc_width: None,
             theme: None,
@@ -216,6 +225,7 @@ pub fn session_load(app: AppHandle) -> SessionView {
         sidebar_hidden: disk.sidebar_hidden,
         right_hidden: disk.right_hidden,
         right_tab: disk.right_tab,
+        right_width: disk.right_width,
         side_width: disk.side_width,
         doc_width: disk.doc_width,
         theme: disk.theme,
@@ -228,6 +238,7 @@ pub fn session_load(app: AppHandle) -> SessionView {
 #[tauri::command]
 pub fn session_save(app: AppHandle, patch: SessionPatch) -> Result<(), CmdError> {
     let Some(dir) = data_dir(&app) else { return Ok(()) };
+    let _guard = SESSION_WRITE.lock().unwrap();
     let mut disk = load_disk(&dir);
     apply_patch(&mut disk, patch);
     save_disk(&dir, &disk)
@@ -237,6 +248,7 @@ fn apply_patch(disk: &mut SessionDisk, patch: SessionPatch) {
     if let Some(v) = patch.sidebar_hidden { disk.sidebar_hidden = Some(v); }
     if let Some(v) = patch.right_hidden { disk.right_hidden = Some(v); }
     if let Some(v) = patch.right_tab { disk.right_tab = Some(v); }
+    if let Some(v) = patch.right_width.filter(|n| (180..=480).contains(n)) { disk.right_width = Some(v); }
     if let Some(v) = patch.side_width { disk.side_width = Some(v); }
     if let Some(v) = patch.doc_width { disk.doc_width = Some(v); }
     if let Some(v) = patch.theme { disk.theme = Some(v); }
@@ -314,6 +326,7 @@ mod tests {
             sidebar_hidden: Some(true),
             right_hidden: Some(false),
             right_tab: Some("minimap".into()),
+            right_width: Some(310),
             side_width: Some("280px".into()),
             doc_width: Some("wide".into()),
             theme: Some("dark".into()),
@@ -325,6 +338,7 @@ mod tests {
         let loaded = load_disk(&dir);
         assert_eq!(loaded.sidebar_hidden, Some(true));
         assert_eq!(loaded.right_tab.as_deref(), Some("minimap"));
+        assert_eq!(loaded.right_width, Some(310));
         assert_eq!(loaded.anchors.get("docs/a.md"), Some(&ScrollAnchor { line: 42, ratio: 0.35 }));
         let _ = fs::remove_dir_all(&dir);
     }

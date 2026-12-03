@@ -16,6 +16,7 @@ const state = {
   remoteImagesAllowed: false,
   cspViolations: [],
 };
+function modalOpen() { return !!$('dialog[open]'); }
 
 document.addEventListener('securitypolicyviolation', (e) => {
   state.cspViolations.push({
@@ -45,8 +46,7 @@ function isBackslashKey(e) {
 // 캡처 단계에서 앱 전역 단축키를 처리해 CM6 편집기 기본 바인딩(Cmd/Ctrl+Shift+\ 괄호 이동 등)과
 // 충돌·중복 실행되지 않게 한다 (SPEC §7).
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeAppMenu();
-  if ($('#choiceDialog').open) return;   // 확인 대화상자가 열려 있으면 전역 단축키 무시
+  if (modalOpen() || e.isComposing || e.keyCode === 229) return;
   if (e.key === 'F7') {
     e.preventDefault();
     e.stopPropagation();
@@ -145,12 +145,48 @@ function cycleTheme() {
 }
 
 /* 문서 동작 메뉴: 아이콘 버튼과 숨은 섹션 동작의 메뉴 경로 (SPEC §10 P3a+ ⑧) */
-function closeAppMenu() {
-  const menu = $('#appMenu');
-  const btn = $('#btnMenu');
-  if (menu) menu.hidden = true;
-  if (btn) btn.setAttribute('aria-expanded', 'false');
+let openMenu = null;
+
+function closePopupMenu(restoreFocus = false) {
+  if (!openMenu) return;
+  const { menu, trigger, restore } = openMenu;
+  openMenu = null;
+  menu.hidden = true;
+  trigger?.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) restore();
 }
+
+function menuItems(menu) { return [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')]; }
+
+function showPopupMenu(menu, trigger, { last = false, restore = () => trigger?.focus() } = {}) {
+  closePopupMenu();
+  openMenu = { menu, trigger, restore };
+  menu.hidden = false;
+  trigger?.setAttribute('aria-expanded', 'true');
+  menuItems(menu).at(last ? -1 : 0)?.focus();
+}
+
+document.addEventListener('pointerdown', (e) => {
+  if (openMenu && !openMenu.menu.contains(e.target) && !openMenu.trigger?.contains(e.target)) closePopupMenu();
+});
+document.addEventListener('focusin', (e) => {
+  if (openMenu && !openMenu.menu.contains(e.target) && !openMenu.trigger?.contains(e.target)) closePopupMenu();
+});
+document.addEventListener('keydown', (e) => {
+  if (!openMenu?.menu.contains(e.target)) return;
+  if (e.key === 'Tab' || e.key === 'Escape') {
+    closePopupMenu(true);
+    if (e.key === 'Escape') e.preventDefault();
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+  e.preventDefault();
+  const items = menuItems(openMenu.menu);
+  const index = items.indexOf(document.activeElement);
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 :
+    (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+  items[next]?.focus();
+});
 function renderAppMenu() {
   const menu = $('#appMenu');
   if (!menu) return;
@@ -170,7 +206,7 @@ function renderAppMenu() {
     { label: '단일 HTML로 내보내기', kbd: '', action: () => { if (typeof P5 !== 'undefined') P5.exportSingleHtml(); }, disabled: !hasDoc },
     { sep: true },
     { label: '사이드바 표시/숨기기', kbd: shortcutLabel('\\'), action: toggleSidebar },
-    { label: '우측 패널 (목차·미니맵)', kbd: shortcutLabel('⇧\\'), action: () => Enhance.toggleRightPanel() },
+    { label: '우측 패널 (목차·미니맵)', kbd: shortcutLabel('⇧\\'), action: () => Enhance.toggleRightPanel(), disabled: $('#btnRight').disabled },
     { label: Enhance.isMinimapEnabled() ? '미니맵 숨기기' : '미니맵 표시', kbd: '', action: () => Enhance.setMinimapEnabled(!Enhance.isMinimapEnabled()) },
     { label: DocTree.isShowHidden() ? '숨김 폴더 숨기기' : '숨김 폴더 표시', kbd: shortcutLabel('⇧.'), action: () => DocTree.toggleShowHidden() },
     { sep: true },
@@ -196,6 +232,7 @@ function renderAppMenu() {
     b.type = 'button';
     b.className = 'app-menu-item';
     b.setAttribute('role', 'menuitem');
+    b.tabIndex = -1;
     b.disabled = !!it.disabled;
     const lbl = document.createElement('span');
     lbl.textContent = it.label;
@@ -206,31 +243,36 @@ function renderAppMenu() {
       k.textContent = it.kbd;
       b.appendChild(k);
     }
-    b.onclick = () => { closeAppMenu(); it.action(); };
+    b.onclick = () => { closePopupMenu(true); it.action(); };
     menu.appendChild(b);
   }
 }
-function toggleAppMenu(e) {
-  e?.stopPropagation();
+function toggleAppMenu(last = false) {
   const menu = $('#appMenu');
   const btn = $('#btnMenu');
   if (!menu || !btn) return;
   if (menu.hidden) {
     renderAppMenu();
-    menu.hidden = false;
-    btn.setAttribute('aria-expanded', 'true');
+    showPopupMenu(menu, btn, { last });
   } else {
-    closeAppMenu();
+    closePopupMenu(true);
   }
 }
 
 /* ---------- 문서 열기 ---------- */
 // 열기 요청마다 번호를 매기고, 가장 마지막 요청의 응답만 채택한다 (늦게 온 이전 응답 무시).
 let openSeq = 0;
+let workspaceTree = null;
+let folderView = null;
 
-/** OS·대화상자 요청: Rust가 보관한 일회성 요청 ID로만 연다 (루트 전환 가능) */
-function openRequest(req) {
-  return Editing.transition(() => req.folder ? openFolder(req) : loadDoc('open_doc', { requestId: req.requestId }, req.name));
+/** 미저장 확인을 통과해 일회성 요청을 Rust에 전달했는지 반환한다. */
+async function openRequest(req) {
+  let attempted = false;
+  await Editing.transition(() => {
+    attempted = true;
+    return req.folder ? openFolder(req) : loadDoc('open_doc', { requestId: req.requestId }, req.name);
+  });
+  return attempted;
 }
 /** 문서 안 상대 링크: 현재 루트 안에서만 (루트 전환 불가). #fragment 유지 (SPEC §6.4, §10 P3a+ ②) */
 function openLink(href, fragment = '') {
@@ -247,7 +289,10 @@ async function openFolder(req) {
     if (seq !== openSeq) return;
     Editing.adopt(null);
     $('#writing').hidden = true;
-    showEmpty('왼쪽 목록에서 문서를 선택하세요.');
+    folderView = res;
+    if (workspaceTree?.rootGen !== res.rootGen) DocTree.setLoading(res.rootName);
+    showEmpty();
+    P4.refreshSessionRecent();
     if (typeof P5 !== 'undefined') P5.onWorkspaceCleared();
     setStatus('');
     if (state.selftest && !state.p2Case) SelfTest.onFolderOpen(res);
@@ -262,6 +307,7 @@ async function loadDoc(cmd, args, label, opts = {}) {
   try {
     const d = await invoke(cmd, args);
     if (seq !== openSeq) return;           // 더 최근 열기 요청이 있음
+    folderView = null;
     Editing.adopt(d);
     $('#writing').hidden = true;   // 이전 문서의 '작성 중' 표시가 남지 않게
     state.writing = false;
@@ -361,18 +407,30 @@ function renderDoc(anchorInfo, opts = {}) {
   return null;
 }
 
-function showEmpty(msg) {
+function updateEmptyMessage() {
+  const message = $('#emptyMessage');
+  if (!message) return;
+  if (!folderView) {
+    message.textContent = 'Markdown 파일이나 폴더를 열거나 창으로 끌어다 놓으세요.';
+  } else if (workspaceTree?.rootGen !== folderView.rootGen) {
+    message.textContent = '불러오는 중…';
+  } else {
+    message.textContent = workspaceTree.nodes.length ? '왼쪽 목록에서 문서를 선택하세요.' : '문서 없음';
+  }
+}
+
+function showEmpty() {
   $('#docTitle').textContent = 'md-viewer';
   $('#docCrumb').textContent = '';
   document.title = 'md-viewer';
   $('#docBanners').replaceChildren();
   $('#docMeta').replaceChildren();
-  const div = document.createElement('div');
-  div.className = 'empty';
-  const p = document.createElement('p');
-  p.textContent = msg;
-  div.appendChild(p);
-  $('#docBody').replaceChildren(div);
+  $('#docBody').replaceChildren($('#emptyTemplate').content.cloneNode(true));
+  $('#emptyOpen').onclick = () => invoke('pick_open');
+  $('#emptyFolder').onclick = () => invoke('pick_folder');
+  $('#emptyHint').textContent = `${shortcutLabel('O')} 파일 열기 · ${shortcutLabel('⇧O')} 폴더 열기 · ${shortcutLabel('K')} 빠른 열기`;
+  updateEmptyMessage();
+  P4.renderRecentDocs();
   $('#statusbar').replaceChildren();
   DocTree.setActive('');
 }
@@ -494,7 +552,6 @@ function onExternalChange(ch) {
 
 /* ---------- 링크 처리: WebView 안 이동은 하지 않는다 (SPEC §6.4, §10 P3a+ ②④) ---------- */
 document.addEventListener('click', (e) => {
-  if (!e.target.closest('.menu-anchor')) closeAppMenu();
   const a = e.target.closest('#doc a[href]');
   if (!a) return;
   e.preventDefault();
@@ -763,7 +820,7 @@ const SelfTest = (() => {
       .map((b) => b.id || b.className);
     toggleAppMenu();
     const menuCount = document.querySelectorAll('#appMenu .app-menu-item').length;
-    closeAppMenu();
+    closePopupMenu(true);
 
     // 6-b. A6+: 편집기 포커스 중 Cmd/Ctrl+Shift+\ 1회 실행 & 편집 미리보기 줄 추가 후 섹션 원문 복사 검증
     const h2Ui = body.querySelector('h2[data-sourcepos]');
@@ -940,7 +997,42 @@ const SelfTest = (() => {
     }
     const afterForwardDoc = state.doc?.name || '';
 
-    // 7. 세션 저장 검증 준비: 사이드바 숨김 저장 + 현재 문서 p4-second.md 기록 유지
+    // 7. 미저장 취소 뒤 같은 대기 요청을 다시 열고, 실패한 요청 ID는 목록에서 제거한다.
+    const queueItem = (name) => [...document.querySelectorAll('#openQueueList button')]
+      .find((button) => button.textContent === name);
+    const queuedDocName = 'p4-second.md';
+    const missingDocName = 'p4-missing.md';
+    const dirtyDocId = state.doc?.docId;
+    await Editing.toggle();
+    Editor.insertAtCursor('미저장 대기 목록 시험\n');
+    const unsavedText = Editing.value(state.doc);
+    const cancelledOpen = queueItem(queuedDocName)?.onclick();
+    for (let i = 0; i < 40 && !$('#choiceDialog').open; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const cancelButton = $('#choiceButtons button:last-child');
+    const prompted = $('#choiceDialog').open && cancelButton?.textContent === '취소';
+    cancelButton?.click();
+    await cancelledOpen;
+    const keptOnCancel = prompted && !!queueItem(queuedDocName) && state.doc?.docId === dirtyDocId
+      && document.body.classList.contains('has-unsaved') && Editing.value(state.doc) === unsavedText;
+
+    const retriedOpen = queueItem(queuedDocName)?.onclick();
+    for (let i = 0; i < 40 && !$('#choiceDialog').open; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    [...$('#choiceButtons').children].find((button) => button.textContent === '저장 안 함')?.click();
+    await retriedOpen;
+    const removedOnSuccess = !queueItem(queuedDocName) && state.doc?.docId !== dirtyDocId
+      && state.doc?.name === queuedDocName;
+
+    const currentDocId = state.doc?.docId;
+    await queueItem(missingDocName)?.onclick();
+    const removedOnFailure = !queueItem(missingDocName) && !!queueItem('p4-third.md')
+      && state.doc?.docId === currentDocId && $('#status').textContent.startsWith('열기 실패:');
+    if (Editing.isEditing()) await Editing.toggle();
+
+    // 8. 세션 저장 검증 준비: 사이드바 숨김 저장 + 현재 문서 p4-second.md 기록 유지
     setSidebarHidden(true, true);
     await new Promise((r) => setTimeout(r, 200));
 
@@ -949,7 +1041,7 @@ const SelfTest = (() => {
       report: {
         phase: 'p4-main',
         offline: { mermaidOk, katexOk, katexFontLoaded, hljsOk, cmLoaded },
-        queue: { queueVisible, queueNames },
+        queue: { queueVisible, queueNames, keptOnCancel, removedOnSuccess, removedOnFailure },
         statusbarText,
         search: {
           staleReqId,
@@ -1668,6 +1760,7 @@ const SelfTest = (() => {
       platform: state.platform,
       documentTitle: document.title,
       docName: d.name,
+      docId: d.docId,
       textInfo: d.textInfo,
       treeRows: document.querySelectorAll('.tree-row').length,
       treeActive: $('.tree-row.active')?.title ?? null,
@@ -1717,10 +1810,13 @@ const SelfTest = (() => {
 
 /* ---------- 시작 ---------- */
 (async function init() {
-  $('#emptyOpen')?.addEventListener('click', () => invoke('pick_open'));
-  $('#emptyFolder')?.addEventListener('click', () => invoke('pick_folder'));
   $('#btnSidebar').onclick = toggleSidebar;
-  $('#btnMenu').onclick = toggleAppMenu;
+  $('#btnMenu').onclick = () => toggleAppMenu();
+  $('#btnMenu').addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    if ($('#appMenu').hidden) toggleAppMenu(e.key === 'ArrowUp');
+  });
   let savedTheme = 'system';
   try { savedTheme = localStorage.getItem('mdv.theme') || 'system'; } catch {}
   applyTheme(THEMES.includes(savedTheme) ? savedTheme : 'system');
@@ -1750,8 +1846,12 @@ const SelfTest = (() => {
   // 리스너를 먼저 등록한 뒤 app_ready를 부른다: 준비 전 요청은 응답으로, 이후 요청은 이벤트로 정확히 한 번 (SPEC §8.1)
   await listen('open://request', (ev) => openRequest(ev.payload));
   await listen('workspace://tree', (ev) => {
-    DocTree.setData(ev.payload);
-    if (typeof P4 !== 'undefined') P4.onTreeRoot(ev.payload?.rootName || '');
+    const tree = ev.payload;
+    if (tree.rootGen < Math.max(workspaceTree?.rootGen ?? 0, folderView?.rootGen ?? 0)) return;
+    workspaceTree = tree;
+    DocTree.setData(tree);
+    P4.onTreeRoot(tree.rootName);
+    updateEmptyMessage();
   });
   await listen('workspace://status', (ev) => setStatus(ev.payload));
   await listen('doc://conflict', (ev) => onExternalChange(ev.payload));
@@ -1787,7 +1887,7 @@ const SelfTest = (() => {
     });
   }
   applyTooltips();
-  $('#emptyHint').textContent = `${shortcutLabel('O')} 파일 열기 · ${shortcutLabel('⇧O')} 폴더 열기 · ${shortcutLabel('K')} 빠른 열기`;
+  if (!state.doc && !folderView) showEmpty();
   const hasExplicit = info.pending.length > 0;
   if (typeof P4 !== 'undefined' && !state.p2Case) {
     await P4.initSession(hasExplicit);

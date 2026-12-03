@@ -3,6 +3,8 @@
 
 const DocTree = (() => {
   let data = null;               // { rootName, nodes, truncated }
+  let loadingRoot = null;
+  let createTarget = null;
   let activeRel = '';
   let showHidden = false;
   let onOpen = () => {};
@@ -15,6 +17,29 @@ const DocTree = (() => {
     if (typeof opts.onToggleHidden === 'function') onToggleHidden = opts.onToggleHidden;
     document.getElementById('treeFilter').addEventListener('input', render);
     document.getElementById('tree').addEventListener('keydown', onKey);
+    const dialog = $('#createDocDialog');
+    const input = $('#createDocName');
+    $('#createDocCancel').onclick = () => dialog.close();
+    dialog.addEventListener('close', () => { if (!dialog.open) createTarget = null; });
+    $('#createDocForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = input.value.trim();
+      if (!name || !createTarget) {
+        input.setCustomValidity('파일 이름을 입력하세요');
+        input.reportValidity();
+        return;
+      }
+      const { dirRel, tree } = createTarget;
+      dialog.close();
+      Editing.transition(() => {
+        if (tree.rootGen !== data?.rootGen) {
+          setStatus('작업 폴더가 바뀌었습니다. 새 문서를 다시 만들어 주세요');
+          return false;
+        }
+        return loadDoc('create_doc', { dirRel, name }, name);
+      });
+    });
+    input.addEventListener('input', () => input.setCustomValidity(''));
     const btnHidden = document.getElementById('btnHiddenDirs');
     if (btnHidden) btnHidden.onclick = () => toggleShowHidden();
     let savedHidden = false;
@@ -43,7 +68,18 @@ const DocTree = (() => {
     setShowHidden(!showHidden, true);
   }
 
-  function setData(tree) { data = tree; render(); }
+  function setData(tree) {
+    if (data?.rootGen !== tree.rootGen && !$('#treeCtxMenu').hidden) closePopupMenu(true);
+    data = tree;
+    loadingRoot = null;
+    render();
+  }
+  function setLoading(rootName) {
+    if (!$('#treeCtxMenu').hidden) closePopupMenu(true);
+    data = null;
+    loadingRoot = rootName || '문서';
+    render();
+  }
   function setActive(rel) {
     activeRel = rel || '';
     // 현재 문서의 상위 폴더는 자동으로 펼친다
@@ -65,7 +101,15 @@ const DocTree = (() => {
     const had = box.contains(document.activeElement);
     const head = document.getElementById('treeRoot');
     box.replaceChildren();
-    if (!data) { head.textContent = '문서'; return; }
+    if (!data) {
+      head.textContent = loadingRoot || '문서';
+      const p = document.createElement('p');
+      p.className = 'muted side-empty';
+      p.textContent = loadingRoot ? '불러오는 중…' : '문서나 폴더를 열면 목록이 표시됩니다.';
+      box.appendChild(p);
+      if (had) $('#treeFilter').focus();
+      return;
+    }
     head.textContent = data.rootName || '문서';
     const q = document.getElementById('treeFilter').value.trim().toLowerCase();
     const ul = list(data.nodes, q, 0);
@@ -87,7 +131,7 @@ const DocTree = (() => {
     if (target) {
       target.tabIndex = 0;
       if (had) target.focus();
-    }
+    } else if (had) $('#treeFilter').focus();
   }
 
   function visibleRows() { return [...document.querySelectorAll('#tree .tree-row')]; }
@@ -169,9 +213,18 @@ const DocTree = (() => {
         row.appendChild(dot);
       }
       row.addEventListener('click', () => { focusRel = n.rel; activate(n.rel, !!n.dir); });
+      row.setAttribute('aria-haspopup', 'menu');
       row.addEventListener('contextmenu', (e) => {
         e.preventDefault();
-        showContextMenu(e.clientX, e.clientY, n);
+        const bounds = row.getBoundingClientRect();
+        const keyboard = e.clientX === 0 && e.clientY === 0;
+        showContextMenu(keyboard ? bounds.left : e.clientX, keyboard ? bounds.bottom : e.clientY, n);
+      });
+      row.addEventListener('keydown', (e) => {
+        if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
+        e.preventDefault();
+        const bounds = row.getBoundingClientRect();
+        showContextMenu(bounds.left, bounds.bottom, n);
       });
       li.appendChild(row);
       if (n.dir && open) li.appendChild(list(n.children, q, depth + 1));
@@ -194,23 +247,25 @@ const DocTree = (() => {
     return svg;
   }
 
-  function closeContextMenu() {
-    const m = document.getElementById('treeCtxMenu');
-    if (m) m.hidden = true;
-  }
-
   function showContextMenu(x, y, node) {
     const m = document.getElementById('treeCtxMenu');
-    if (!m) return;
+    closePopupMenu();
+    const tree = data;
+    focusRel = node.rel;
     const dirRel = node.dir ? node.rel : (node.rel.includes('/') ? node.rel.slice(0, node.rel.lastIndexOf('/')) : '');
+    const revealLabel = state.platform === 'macos' ? 'Finder에서 보기' :
+      state.platform === 'windows' ? '파일 탐색기에서 보기' : '파일 관리자에서 보기';
     const items = [
-      { label: 'Finder/탐색기에서 보기', action: () => invoke('reveal_path', { rel: node.rel }).catch((e) => setStatus(errText(e))) },
+      { label: revealLabel, action: () => invoke('reveal_path', { rel: node.rel }).catch((e) => setStatus(errText(e))) },
       { label: '상대 경로 복사', action: () => navigator.clipboard?.writeText(node.rel).then(() => setStatus(`상대 경로 복사: ${node.rel}`)).catch(() => {}) },
       { label: '여기에 새 문서 만들기', action: () => {
-        const raw = window.prompt('새 문서 이름 (.md 생략 가능)', 'untitled.md');
-        if (raw && raw.trim()) {
-          Editing.transition(() => loadDoc('create_doc', { dirRel, name: raw.trim() }, raw.trim()));
-        }
+        createTarget = { dirRel, tree };
+        const input = $('#createDocName');
+        input.setCustomValidity('');
+        input.value = 'untitled.md';
+        $('#createDocDialog').showModal();
+        input.focus();
+        input.setSelectionRange(0, input.value.length - 3);
       } },
     ];
     m.replaceChildren();
@@ -219,18 +274,21 @@ const DocTree = (() => {
       b.type = 'button';
       b.className = 'app-menu-item';
       b.setAttribute('role', 'menuitem');
+      b.tabIndex = -1;
       b.textContent = it.label;
-      b.onclick = () => { closeContextMenu(); it.action(); };
+      b.onclick = () => { closePopupMenu(true); it.action(); };
       m.appendChild(b);
     }
-    m.hidden = false;
-    m.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
-    m.style.top = `${Math.min(y, window.innerHeight - 130)}px`;
+    const restore = () => {
+      const rows = visibleRows();
+      const target = rows.find((r) => r.dataset.rel === node.rel);
+      if (target) rows.forEach((r) => { r.tabIndex = r === target ? 0 : -1; });
+      (target || $('#treeFilter')).focus();
+    };
+    m.style.left = `${Math.max(4, Math.min(x, window.innerWidth - 210))}px`;
+    m.style.top = `${Math.max(4, Math.min(y, window.innerHeight - 130))}px`;
+    showPopupMenu(m, null, { restore });
   }
-
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest('#treeCtxMenu')) closeContextMenu();
-  });
 
   function allFiles() {
     const out = [];
@@ -268,5 +326,5 @@ const DocTree = (() => {
     } catch {}
   }
 
-  return { init, setData, setActive, setShowHidden, toggleShowHidden, isShowHidden: () => showHidden, allFiles };
+  return { init, setData, setLoading, setActive, setShowHidden, toggleShowHidden, isShowHidden: () => showHidden, allFiles };
 })();

@@ -17,7 +17,9 @@ const Enhance = (() => {
   // 미니맵 노출 여부: 햄버거 메뉴에서 켜고 끈다. 기기별 저장, 기본은 표시 (SPEC §3.3)
   let minimapEnabled = true;
   try { minimapEnabled = localStorage.getItem('mdv.minimap') !== 'off'; } catch {}
-  let rightManual = null; // 사용자가 직접 열거나 닫은 상태
+  let rightManualHidden = false;
+  let rightWidth = 232;
+  const MIN_RIGHT_WIDTH = 180, MAX_RIGHT_WIDTH = 480;
   let minimapTimer = null;
   let spyRaf = 0;
   let arrivedEl = null;
@@ -530,32 +532,82 @@ const Enhance = (() => {
   function isRightVisible() {
     const layout = document.getElementById('layout');
     if (!layout) return false;
-    return !layout.classList.contains('no-right') && !layout.classList.contains('editing');
+    return !layout.matches('.no-right, .right-auto-hidden, .editing');
   }
 
   function setRightHidden(hidden, isManual = false, persist = true) {
+    if (isManual) rightManualHidden = hidden;
+    syncRightPanel();
+    if (isManual && persist) P4.saveSession({ rightHidden: hidden });
+  }
+
+  function syncRightPanel() {
     const layout = document.getElementById('layout');
     const btn = document.getElementById('btnRight');
-    if (!layout) return;
-    if (isManual) rightManual = !hidden;
-    layout.classList.toggle('no-right', hidden);
-    if (btn) btn.setAttribute('aria-expanded', String(!hidden));
-    if (!hidden) scheduleRightRefresh();
+    const narrow = window.innerWidth < 900;
+    layout.classList.toggle('right-auto-hidden', narrow);
+    layout.classList.toggle('no-right', rightManualHidden);
+    btn.disabled = narrow || layout.classList.contains('editing');
+    btn.setAttribute('aria-expanded', String(isRightVisible()));
+    if (isRightVisible()) scheduleRightRefresh();
     else clearMinimap();
-    if (isManual && persist && typeof P4 !== 'undefined') P4.saveSession({ rightHidden: hidden });
   }
 
   function toggleRightPanel() {
-    const layout = document.getElementById('layout');
-    if (!layout) return;
-    const currentlyHidden = layout.classList.contains('no-right');
-    setRightHidden(!currentlyHidden, true);
+    setRightHidden(!rightManualHidden, true);
   }
 
-  function handleResize() {
-    if (rightManual !== null) return;
-    // SPEC §3.1: 창 너비 900px 미만이면 우측 패널 자동 접힘
-    setRightHidden(window.innerWidth < 900, false);
+  function setRightWidth(width, persist = false) {
+    if (!Number.isFinite(width)) return;
+    rightWidth = Math.max(MIN_RIGHT_WIDTH, Math.min(MAX_RIGHT_WIDTH, Math.round(width)));
+    document.getElementById('layout').style.setProperty('--right-w', `${rightWidth}px`);
+    if (persist) P4.saveSession({ rightWidth });
+  }
+
+  function initRightResize() {
+    const handle = document.getElementById('rightResize');
+    const panel = document.getElementById('rightPanel');
+    const layout = document.getElementById('layout');
+    const sidebar = document.getElementById('sidebar');
+    const maxWidth = () => Math.min(MAX_RIGHT_WIDTH, layout.clientWidth - sidebar.offsetWidth - 320);
+    let drag = null;
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || drag) return;
+      e.preventDefault();
+      handle.focus({ preventScroll: true });
+      handle.setPointerCapture(e.pointerId);
+      drag = { id: e.pointerId, x: e.clientX, start: panel.offsetWidth, preferred: rightWidth };
+      layout.classList.add('resizing-right');
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (drag?.id !== e.pointerId || (!drag.moved && drag.x === e.clientX)) return;
+      drag.moved = true;
+      setRightWidth(Math.min(maxWidth(), drag.start + drag.x - e.clientX));
+    });
+    function finish(e) {
+      if (drag?.id !== e.pointerId) return;
+      const { moved, preferred } = drag;
+      drag = null;
+      layout.classList.remove('resizing-right');
+      if (moved) setRightWidth(e.type === 'pointerup' ? rightWidth : preferred, e.type === 'pointerup');
+    }
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+    handle.addEventListener('lostpointercapture', finish);
+    handle.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const next = panel.offsetWidth + (e.key === 'ArrowLeft' ? 16 : -16);
+      const width = Math.max(MIN_RIGHT_WIDTH, Math.min(maxWidth(), next));
+      if (width !== panel.offsetWidth) setRightWidth(width, true);
+    });
+    const resizeObserver = new ResizeObserver(() => {
+      if (!isRightVisible()) return;
+      handle.setAttribute('aria-valuenow', String(panel.offsetWidth));
+      handle.setAttribute('aria-valuemax', String(maxWidth()));
+      scheduleRightRefresh();
+    });
+    for (const element of [layout, sidebar, panel]) resizeObserver.observe(element);
   }
 
   function isMinimapEnabled() { return minimapEnabled; }
@@ -576,6 +628,9 @@ const Enhance = (() => {
     document.getElementById('tabToc')?.setAttribute('aria-selected', String(tab === 'toc'));
     document.getElementById('tabMinimap')?.setAttribute('aria-selected', String(tab === 'minimap'));
     document.getElementById('tabLinks')?.setAttribute('aria-selected', String(tab === 'links'));
+    for (const button of document.querySelectorAll('.rp-tab')) {
+      button.tabIndex = button.getAttribute('aria-selected') === 'true' ? 0 : -1;
+    }
     const tocEl = document.getElementById('tocPane');
     const mmEl = document.getElementById('minimapPane');
     const lkEl = document.getElementById('linksPane');
@@ -661,6 +716,10 @@ const Enhance = (() => {
     const body = document.getElementById('docBody');
     if (!toc || !body) return;
     toc.replaceChildren();
+    if (!state.doc) {
+      activeHeading = null;
+      return;
+    }
     const headings = [...body.querySelectorAll('h1, h2, h3, h4')];
     if (!headings.length) {
       activeHeading = null;
@@ -757,7 +816,7 @@ const Enhance = (() => {
     const mm = document.getElementById('minimapContent');
     const body = document.getElementById('docBody');
     if (!mm || !body) return;
-    if (!isRightVisible() || rightTab !== 'minimap') {
+    if (!state.doc || !isRightVisible() || rightTab !== 'minimap') {
       clearMinimap();
       return;
     }
@@ -805,7 +864,7 @@ const Enhance = (() => {
   function updateMinimapViewport() {
     const vp = document.getElementById('minimapViewport');
     const track = document.getElementById('minimapTrack');
-    if (!vp || !isRightVisible() || rightTab !== 'minimap') return null;
+    if (!vp || !state.doc || !isRightVisible() || rightTab !== 'minimap') return null;
     const m = computeMinimapMetrics();
     if (!m) return null;
     vp.style.top = `${Math.round(m.vpTop)}px`;
@@ -889,6 +948,18 @@ const Enhance = (() => {
     if (tabMm) tabMm.onclick = () => setRightTab('minimap');
     applyMinimapEnabled();
     if (tabLinks) tabLinks.onclick = () => setRightTab('links');
+    document.querySelector('#rightPanel [role="tablist"]').addEventListener('keydown', (e) => {
+      if (e.altKey || e.metaKey || e.ctrlKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      const tabs = [...e.currentTarget.querySelectorAll('[role="tab"]:not([hidden])')];
+      const index = tabs.indexOf(e.target);
+      if (index < 0) return;
+      e.preventDefault();
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 :
+        (index + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+      tabs[next].click();
+      tabs[next].focus();
+    });
+    initRightResize();
 
     const btnDiffToggle = document.getElementById('btnDiffToggle');
     const btnDiffPrev = document.getElementById('btnDiffPrev');
@@ -1007,8 +1078,8 @@ const Enhance = (() => {
     }
 
     // 전역 단축키(F7, Cmd/Ctrl+Shift+\, Cmd/Ctrl+Shift+B)는 app.js의 캡처 단계 핸들러에서 일원화해 처리한다 (SPEC §7).
-    window.addEventListener('resize', handleResize);
-    handleResize();
+    window.addEventListener('resize', syncRightPanel);
+    syncRightPanel();
   }
 
   return {
@@ -1024,6 +1095,8 @@ const Enhance = (() => {
     toggleRightPanel,
     setRightHidden,
     setRightTab,
+    setRightWidth,
+    syncRightPanel,
     isRightVisible,
     navigateToHeading,
     navigateToFragment,

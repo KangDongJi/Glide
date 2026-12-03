@@ -1,4 +1,4 @@
-"""P4 편의·배포 수용 시험 (SPEC §10 P4, macOS 디버그 빌드).
+"""P07 편의·배포 수용 시험 (SPEC §10 P07, macOS·Windows 디버그 빌드).
 
 검증 항목:
   ① 오프라인(빈 캐시) 내장 기능 동작: 외부 CDN 참조 0건 정적 감사 + 빈 데이터 폴더에서 Mermaid·KaTeX(폰트 포함)·highlight.js·CM6 정상 동작·CSP 위반 0건
@@ -9,6 +9,7 @@
   ⑥ 세션 복원 및 우선순위: 인수 없이 재실행 시 마지막 문서·패널 상태 복원, 명시적 파일 인수 시 명시적 파일 우선 + 패널 상태 복원
   ⑦ 상태 바 보강: 인코딩·개행·단어 수·읽기 시간·수정 시각·감시 상태 표시
   ⑧ 배포 설정 정합성(tauri.conf.json, docs/RELEASE.md) 및 CSS 하드코딩 색 0건
+  ⑨ 대기 목록 항목은 미저장 확인 취소 시 유지, 열기 성공·실패 시 제거
 """
 import atexit
 import json
@@ -19,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,6 +58,25 @@ def stop_app():
 
 
 atexit.register(stop_app)
+
+
+@contextmanager
+def temporary_workspace():
+    workspace = tempfile.TemporaryDirectory(prefix="mdv-p4-")
+    try:
+        yield Path(workspace.name).resolve()
+    finally:
+        stop_app()
+        # Windows에서는 종료 직후에도 하위 Git 프로세스가 작업 디렉터리를 잠시 잡고 있을 수 있다.
+        deadline = time.monotonic() + 3
+        while True:
+            try:
+                workspace.cleanup()
+                break
+            except PermissionError:
+                if os.name != "nt" or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
 
 
 def launch(cli_args, data_dir: Path):
@@ -121,8 +142,7 @@ def main():
         f"extRefs={ext_refs} hardcoded={len(hardcoded)} cfgOk={cfg_ok}",
     )
 
-    with tempfile.TemporaryDirectory(prefix="mdv-p4-") as tmp:
-        root = Path(tmp).resolve()
+    with temporary_workspace() as root:
         ws = root / "ws"
         ws.mkdir()
         data_dir = root / "empty-data"
@@ -150,6 +170,7 @@ graph LR
 ```
 """,
             encoding="utf-8",
+            newline="\n",  # 상태 바의 LF 표시를 두 플랫폼에서 같은 원문으로 확인한다.
         )
         second_doc = ws / "p4-second.md"
         second_doc.write_text("# P4 두 번째 문서\n\n멱등키_고유토큰 본문 1입니다.\n", encoding="utf-8")
@@ -160,7 +181,8 @@ graph LR
         huge_doc.write_text("멱등키_고유토큰 " + ("x" * (2 * 1024 * 1024 + 500)) + "\n", encoding="utf-8")
 
         # --- Run 1: 다중 파일 열기 + 오프라인 내장 기능 + 검색 + 빠른 열기 + 히스토리 + 세션 저장 ---
-        launch(["--root", str(ws), str(main_doc), str(second_doc), str(third_doc)], data_dir)
+        missing_doc = ws / "p4-missing.md"
+        launch(["--root", str(ws), str(main_doc), str(second_doc), str(third_doc), str(missing_doc)], data_dir)
         r1 = wait_report(lambda x: x.get("phase") == "p4-main", 30.0) or {}
         if r1.get("phase") != "p4-main":
             check("P4 메인 보고서 수신", False, f"시간 초과: {r1}")
@@ -210,14 +232,23 @@ graph LR
         qu = r1.get("queue") or {}
         check(
             "⑤ 복수 파일 열기 대기 목록 표시 (SPEC §8.1)",
-            qu.get("queueVisible") is True and qu.get("queueNames") == ["p4-second.md", "p4-third.md"],
+            qu.get("queueVisible") is True
+            and qu.get("queueNames") == ["p4-second.md", "p4-third.md", "p4-missing.md"],
+            str(qu),
+        )
+        check(
+            "⑨ 열기 대기 목록: 미저장 취소·재시도 성공·실패한 요청 정리 (SPEC §8.1)",
+            qu.get("keptOnCancel") is True
+            and qu.get("removedOnSuccess") is True
+            and qu.get("removedOnFailure") is True,
             str(qu),
         )
 
         sb = r1.get("statusbarText") or ""
         check(
             "⑦ 상태 바 보강(인코딩·개행·단어 수·읽기 시간·수정 시각·감시 상태·상대 경로)",
-            "UTF-8" in sb and "LF" in sb and "단어" in sb and "분" in sb and "수정 " in sb and "감시 중" in sb and "p4-main.md" in sb,
+            "UTF-8" in sb and "LF" in sb and "CRLF" not in sb and "단어" in sb
+            and "분" in sb and "수정 " in sb and "감시 중" in sb and "p4-main.md" in sb,
             repr(sb),
         )
 
@@ -246,7 +277,6 @@ graph LR
             f"restore={r2} explicit={r3}",
         )
 
-        stop_app()
         REPORT.unlink(missing_ok=True)
 
     failed = [r for r in results if not r[1]]

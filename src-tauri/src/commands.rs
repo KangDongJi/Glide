@@ -57,6 +57,7 @@ pub(crate) fn file_mtime_secs(path: &std::path::Path) -> Option<u64> {
 #[serde(rename_all = "camelCase")]
 pub struct FolderOpened {
     root_name: String,
+    root_gen: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -123,7 +124,10 @@ pub fn open_folder(request_id: u64, app: AppHandle, state: State<'_, AppState>) 
         crate::watcher::emit_tree(&app, &target, root_gen);
     }
     crate::session::record_opened(&app, &target, Some(&target), true);
-    Ok(FolderOpened { root_name: target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() })
+    Ok(FolderOpened {
+        root_name: target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        root_gen,
+    })
 }
 
 /// 트리 숨김 폴더 표시 토글 (SPEC §3.2, §10 P3a+). `.git`은 항상 제외한다.

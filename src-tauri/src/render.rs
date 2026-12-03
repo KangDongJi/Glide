@@ -165,9 +165,12 @@ mod tests {
             let fm = r.frontmatter.map(|f| serde_json::to_string_pretty(&f).unwrap()).unwrap_or_default();
             let actual = format!("<!-- frontmatter -->\n{fm}\n<!-- html -->\n{}", r.html);
             let golden = md.with_extension("html");
+            // Windows 체크아웃의 CRLF를 허용하고 생성된 HTML은 그대로 비교한다.
             if update {
                 std::fs::write(&golden, &actual).unwrap();
-            } else if std::fs::read_to_string(&golden).ok().as_deref() != Some(actual.as_str()) {
+            } else if !std::fs::read_to_string(&golden)
+                .is_ok_and(|expected| expected.replace("\r\n", "\n") == actual)
+            {
                 failures.push(md.file_name().unwrap().to_string_lossy().into_owned());
             }
         }

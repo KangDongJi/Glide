@@ -189,6 +189,9 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .tb-title{display:flex;align-items:baseline;gap:6px;min-width:0;padding-left:4px}
 .tb-title .crumb{color:var(--doc-text-muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:26vw}
 .tb-title .title{font-weight:600;font-size:13.5px;color:var(--doc-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.save-state{flex:none;font-size:11.5px;color:var(--doc-text-secondary);white-space:nowrap}
+.save-state:empty{position:absolute}
+.save-state.failed{color:var(--caution)}
 .writing{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--doc-text-secondary);padding:1px 4px}
 .writing::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--warning)}
 .status{font-size:12px;color:var(--doc-text-muted);margin-right:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:24vw}
@@ -207,7 +210,8 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 
 /* 문서 동작 메뉴 (숨은·아이콘 동작의 메뉴 경로, SPEC §10 P3a+ ⑧) */
 .menu-anchor{position:relative}
-.app-menu{position:absolute;top:calc(100% + 6px);right:0;min-width:248px;padding:6px;border-radius:8px;border:1px solid var(--doc-border);background:var(--shell-elev);box-shadow:var(--shadow);z-index:20;display:flex;flex-direction:column;gap:2px}
+.app-menu{position:absolute;top:calc(100% + 6px);right:0;min-width:248px;max-height:calc(100vh - 52px);overflow:auto;padding:6px;border-radius:8px;border:1px solid var(--doc-border);background:var(--shell-elev);box-shadow:var(--shadow);z-index:20;display:flex;flex-direction:column;gap:2px}
+.app-menu > *{flex-shrink:0}
 .app-menu-item{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;min-height:28px;padding:5px 10px;border-radius:7px;font-size:12.5px;color:var(--doc-text);text-align:left}
 .app-menu-item:hover:not(:disabled){background:var(--accent-soft);color:var(--doc-text)}
 .app-menu-item:disabled{color:var(--doc-text-muted)}
@@ -215,12 +219,15 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .app-menu-sep{height:1px;margin:4px 6px;background:var(--doc-border)}
 
 /* ---------- 레이아웃 (영역 이름으로 고정, SPEC §3.1) ---------- */
-.layout{--side-w:264px;--right-w:232px;display:grid;grid-template-columns:var(--side-w) minmax(0,1fr) var(--right-w);grid-template-areas:"side content right";min-height:0}
-.layout.no-side{grid-template-columns:minmax(0,1fr) var(--right-w);grid-template-areas:"content right"}
-.layout.no-right{grid-template-columns:var(--side-w) minmax(0,1fr);grid-template-areas:"side content"}
-.layout.no-side.no-right{grid-template-columns:minmax(0,1fr);grid-template-areas:"content"}
+.layout{--side-w:264px;--right-w:232px;--side-visible:min(var(--side-w),calc(100% - 500px));--right-visible:min(var(--right-w),calc(100% - var(--side-visible) - 320px));position:relative;display:grid;grid-template-columns:var(--side-visible) minmax(0,1fr) var(--right-visible);grid-template-areas:"side content right";min-height:0}
+.layout.no-side{--side-visible:0px;grid-template-columns:minmax(0,1fr) var(--right-visible);grid-template-areas:"content right"}
+.layout:is(.no-right,.right-auto-hidden){grid-template-columns:var(--side-w) minmax(0,1fr);grid-template-areas:"side content"}
+.layout.no-side:is(.no-right,.right-auto-hidden){grid-template-columns:minmax(0,1fr);grid-template-areas:"content"}
 .layout.no-side .sidebar{display:none}
-.layout.no-right .right-panel,.layout.editing .right-panel{display:none}
+.layout:is(.no-right,.right-auto-hidden,.editing) :is(.right-panel,.right-resize){display:none}
+.right-resize{grid-area:right;position:absolute;inset:0 auto 0 -4px;width:8px;cursor:col-resize;touch-action:none;z-index:2}
+.right-resize:hover,.right-resize:focus-visible,.resizing-right .right-resize{background:var(--accent-line)}
+.resizing-right{user-select:none;-webkit-user-select:none;cursor:col-resize}
 
 /* ---------- 사이드바 (셸 층) ---------- */
 .sidebar{grid-area:side;position:relative;background:var(--shell-sidebar);border-right:var(--doc-rule-width) solid var(--doc-border);display:flex;flex-direction:column;min-height:0}
@@ -504,6 +511,12 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .empty p{margin:.3em 0}
 .empty-actions{display:flex;gap:8px;margin:18px 0 10px}
 .empty-hint{font-size:12px}
+.empty-recents{width:min(100%,320px);margin-top:24px;text-align:left}
+.doc .empty-recents h2{margin:0 0 4px;font:600 13px/1.5 var(--sans);color:var(--doc-text)}
+.doc .empty-recents ul{list-style:none;margin:0;padding:0}
+.doc .empty-recents li{margin:0;border-bottom:1px solid var(--doc-border)}
+.recent-doc{display:block;width:100%;padding:7px 8px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--doc-text)}
+.recent-doc:hover{background:var(--accent-soft)}
 
 /* ---------- 상태 바 (셸 층, 유지) ---------- */
 .statusbar{display:flex;align-items:center;gap:0;height:26px;padding:0 14px;border-top:var(--doc-rule-width) solid var(--doc-border);background:var(--shell-bg);font-size:11.5px;color:var(--doc-text-muted)}
@@ -554,6 +567,11 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .p4-modal::backdrop{background:var(--backdrop);backdrop-filter:blur(2px)}
 .p4-modal[open]{display:flex;flex-direction:column}
 .p4-search-modal{width:min(760px,calc(100vw - 32px))}
+#createDocDialog{width:min(380px,calc(100vw - 32px))}
+.create-doc-form{display:grid;gap:8px;padding:16px}
+.create-doc-form h2{margin:0 0 4px;font-size:16px}
+.create-doc-form label{font-size:13px;color:var(--doc-text-secondary)}
+.create-doc-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
 .p4-modal-head{display:flex;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid var(--doc-border);background:var(--shell-panel)}
 .p4-modal-input{flex:1;min-width:0;padding:7px 10px;font-size:13px;border:1px solid var(--doc-border);border-radius:6px;background:var(--doc-bg);color:var(--doc-text);outline:none}
 .p4-modal-input:focus{border-color:var(--accent)}
@@ -561,16 +579,16 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .p4-modal-list{flex:1;overflow-y:auto;padding:6px}
 .modal-empty{padding:18px 12px;text-align:center;font-size:13px}
 .qo-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:7px 10px;border-radius:6px;text-align:left;color:var(--doc-text)}
-.qo-row:hover,.qo-row.active{background:var(--accent-soft);color:var(--accent)}
+.qo-row:hover,.qo-row[aria-selected="true"]{background:var(--accent-soft);color:var(--doc-text)}
 .qo-title{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qo-sub{font-size:11.5px;color:var(--doc-text-muted);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52%}
 .ws-hit{display:flex;flex-direction:column;gap:2px;width:100%;padding:7px 10px;border-radius:6px;text-align:left;color:var(--doc-text);border-bottom:1px solid var(--doc-border)}
-.ws-hit:hover{background:var(--accent-soft)}
+.ws-hit:hover,.ws-hit[aria-selected="true"]{background:var(--accent-soft)}
 .ws-hit-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--doc-text-muted);font-family:var(--mono)}
 .ws-hit-rel{color:var(--accent);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ws-hit-prev{font-size:12.5px;font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--doc-text-secondary)}
 .ws-hit-prev mark{background:var(--doc-find-match);color:var(--doc-text);border-radius:2px;padding:0 1px}
-.tree-ctx-menu{position:fixed;z-index:60}
+.tree-ctx-menu{position:fixed;right:auto;min-width:200px;z-index:60}
 .statusbar .sb-watch{color:var(--tip)}
 
 /* ---------- P5 Git 변경 여백 표시(우측 여백, P3a 좌측 하이라이트와 색·위치 분리) & 링크 패널 ---------- */
@@ -620,7 +638,7 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
   }
   html{font-size:10.5pt}
   body{font-size:10.5pt;line-height:1.6}
-  .toolbar,.sidebar,.right-panel,.banner,.statusbar,#editor,#findBar,dialog,.app-menu,.blk-bar,.table-bar,.sec-tools,.code-more,.erd-side,.erd-dialect,.git-tools{display:none!important}
+  .toolbar,.sidebar,.right-panel,.right-resize,.banner,.statusbar,#editor,#findBar,dialog,.app-menu,.blk-bar,.table-bar,.sec-tools,.code-more,.erd-side,.erd-dialect,.git-tools{display:none!important}
   #docBody > .git-add::after,#docBody > .git-mod::after,#docBody > .git-del-after::before,#docBody > .git-del-top::before{display:none!important}
   .erd-body{display:block;min-height:auto}
   .code-card.is-folded pre{max-height:none!important;overflow:visible!important}
