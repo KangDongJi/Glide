@@ -1,6 +1,6 @@
 # 개발 인계와 검증 상태
 
-기능·IPC·파일 처리의 기준은 [스펙](../SPEC.md), 단계 순서는 [로드맵](ROADMAP.md), 설치기·서명 절차는 [배포 안내](RELEASE.md)에 있다.
+기능·IPC·파일 처리의 기준은 [스펙](../SPEC.md), 시험 명령은 [개발 검증 절차](VALIDATION.md), 단계 순서는 [로드맵](ROADMAP.md), 설치기·서명 절차는 [배포 안내](RELEASE.md)에 있다.
 
 ## 구현 및 검증 상태
 
@@ -22,6 +22,19 @@
 | P10 플로차트 도구 | [시험 문서](../fixtures/p10/flowchart.md)로 그래프 판정·원문 이동·여러 블록 격리 확인, 노드 200개에서 강조 반응 실측 |
 | P11 문서 탭 | [전체 수용 기준](../SPEC.md#149-완료-기준)의 추가 시나리오, 20탭 전환·일괄 외부 갱신, 5MB 초과 편집 상태, macOS `Cmd+W` 실기 확인 |
 
+### 플랫폼 검증 범위
+
+| 검증 대상 | 확인할 항목 |
+|---|---|
+| macOS 디버그 앱 | P04 수용 시험의 대형 문서 초기 로드·편집 응답성과 미니맵 스크롤바 조작 |
+| macOS 배포 | Developer ID 서명·공증·스테이플, Gatekeeper가 켜진 새 환경에서 최초 설치·실행, Markdown 파일 연결 |
+| Windows 설치와 시작 | 이전 x64 미서명 릴리스의 설치·제거, `.md` 콜드·`.markdown` 웜 시작, 미저장 확인의 취소·저장 통과. 현재 통합본의 설치·실행 재검증 필요 |
+| Windows 렌더링 | 대형 문서의 편집 입력·외부 변경 반영 지연, 인쇄·PDF |
+| Windows 저장·감시 | 2분 연속 쓰기 뒤 앵커와 최종본 수렴, 경로 재확인 API와 ACL 보존 확인 |
+| 시스템 클립보드 | 실제 OS 클립보드 이미지에서 PNG 저장과 Markdown 링크 삽입까지 확인 |
+
+시스템 클립보드 확인은 디버그 RGBA 입력을 쓰는 자동 시험과 구분한다. 플랫폼별 완료 기준은 [SPEC §10](../SPEC.md#10-구현-단계와-완료-기준)과 [남은 검증](../SPEC.md#13-남은-검증)에 있다.
+
 ## UI 구조 개선 (2026-12-03)
 
 - 문서·트리 메뉴, 우측 탭, 빠른 열기와 전체 검색을 키보드로 탐색할 수 있다. 우측 패널 너비는 드래그 또는 방향키로 조절하고 세션에서 복원한다.
@@ -36,20 +49,7 @@
 - Windows 디버그 수용 시험 P07 10/10. 메뉴 이벤트로 빠른 열기를 열고, 입력에 포커스를 유지한 채 방향키로 선택했다. 읽기·CM6 편집 모드의 찾기 분기와 우측 패널 `232→248px` 조절·재시작 복원도 확인했다.
 - P09~P11 통합 전 네이티브 메뉴 빌드에서 Rust 82개 통과·1개 제외, P02 기본 20초 시험 14/14, P03 15/15, P05 9/9를 확인했다. 메뉴 가속키 직접 입력·미저장 창 닫기와 macOS 시스템 메뉴 실기는 추가 확인이 필요하다.
 
-## 플랫폼 검증 범위
-
-| 검증 대상 | 확인할 항목 |
-|---|---|
-| macOS 디버그 앱 | P04 수용 시험의 대형 문서 초기 로드·편집 응답성과 미니맵 스크롤바 조작 |
-| macOS 배포 | Developer ID 서명·공증·스테이플, Gatekeeper가 켜진 새 환경에서 최초 설치·실행, Markdown 파일 연결 |
-| Windows 설치와 시작 | 이전 x64 미서명 릴리스의 설치·제거, `.md` 콜드·`.markdown` 웜 시작, 미저장 확인의 취소·저장 통과. 현재 통합본의 설치·실행 재검증 필요 |
-| Windows 렌더링 | 대형 문서의 편집 입력·외부 변경 반영 지연, 인쇄·PDF |
-| Windows 저장·감시 | 2분 연속 쓰기 뒤 앵커와 최종본 수렴, 경로 재확인 API와 ACL 보존 확인 |
-| 시스템 클립보드 | 실제 OS 클립보드 이미지에서 PNG 저장과 Markdown 링크 삽입까지 확인 |
-
-시스템 클립보드 확인은 디버그 RGBA 입력을 쓰는 자동 시험과 구분한다. 플랫폼별 완료 기준은 [SPEC §10](../SPEC.md#10-구현-단계와-완료-기준)과 [남은 검증](../SPEC.md#13-남은-검증)에 있다.
-
-### Windows 재검증 (2026-12-03)
+## Windows 재검증 (2026-12-03)
 
 P09~P11 통합 전 x64 디버그·릴리스의 검증 기록이다. 당시 Rust 단위 시험은 82개 통과, 1개 제외였다.
 
@@ -62,25 +62,7 @@ P09~P11 통합 전 x64 디버그·릴리스의 검증 기록이다. 당시 Rust 
 
 ## 수용 시험
 
-디버그 앱을 먼저 빌드하고 GUI 세션에서 저장소 루트를 기준으로 실행한다. macOS 스크립트는 `src-tauri/target/debug/bundle/macos/MarkGlide.app`을, Windows 스크립트는 `src-tauri/target/debug/md-viewer.exe`를 사용한다.
-
-| 단계 | 실행 대상 |
-|---|---|
-| P01 앱 셸 | 디버그 앱의 `MDV_SELFTEST` 자체 보고서 |
-| P02 뷰어 코어 | [p1b_acceptance.py](../scripts/p1b_acceptance.py), 2분 연속 쓰기 시험은 `--burst-seconds 120` |
-| P03 편집 | [p2_acceptance.py](../scripts/p2_acceptance.py) |
-| P04 렌더링 확장 | [p3a_acceptance.py](../scripts/p3a_acceptance.py) |
-| P05 읽기 화면 보강 | [p3a_plus_acceptance.py](../scripts/p3a_plus_acceptance.py) |
-| P06 ERD | [p3b_acceptance.py](../scripts/p3b_acceptance.py) |
-| P07 편의·배포 | [p4_acceptance.py](../scripts/p4_acceptance.py), 배포 설치 검증은 별도 |
-| P08 문서 연결·내보내기 | [p5_acceptance.py](../scripts/p5_acceptance.py) |
-| P09 에이전트 문서 도구 | [P09 완료 기준](../SPEC.md#149-완료-기준), 체크박스 확인용 [security.md](../fixtures/p1a/workspace/security.md)의 복사본 |
-| P10 플로차트 도구 | [flowchart.md](../fixtures/p10/flowchart.md)의 기대값과 [P10 완료 기준](../SPEC.md#149-완료-기준) |
-| P11 문서 탭 | [p11_acceptance.py](../scripts/p11_acceptance.py), [P11 전체 완료 기준](../SPEC.md#149-완료-기준) |
-
-- macOS에서 백그라운드 앱의 `requestAnimationFrame`이 지연되면 P04 입력 지연·미니맵 보고서에 영향을 줄 수 있다. 시험 창이 전면에 있는 상태에서 재실행한다.
-- 테스트용 세션과 복구 사본은 자체 보고서 모드에서 `MDV_SELFTEST_DATA`로 지정한 경로를 사용한다. 평소 사용하는 문서와 설정을 시험에 사용하지 않는다.
-- 브라우저 미리보기는 모의 Tauri API를 사용한다. 네이티브 IPC, 파일 연결, 실제 저장·감시 검증은 디버그 앱에서 수행한다.
+OS별 빌드 명령과 단계별 스크립트는 [개발 검증 절차의 수용 시험](VALIDATION.md#수용-시험)에 있다.
 
 ## 코드 위치
 
@@ -97,4 +79,4 @@ P09~P11 통합 전 x64 디버그·릴리스의 검증 기록이다. 당시 Rust 
 | P10 플로차트 도구 | `ui/diagram.js`, `ui/flowchart.js` |
 | P11 문서 탭 | `tabs.rs`, `session.rs`, `watcher.rs`, `ui/tabs.js` |
 
-Rust 파일은 `src-tauri/src/`에 있다. 새 IPC 명령은 `build.rs`, `main.rs`, `capabilities/main.json`, 미리보기 모의 API에 함께 등록한다.
+Rust 파일은 `src-tauri/src/`에 있다.

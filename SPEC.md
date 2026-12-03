@@ -7,7 +7,7 @@ updated: 2026-12-03
 
 # MarkGlide — Rust(Tauri 2) 기반 초경량 기술 문서 뷰어 & 에디터
 
-대상 플랫폼은 macOS·Windows다. §0~§11은 현재 기능과 계약, §13은 남은 검증, §14는 P09~P11의 규격과 후속 후보를 다룬다. 운영 상태와 검증 절차는 [인계 문서](docs/HANDOFF.md)에 있다.
+대상 플랫폼은 macOS·Windows다. §0~§11은 현재 기능과 계약, §13은 남은 검증, §14는 P09~P11의 규격과 후속 후보를 다룬다. 실측 결과는 [인계 문서](docs/HANDOFF.md), 시험 명령은 [개발 검증 절차](docs/VALIDATION.md)에 있다.
 
 제품 표시 이름은 **MarkGlide**, 첫 화면의 소개 문구는 **기술 문서를 읽고 편집하는 마크다운 앱**이다. CLI 실행 파일 이름 `md-viewer`, 번들 식별자 `dev.mdviewer.desktop`, Windows 파일 연결 ProgID는 기존 값을 사용한다. 이전 Windows 설치본에서 전환하는 절차는 [배포 안내](docs/RELEASE.md#windows)에 있다.
 
