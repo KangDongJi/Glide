@@ -7,7 +7,7 @@ Rust(Tauri 2)로 만든 초경량 Markdown 뷰어·에디터입니다. 개발 �
 - **Node/npm 없이** Rust 도구만으로 빌드합니다. UI는 정적 HTML/CSS/JS이며 실행 파일에 내장됩니다.
 - 대상 플랫폼은 macOS·Windows입니다. Linux는 공식 지원하지 않습니다.
 
-> 개발 중인 프로젝트입니다. 현재 P2(편집)까지 macOS에서 완료됐습니다. 진행 상황은 [로드맵](#로드맵)을 보세요.
+> P1a~P5 MVP 기능 구현을 마쳤습니다. macOS 검증 기록과 Windows 실기 검증, 배포 준비 현황은 [로드맵](#로드맵)에서 확인할 수 있습니다.
 
 ## 주요 기능
 
@@ -16,7 +16,9 @@ Rust(Tauri 2)로 만든 초경량 Markdown 뷰어·에디터입니다. 개발 �
 - YAML frontmatter를 표로 표시합니다.
 - 워크스페이스 폴더의 문서 트리와 필터를 제공합니다.
 - **실시간 감시**: 외부에서 파일이 바뀌면 바로 다시 그립니다. AI가 연속으로 써도 보던 문단(스크롤 앵커)을 유지합니다.
-- 인코딩 자동 판별: UTF-8, UTF-8 BOM, CP949, CRLF.
+- UTF-8(BOM 포함), CP949 추정, UTF-16(BOM 포함, 읽기 전용)과 줄바꿈 형식을 감지합니다.
+- Mermaid·KaTeX·코드 강조, 섹션 접기, 목차를 지원합니다. 뷰어 미니맵으로 스크롤할 수 있고 문서 메뉴에서 표시 여부를 바꿀 수 있습니다.
+- Mermaid ERD와 PostgreSQL·MySQL·SQLite DDL을 ERD로 볼 수 있습니다.
 - 라이트/다크 테마, 네이티브 인쇄·PDF.
 
 **편집**
@@ -27,9 +29,14 @@ Rust(Tauri 2)로 만든 초경량 Markdown 뷰어·에디터입니다. 개발 �
   - 저장에 실패하면 복구 사본을 만듭니다.
 - 클립보드 이미지를 붙여넣으면 문서 옆 `assets/`에 PNG로 저장하고 링크를 넣습니다.
 
+**워크스페이스**
+- 빠른 열기(`Cmd/Ctrl+K`), 전체 문서 검색(`Cmd/Ctrl+Shift+F`), 최근 문서와 이동 기록을 제공합니다.
+- 백링크와 깨진 링크를 확인할 수 있습니다. 시스템 Git이 설치된 워크스페이스 저장소에서는 `HEAD` 대비 작업 트리의 변경을 본문 오른쪽 여백에 표시합니다.
+- 로컬 이미지·Mermaid·KaTeX를 포함한 단일 HTML을 내보내 오프라인에서 열 수 있습니다.
+
 **보안**
 - 파일 접근은 워크스페이스 루트 안으로 제한됩니다.
-- 로컬 이미지는 전용 `mdlocal://` 프로토콜로만 읽습니다.
+- 로컬 이미지는 전용 `mdlocal` 프로토콜로 읽습니다. 원격 이미지는 기본 차단되며 열린 문서에서 사용자가 허용하면 Rust 프록시로 가져옵니다.
 - CSP를 적용하고, 명령마다 capability로 권한을 줍니다.
 
 ## 빌드
@@ -43,20 +50,27 @@ cargo install tauri-cli --version "^2" --locked
 ```bash
 cd src-tauri
 cargo tauri dev                              # 개발 실행
-cargo tauri build                            # 릴리스 .app/DMG(macOS), NSIS 설치기(Windows)
-cargo tauri build --debug --bundles app      # 디버그 .app
+cargo tauri build --bundles app,dmg           # macOS 릴리스
+cargo tauri build --bundles nsis              # Windows 설치기
+cargo tauri build --debug --bundles app       # macOS 수용 시험용
+cargo tauri build --debug --no-bundle         # Windows 수용 시험용
 ```
+
+플랫폼별 배포 설정과 서명·공증 절차는 [배포 안내](docs/RELEASE.md)를 참고하세요.
 
 ## 테스트
 
+저장소 루트에서 실행합니다. 수용 시험은 디버그 앱을 띄우므로 GUI 세션이 필요합니다. Windows에서는 `python3` 대신 `python`을 사용할 수 있습니다.
+
 ```bash
-cd src-tauri && cargo test                   # 단위·골든 테스트
-python3 -I scripts/p1b_acceptance.py         # P1b 수용 시험 (뷰어)
-python3 -I scripts/p2_acceptance.py          # P2 수용 시험 (편집)
+cargo test --manifest-path src-tauri/Cargo.toml
+python3 -I scripts/p1b_acceptance.py         # 뷰어
+python3 -I scripts/p2_acceptance.py          # 편집
+python3 -I scripts/p5_acceptance.py          # 링크, Git 변경 표시, 단일 HTML
 ```
 
-- 수용 시험은 디버그 앱을 실제로 띄우므로, 샌드박스가 아닌 **GUI 세션의 터미널**에서 실행해야 합니다.
-- 렌더링 출력을 의도적으로 바꿨다면 `UPDATE_GOLDEN=1 cargo test golden`으로 골든 파일을 갱신하고, 바뀐 `src-tauri/tests/render/*.html`을 직접 검토하세요.
+- 전체 수용 시험 스크립트는 [scripts/](scripts/)에 있습니다.
+- macOS에서 렌더링 출력을 의도적으로 바꿨다면 `UPDATE_GOLDEN=1 cargo test --manifest-path src-tauri/Cargo.toml golden`으로 골든 파일을 갱신하고, 바뀐 `src-tauri/tests/render/*.html`을 직접 검토하세요.
 
 브라우저에서 UI 디자인만 볼 때는 모의 Tauri API를 쓰는 미리보기 서버를 띄웁니다.
 
@@ -71,12 +85,18 @@ python3 -I devtools/preview/serve.py         # http://localhost:8766/preview
 | P1a | Tauri 셸, 보안 경계, 열기 요청, 인쇄·테마 | macOS 완료 |
 | P1b | 뷰어 코어: 렌더링, 트리, 감시, 스크롤 앵커, 인코딩 | macOS 완료 |
 | P2 | 편집기, 저장 절차, 충돌 처리, 이미지 붙여넣기 | macOS 완료 |
-| P3a | Mermaid, KaTeX, 코드 블록 도구, 섹션 접기, 변경 하이라이트 | 예정 |
-| P3b | ERD 뷰어, DDL → ERD | 예정 |
-| P4 | 빠른 열기, 전체 검색, 서명·공증, 설치기 | 예정 |
-| P5 | 깨진 링크 검사, 백링크, Git 변경 표시, HTML 내보내기 | 예정 |
+| P3a | Mermaid·KaTeX, 코드와 섹션 도구, 외부 변경 표시, 뷰어 미니맵, 원격 이미지 | 구현 완료. macOS 수용 시험 2개 항목 재확인 필요 |
+| P3a+ | 읽기 화면, 앵커 이동, 본문 폭·테마, 감시·탐색 보강 | macOS 완료 |
+| P3b | ERD 뷰어, DDL → ERD | macOS 완료 |
+| P4 | 빠른 열기, 전체 검색, 이동 기록, 세션 복원, 배포 설정 | macOS 기능·오프라인 검증 완료. 서명·공증 및 설치 검증 남음 |
+| P5 | 깨진 링크 검사, 백링크, Git 변경 표시, 단일 HTML 내보내기 | macOS 완료 |
+| P6 | 외부 변경 타임라인, 읽기 모드 체크박스, 외부 편집기 연동, 플로차트 도구, 문서 탭 | MVP 이후 계획 ([추가 개발 계획](docs/plan-v3.2-additions.md)) |
 
-Windows 검증은 아직 하지 않았습니다.
+**2026-12-03 진행 기록**
+
+- 문서 메뉴와 툴바를 정리하고 글자 대비, 충돌 대화상자, 뒤로·앞으로 이동 기록을 개선했습니다. MVP에는 뷰어 미니맵이 포함되어 있으며 편집기 미니맵은 추가 개발 후보입니다.
+- 최근 macOS 재검증에서 P1b 14/14, P2 14/14, P3a+ 9/9, P4 8/8을 통과했습니다. P3a의 대형 문서 초기 로드와 미니맵 스크롤바 보고서 수신은 검토 전 기준 커밋에서도 실패해 재확인이 필요합니다. [UI/UX 검토 및 검증 기록](docs/ui-review-2026-12-03.md)
+- Windows는 NSIS 설치·제거, 파일 연결과 단일 인스턴스, WebView2 렌더링, 파일 감시·저장 등 실기 검증이 남아 있습니다. macOS는 배포용 서명·공증과 새 환경에서의 최초 설치·실행 검증이 남아 있습니다.
 
 ## 저장소 구조
 
