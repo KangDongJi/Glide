@@ -38,6 +38,7 @@ const Editing = (() => {
     renderSaveError();
     if (d) Object.assign(d,{rev:0,savedRev:0,version:0,baseText:d.text,previewText:d.text,conflict:null,confirmOverwrite:false});
     visible = visible && !!d && !d.textInfo.readOnly;
+    if (visible) syncMode(d, true).catch(e => { if (state.doc === d) setStatus(errText(e)); });
     display();
   }
   function display() {
@@ -80,20 +81,40 @@ const Editing = (() => {
       $('#docCrumb').textContent = d.dirRel ? `${d.dirRel.split('/').join(' / ')} /` : '';
       document.title = d.name + ' — md-viewer';
     }
+    if (typeof AgentTools !== 'undefined') AgentTools.refresh();
+  }
+  function syncMode(d, editing) {
+    const task = (d.modeUpdate ?? Promise.resolve()).catch(() => {}).then(
+      () => invoke('mark_edited', {docId:d.docId, rev:d.rev, editing})
+    );
+    d.modeUpdate = task;
+    return task;
   }
   async function toggle() {
     const d = state.doc;
-    if (!d) return;
-    if (!visible && d.textInfo.readOnly) {
-      if (!['UTF-16LE','UTF-16BE'].includes(d.textInfo.encoding)) { setStatus(d.textInfo.readOnly); return; }
-      if (await ask('UTF-8로 변환해 편집', '이 파일을 UTF-8로 저장한 뒤 편집합니다.', [['yes','변환'],['','취소']]) !== 'yes') return;
-      if (!await save(false,{utf8:true,eol:null}) || state.doc !== d) return;
+    if (!d || d.modeChanging) return;
+    d.modeChanging = true;
+    try {
+      if (typeof AgentTools !== 'undefined') AgentTools.refresh();
+      if (d.taskToggle) await d.taskToggle;
+      if (state.doc !== d) return;
+      if (!visible && d.textInfo.readOnly) {
+        if (!['UTF-16LE','UTF-16BE'].includes(d.textInfo.encoding)) { setStatus(d.textInfo.readOnly); return; }
+        if (await ask('UTF-8로 변환해 편집', '이 파일을 UTF-8로 저장한 뒤 편집합니다.', [['yes','변환'],['','취소']]) !== 'yes') return;
+        if (!await save(false,{utf8:true,eol:null}) || state.doc !== d) return;
+      }
+      if (!visible) await Editor.load();
+      if (state.doc !== d) return;
+      const next = !visible;
+      await syncMode(d, next);
+      if (state.doc !== d || (next && d.textInfo.readOnly)) return;
+      visible = next;
+      display();
+      if (visible) Editor.focus();
+    } finally {
+      d.modeChanging = false;
+      if (typeof AgentTools !== 'undefined') AgentTools.refresh();
     }
-    if (!visible) await Editor.load();
-    if (state.doc !== d) return;
-    visible = !visible;
-    display();
-    if (visible) Editor.focus();
   }
   function changed() {
     const d = state.doc;
@@ -205,6 +226,7 @@ const Editing = (() => {
   function save(as = false, options = {utf8:false,eol:null}) {
     const d = state.doc;
     if (!d) return Promise.resolve(false);
+    if (d.taskToggle) return d.taskToggle.then(() => d === state.doc && save(as, options));
     const job = {rev:d.rev,text:value(d),as,options};
     const done = new Promise(resolve => job.finish = resolve);
     if (d.pendingSave) d.pendingSave.finish(false);
@@ -233,6 +255,58 @@ const Editing = (() => {
     return done;
   }
 
+  function applyTask(d, saved) {
+    if (d !== state.doc || saved.docId !== d.docId || saved.version <= d.version || dirty(d)) return false;
+    const anchor = Viewer.captureAnchor();
+    d.savedRev = ++d.rev;
+    d.savedHere = true;
+    d.saveError = null;
+    renderSaveError();
+    Object.assign(d, {
+      version:saved.version, diskHash:saved.diskHash, html:saved.html, frontmatter:saved.frontmatter,
+      text:saved.text, baseText:saved.text, previewText:saved.text, textInfo:saved.textInfo,
+      modifiedAt:saved.modifiedAt ?? d.modifiedAt,
+    });
+    if (mounted) Editor.replaceValue(saved.text, {silent:true});
+    renderDoc({anchor, lineMap:null});
+    if (typeof P5 !== 'undefined') P5.onDocSaved();
+    return true;
+  }
+
+  function restoreTimeline(d, text) {
+    return exclusive(async () => {
+      if (d !== state.doc || state.writing || d.textInfo.readOnly) return false;
+      if (d.taskToggle) await d.taskToggle;
+      if (d.saving) await d.saving;
+      if (dirty(d) && await ask('변경 기록을 편집본에 적용할까요?', '현재 편집 내용을 바꿉니다.',
+        [['restore','이 시점으로 되돌리기'],['','취소']]) !== 'restore') return false;
+      if (d !== state.doc || state.writing || d.textInfo.readOnly) return false;
+      if (state.missing) return store(d, {text, rev:d.rev, as:true, options:{utf8:false, eol:null}});
+      if (!visible) await toggle();
+      if (d !== state.doc || !visible || state.writing || d.textInfo.readOnly) return false;
+      if (state.missing) return store(d, {text, rev:d.rev, as:true, options:{utf8:false, eol:null}});
+      if (value(d) !== text) Editor.replaceValue(text);
+      return true;
+    }).then(restored => {
+      if (restored && d === state.doc && visible) Editor.focus();
+      return restored;
+    });
+  }
+
+  function revealSource(line) {
+    const d = state.doc;
+    return exclusive(async () => {
+      if (!d || d !== state.doc || d.textInfo.readOnly) return false;
+      if (!visible) await toggle();
+      if (d !== state.doc || !visible) return false;
+      Editor.revealLine(line, true);
+      return true;
+    }).then(revealed => {
+      if (revealed && d === state.doc && visible) Editor.focus();
+      return revealed;
+    });
+  }
+
   function external(ch) {
     const d = state.doc;
     if (!d || ch.docId !== d.docId || ch.version <= d.version) return false;
@@ -250,11 +324,17 @@ const Editing = (() => {
       Editor.setValue(ch.text);
       Editor.revealLine(ch.lineMap ? Viewer.mapLine(ch.lineMap,line).line : line);
     }
-    if (ch.textInfo.readOnly && visible) { visible = false; display(); }
+    if (ch.textInfo.readOnly && visible) {
+      visible = false;
+      syncMode(d, false).catch(e => { if (state.doc === d) setStatus(errText(e)); });
+      display();
+    }
     return true;
   }
   function inspect(d,choice) {
-    return invoke('resolve_conflict',{docId:d.docId,rev:d.rev,choice,text:value(d),expected:d.conflict?.diskHash ?? null});
+    return invoke('resolve_conflict',{docId:d.docId,rev:d.rev,choice,text:value(d),expected:d.conflict?.diskHash ?? null}).finally(() => {
+      if (d === state.doc && typeof AgentTools !== 'undefined') AgentTools.refresh(true);
+    });
   }
   async function resolve(d) {
     if (!d?.conflict) return;
@@ -286,7 +366,11 @@ const Editing = (() => {
           renderSaveError();
           d.text = disk.text; d.previewText = disk.text; d.savedRev = d.rev;
           if (mounted) Editor.setValue(disk.text);
-          if (d.textInfo.readOnly) { visible = false; display(); }
+          if (d.textInfo.readOnly && visible) {
+            visible = false;
+            syncMode(d, false).catch(e => { if (state.doc === d) setStatus(errText(e)); });
+            display();
+          }
           await preview(d);
         } else if (!dirty(d)) { changed(); }
         refresh(); renderStatusbar();
@@ -315,6 +399,7 @@ const Editing = (() => {
   function transition(action, closing = false) {
     return exclusive(async () => {
       const d = state.doc;
+      if (d?.taskToggle) await d.taskToggle;
       if (d?.saving) await d.saving;
       if (d && (dirty(d) || d.conflict)) {
         if (closing && d.conflict) await invoke('recover_doc',{docId:d.docId,text:value(d)});
@@ -460,5 +545,5 @@ const Editing = (() => {
     $('#findText').oninput = () => { index = -1; find(1); };
     $('#findClose').onclick = () => { $('#findBar').hidden = true; clearFindHighlights(); };
   }
-  return {init,adopt,refresh,toggle,save,external,transition,applySaved,pasteAtCursor,value,ask,preview,isEditing:()=>visible,toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
+  return {init,adopt,refresh,toggle,save,external,transition,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,preview,isEditing:()=>visible,toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
 })();

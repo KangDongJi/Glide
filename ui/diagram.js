@@ -10,6 +10,7 @@ const Diagram = (() => {
   let lastInitKey = '';
   let errorConfirmTimer = null;
   let uidCounter = 0;
+  let mermaidQueue = Promise.resolve();
   const activeCards = new Set(); // 현재 본문에 연결된 .mermaid-card
   let panObserver = null;
 
@@ -175,7 +176,64 @@ const Diagram = (() => {
       return { version: VERSION, ok: true, entityMap, groupToId, edges, labels };
     }
 
-    return { VERSION, mapErSvg, entityGroups, rawEntityKey };
+    // Mermaid 11.17.2의 공개 진입점으로 읽고, 버전에 의존하는 DB 필드는 이곳에서만 다룬다.
+    async function readFlow(src) {
+      const diagram = await window.mermaid.mermaidAPI.getDiagramFromText(src);
+      const db = diagram.db;
+      const vertices = db.getVertices();
+      const subgraphs = db.getSubGraphs();
+      const rendered = db.getData();
+      if (!(vertices instanceof Map) || !Array.isArray(subgraphs) || !Array.isArray(rendered.edges)) return null;
+
+      const groups = subgraphs.map((group) => ({
+        id: group.id, title: group.title || group.id, nodes: [...group.nodes],
+      }));
+      const groupIds = new Set(groups.map(({ id }) => id));
+      const parent = new Map();
+      for (const group of groups) {
+        for (const id of group.nodes) parent.set(id, group.id);
+      }
+      const nodes = [...vertices.values()].filter(({ id }) => !groupIds.has(id)).map((node) => ({
+        id: node.id,
+        label: String(node.text || node.id),
+        shape: node.type || 'square',
+        subgraph: parent.get(node.id),
+        domId: node.domId,
+      }));
+      const known = new Set([...nodes.map(({ id }) => id), ...groupIds]);
+      const edges = rendered.edges.map((edge) => ({
+        id: edge.id, from: edge.start, to: edge.end, label: String(edge.label || ''),
+        kind: edge.pattern || 'normal', hidden: edge.pattern === 'invisible',
+        bidirectional: edge.arrowTypeStart !== 'none' && edge.arrowTypeEnd !== 'none',
+      }));
+      if (edges.some(({ from, to }) => !known.has(from) || !known.has(to))) return null;
+      if (new Set(edges.map(({ id }) => id)).size !== edges.length) return null;
+      return { nodes, edges, groups };
+    }
+
+    function mapFlowSvg(svg, model) {
+      const groups = new Map();
+      for (const el of svg.querySelectorAll('g.node[id]')) {
+        const id = el.id;
+        groups.set(id, groups.has(id) ? null : el);
+      }
+      const nodes = new Map();
+      for (const node of model.nodes) {
+        const el = groups.get(svg.id + '-' + node.domId) || groups.get(node.domId);
+        if (!el) return null;
+        nodes.set(node.id, el);
+      }
+      const edges = new Map();
+      for (const path of svg.querySelectorAll('path[data-et="edge"][data-id]')) {
+        const id = path.getAttribute('data-id');
+        if (!edges.has(id)) edges.set(id, []);
+        edges.get(id).push(path);
+      }
+      if (model.edges.some(({ id, hidden }) => !hidden && edges.get(id)?.length !== 1)) return null;
+      return { svg, nodes, edges };
+    }
+
+    return { VERSION, mapErSvg, entityGroups, rawEntityKey, readFlow, mapFlowSvg };
   })();
 
   /** 첫 유효 줄이 erDiagram인지 확인 (SPEC §2.6.4, §4.7) */
@@ -267,6 +325,84 @@ const Diagram = (() => {
     return true;
   }
 
+  function isFlowSource(src) {
+    return typeof Flowchart !== 'undefined' && !!Flowchart.header(src);
+  }
+
+  function cardSource(card, alternate = !!card._flowAlternate) {
+    const src = card.dataset.src || '';
+    return alternate && isFlowSource(src) ? Flowchart.alternateSource(src) : src;
+  }
+
+  // 파싱 DB와 Mermaid 설정을 공유하므로 렌더링·모델 복사를 한 작업으로 직렬화한다.
+  function renderMermaid(id, src, theme, { htmlLabels = true, captureFlow = false, restoreTheme } = {}) {
+    const render = async () => {
+      if (!ensureMermaid(theme, htmlLabels)) throw new Error('Mermaid 라이브러리를 불러오지 못했습니다');
+      try {
+        const res = await window.mermaid.render(id, src);
+        let model = null;
+        if (captureFlow && src.length <= 50_000 && isFlowSource(src)) {
+          try { model = await MermaidAdapter.readFlow(src); }
+          catch { /* 이미 렌더링한 SVG를 유지하고 탐색 도구만 생략한다. */ }
+        }
+        return { svgText: inertFlowSvg(src, res.svg), model };
+      } finally {
+        document.getElementById('d' + id)?.remove();
+        if (restoreTheme) ensureMermaid(restoreTheme, true);
+      }
+    };
+    const next = mermaidQueue.then(render);
+    mermaidQueue = next.catch(() => {});
+    return next;
+  }
+
+  // Mermaid의 엄격 모드에서도 URL을 가진 click 지시가 SVG 링크로 남을 수 있다.
+  function inertFlowSvg(src, svgText) {
+    if (!isFlowSource(src)) return svgText;
+    const parsed = new DOMParser().parseFromString(svgText, 'text/html');
+    const links = [...parsed.querySelectorAll('svg a')].filter((link) =>
+      link.hasAttribute('href') || link.hasAttributeNS('http://www.w3.org/1999/xlink', 'href'));
+    if (!links.length) return svgText;
+    for (const link of links) {
+      link.removeAttribute('href');
+      link.removeAttributeNS('http://www.w3.org/1999/xlink', 'href');
+    }
+    return parsed.body.innerHTML;
+  }
+
+  // 같은 SVG를 캐시에서 여러 블록에 붙여도 ID·마커·스타일의 참조가 섞이지 않는다.
+  function scopeFlowSvg(svg) {
+    const rootId = svg.id;
+    const scope = 'mdv-flow-svg-' + (++uidCounter);
+    const elements = [svg, ...svg.querySelectorAll('*')];
+    const ids = new Map();
+    let index = 0;
+    for (const el of elements) {
+      if (!el.id) continue;
+      const scoped = el === svg ? scope : scope + '-' + (++index);
+      if (!ids.has(el.id)) ids.set(el.id, scoped);
+      el.id = scoped;
+    }
+    const rewriteUrls = (value) => value.replace(/url\(\s*(["']?)[^'"#)]*#([^'"()\s]+)\1\s*\)/g,
+      (all, quote, id) => ids.has(id) ? 'url(#' + ids.get(id) + ')' : all);
+    const idRefs = new Set(['aria-labelledby', 'aria-describedby']);
+    for (const el of elements) {
+      for (const attr of [...el.attributes]) {
+        let value = attr.value;
+        if (value.includes('url(')) value = rewriteUrls(value);
+        if (attr.localName === 'href' && value.startsWith('#') && ids.has(value.slice(1))) {
+          value = '#' + ids.get(value.slice(1));
+        }
+        if (idRefs.has(attr.name)) value = value.split(/\s+/).map((id) => ids.get(id) || id).join(' ');
+        if (value !== attr.value) attr.value = value;
+      }
+      if (el.localName === 'style' && rootId) {
+        const selector = new RegExp('#' + rootId.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&') + '(?![\\w-])', 'g');
+        el.textContent = rewriteUrls(el.textContent.replace(selector, '#' + scope));
+      }
+    }
+  }
+
   function utf8ToBase64(str) {
     const bytes = new TextEncoder().encode(str);
     let bin = '';
@@ -352,19 +488,13 @@ const Diagram = (() => {
       return await tryRaster(card._origSvg, card._origBox);
     } catch {
       // WKWebView에서 foreignObject(htmlLabels)가 canvas 오염 오류를 낼 경우 htmlLabels:false로 재렌더링해 내보낸다
-      if (!ensureMermaid(theme, false)) throw new Error('Mermaid를 불러오지 못했습니다');
-      const id = `mdv-mexp-${++uidCounter}`;
-      try {
-        const res = await window.mermaid.render(id, card.dataset.src || '');
-        const tpl = document.createElement('template');
-        tpl.innerHTML = res.svg;
-        const svgEl = tpl.content.querySelector('svg');
-        const box = svgEl ? parseViewBox(svgEl) : card._origBox;
-        return await tryRaster(res.svg, box);
-      } finally {
-        document.getElementById('d' + id)?.remove();
-        ensureMermaid(theme, true);
-      }
+      const id = 'mdv-mexp-' + (++uidCounter);
+      const { svgText } = await renderMermaid(id, cardSource(card).trim(), theme, { htmlLabels: false, restoreTheme: theme });
+      const tpl = document.createElement('template');
+      tpl.innerHTML = svgText;
+      const svgEl = tpl.content.querySelector('svg');
+      const box = svgEl ? parseViewBox(svgEl) : card._origBox;
+      return tryRaster(svgText, box);
     }
   }
 
@@ -546,7 +676,15 @@ const Diagram = (() => {
     return card;
   }
 
-  function mountSvg(card, svgText, box) {
+  function clearFlowTools(card) {
+    const expanded = card._flowTools?.panel.hidden === false;
+    card._flowTools?.panel.remove();
+    card._flowTools = null;
+    return expanded;
+  }
+
+  function mountSvg(card, svgText, box, flowModel) {
+    const flowExpanded = clearFlowTools(card);
     destroyPanZoom(card);
     card.classList.remove('mermaid-error', 'mermaid-writing');
     card.classList.add('mermaid-ok');
@@ -569,6 +707,15 @@ const Diagram = (() => {
     if (!svgEl) {
       mountError(card, '렌더링 결과에 SVG 요소가 없습니다');
       return;
+    }
+    let flowMapping = null;
+    if (isFlowSource(card.dataset.src || '')) {
+      try {
+        if (flowModel) flowMapping = MermaidAdapter.mapFlowSvg(svgEl, flowModel);
+        scopeFlowSvg(svgEl);
+      } catch {
+        flowMapping = null;
+      }
     }
     // viewBox 보장 (SPEC §4.4: 적용 전 원본 SVG·viewBox 보관)
     stage.replaceChildren(svgEl);
@@ -593,7 +740,12 @@ const Diagram = (() => {
       srcBox.hidden = !showSrc;
       stage.hidden = showSrc;
       btnSrc.setAttribute('aria-pressed', String(showSrc));
+      if (card._flowTools && showSrc) {
+        card._flowTools.panel.hidden = true;
+        card._flowTools.panelToggle.setAttribute('aria-expanded', 'false');
+      }
     });
+    btnSrc.classList.add('flowchart-source-view');
     const btnSvg = makeBtn('SVG', '원본 기준 SVG 저장', async () => {
       try {
         const standalone = buildStandaloneSvg(card._origSvg, card._origBox, null);
@@ -652,6 +804,24 @@ const Diagram = (() => {
     if (panObserver) panObserver.observe(card);
     activeCards.add(card);
 
+    if (flowMapping) {
+      try {
+        const openingLine = Number(card.dataset.sourcepos?.split(':')[0]);
+        const lines = Flowchart.sourceLines(card.dataset.src, new Set(flowModel.nodes.map(({ id }) => id)), openingLine);
+        const model = { ...flowModel, nodes: flowModel.nodes.map((node) => ({ ...node, line: lines.get(node.id) })) };
+        card._flowTools = Flowchart.attach(card, {
+          model, mapping: flowMapping, alternate: !!card._flowAlternate, makeBtn,
+          expanded: flowExpanded,
+          panZoom: () => ensurePanZoom(card),
+          toggleDirection: () => renderOne(card, effectiveTheme(), renderGen, false, !card._flowAlternate),
+          openSource: typeof openFlowSource === 'function' ? openFlowSource : null,
+        });
+      } catch {
+        card.querySelector('.flowchart-tools')?.remove();
+        card.querySelector('.flowchart-toggle')?.remove();
+      }
+    }
+
     // 첫 줄이 erDiagram이면 ERD 도구 연결 (SPEC §2.6.4, §4.7)
     if (typeof Erd !== 'undefined' && (card._erdModel || isErDiagramSource(card.dataset.src || ''))) {
       Erd.attach(card, {
@@ -663,6 +833,7 @@ const Diagram = (() => {
   }
 
   function mountWriting(card, label = '작성 중') {
+    clearFlowTools(card);
     destroyPanZoom(card);
     card.classList.remove('mermaid-ok', 'mermaid-error');
     card.classList.add('mermaid-writing');
@@ -677,6 +848,7 @@ const Diagram = (() => {
   }
 
   function mountError(card, message) {
+    clearFlowTools(card);
     destroyPanZoom(card);
     card.classList.remove('mermaid-ok', 'mermaid-writing');
     card.classList.add('mermaid-error');
@@ -702,34 +874,35 @@ const Diagram = (() => {
     if (typeof Erd !== 'undefined') Erd.resetOnError(card);
   }
 
-  async function renderOne(card, theme, gen, isWriting) {
-    const src = (card.dataset.src || '').trim();
+  async function renderOne(card, theme, gen, isWriting, requestedDirection) {
+    const alternate = requestedDirection ?? !!card._flowAlternate;
+    const src = cardSource(card, alternate).trim();
     if (!src) {
       mountError(card, '빈 Mermaid 블록입니다');
       return;
     }
-    const key = cacheKey(src, theme);
-    const hit = cacheGet(key);
-    if (hit) {
-      mountSvg(card, hit.svgText, hit.box);
-      return;
-    }
-    if (!ensureMermaid(theme, true)) {
-      mountError(card, 'Mermaid 라이브러리를 불러오지 못했습니다');
-      return;
-    }
-    const id = `mdv-m-${++uidCounter}`;
+    const key = cacheKey(src, theme, alternate ? 'alternate-direction' : '');
     try {
-      const res = await window.mermaid.render(id, src);
+      let rendered = cacheGet(key);
+      if (!rendered) {
+        const id = 'mdv-m-' + (++uidCounter);
+        const { svgText, model } = await renderMermaid(id, src, theme, { captureFlow: true });
+        const tpl = document.createElement('template');
+        tpl.innerHTML = svgText;
+        const svgEl = tpl.content.querySelector('svg');
+        const box = svgEl ? parseViewBox(svgEl) : { x: 0, y: 0, width: 600, height: 400 };
+        rendered = { svgText, box, model };
+        cacheSet(key, rendered);
+      }
       if (gen !== renderGen || !card.isConnected) return;
-      const tpl = document.createElement('template');
-      tpl.innerHTML = res.svg;
-      const svgEl = tpl.content.querySelector('svg');
-      const box = svgEl ? parseViewBox(svgEl) : { x: 0, y: 0, width: 600, height: 400 };
-      cacheSet(key, { svgText: res.svg, box });
-      mountSvg(card, res.svg, box);
+      card._flowAlternate = alternate;
+      mountSvg(card, rendered.svgText, rendered.box, rendered.model);
     } catch (err) {
       if (gen !== renderGen || !card.isConnected) return;
+      if (requestedDirection !== undefined) {
+        if (typeof setStatus === 'function') setStatus('플로차트 방향을 바꾸지 못했습니다');
+        return;
+      }
       const msg = (err && (err.str || err.message)) ? String(err.str || err.message) : String(err);
       if (isWriting) {
         // SPEC §5.1: 작성 중에는 오류를 깜빡이지 않고 1초 조용할 때 확정
@@ -739,8 +912,6 @@ const Diagram = (() => {
       } else {
         mountError(card, msg);
       }
-    } finally {
-      document.getElementById('d' + id)?.remove();
     }
   }
 
@@ -806,7 +977,7 @@ const Diagram = (() => {
       const key = cacheKey(src.trim(), theme);
       const hit = cacheGet(key);
       if (hit) {
-        mountSvg(card, hit.svgText, hit.box);
+        mountSvg(card, hit.svgText, hit.box, hit.model);
         stats.ok++;
         stats.cacheHits++;
       } else {
@@ -925,34 +1096,34 @@ const Diagram = (() => {
   /** 단일 HTML 내보내기용: 라이트(인쇄용) 테마 기준 정화 SVG 문자열을 반환한다 (SPEC §10 P5 ④). */
   async function renderLightSvgForExport(card) {
     if (!card) return '';
-    const src = (card.dataset.src || '').trim();
+    const src = cardSource(card).trim();
     if (!src) return '';
-    if (effectiveTheme() === 'light' && card._origSvg) {
-      return buildStandaloneSvg(card._origSvg, card._origBox || { x: 0, y: 0, width: 600, height: 400 }, null);
+    const build = (svgText, box) => {
+      const standalone = buildStandaloneSvg(svgText, box, null);
+      if (!isFlowSource(src)) return standalone;
+      const parsed = new DOMParser().parseFromString(standalone, 'text/html');
+      const svg = parsed.querySelector('svg');
+      if (svg) scopeFlowSvg(svg);
+      return parsed.body.innerHTML;
+    };
+    const theme = effectiveTheme();
+    if (theme === 'light' && card._origSvg) {
+      return build(card._origSvg, card._origBox || { x: 0, y: 0, width: 600, height: 400 });
     }
-    const key = cacheKey(src, 'light');
+    const key = cacheKey(src, 'light', card._flowAlternate ? 'alternate-direction' : '');
     const hit = cacheGet(key);
-    if (hit) {
-      return buildStandaloneSvg(hit.svgText, hit.box, null);
-    }
-    const curTheme = effectiveTheme();
-    if (!ensureMermaid('light', true)) {
-      return card._origSvg ? buildStandaloneSvg(card._origSvg, card._origBox, null) : '';
-    }
-    const id = `mdv-mhtml-${++uidCounter}`;
+    if (hit) return build(hit.svgText, hit.box);
+    const id = 'mdv-mhtml-' + (++uidCounter);
     try {
-      const res = await window.mermaid.render(id, src);
+      const { svgText, model } = await renderMermaid(id, src, 'light', { captureFlow: true, restoreTheme: theme });
       const tpl = document.createElement('template');
-      tpl.innerHTML = res.svg;
+      tpl.innerHTML = svgText;
       const svgEl = tpl.content.querySelector('svg');
       const box = svgEl ? parseViewBox(svgEl) : (card._origBox || { x: 0, y: 0, width: 600, height: 400 });
-      cacheSet(key, { svgText: res.svg, box });
-      return buildStandaloneSvg(res.svg, box, null);
+      cacheSet(key, { svgText, box, model });
+      return build(svgText, box);
     } catch {
-      return card._origSvg ? buildStandaloneSvg(card._origSvg, card._origBox, null) : '';
-    } finally {
-      document.getElementById('d' + id)?.remove();
-      ensureMermaid(curTheme, true);
+      return card._origSvg ? build(card._origSvg, card._origBox) : '';
     }
   }
 

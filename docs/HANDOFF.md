@@ -11,6 +11,10 @@ P01~P08의 MVP 기능이 구현되어 있다. Windows 디버그 검증에서 셸
 | macOS | P04 대형 문서 초기 로드와 미니맵 조작, 릴리스 서명·공증·첫 실행 |
 | Windows | P02 2분 연속 쓰기 앵커·최종본 수렴, P04 대형 문서 응답성 |
 
+## P09·P10 구현과 수용 시험
+
+P09 변경 기록·읽기 체크박스·외부 편집기와 P10 플로차트 탐색을 구현했다. 두 단계의 빌드 및 플랫폼별 수용 시험은 아직 실행하지 않았다.
+
 ## UI 구조 개선 (2026-12-03)
 
 - 문서·트리 메뉴, 우측 탭, 빠른 열기와 전체 검색을 키보드로 탐색할 수 있다. 우측 패널 너비는 드래그 또는 방향키로 조절하고 세션에서 복원한다.
@@ -57,6 +61,8 @@ P01~P08의 MVP 기능이 구현되어 있다. Windows 디버그 검증에서 셸
 | P06 ERD | [p3b_acceptance.py](../scripts/p3b_acceptance.py) |
 | P07 편의·배포 | [p4_acceptance.py](../scripts/p4_acceptance.py), 배포 설치 검증은 별도 |
 | P08 문서 연결·내보내기 | [p5_acceptance.py](../scripts/p5_acceptance.py) |
+| P09 에이전트 문서 도구 | [P09 완료 기준](../SPEC.md#149-완료-기준), 체크박스 확인용 [security.md](../fixtures/p1a/workspace/security.md)의 복사본 |
+| P10 플로차트 도구 | [flowchart.md](../fixtures/p10/flowchart.md)의 기대값과 [P10 완료 기준](../SPEC.md#149-완료-기준) |
 
 - macOS에서 백그라운드 앱의 `requestAnimationFrame`이 지연되면 P04 입력 지연·미니맵 보고서에 영향을 줄 수 있다. 시험 창이 전면에 있는 상태에서 재실행한다.
 - 테스트용 세션과 복구 사본은 자체 보고서 모드에서 `MDV_SELFTEST_DATA`로 지정한 경로를 사용한다. 평소 사용하는 문서와 설정을 시험에 사용하지 않는다.
@@ -72,5 +78,7 @@ P01~P08의 MVP 기능이 구현되어 있다. Windows 디버그 검증에서 셸
 | 트리·감시·스크롤 앵커 | `tree.rs`, `watcher.rs`, `anchor.rs`, `ui/tree.js`, `ui/viewer.js` |
 | 검색·링크·세션 | `search.rs`, `session.rs`, `ui/p4.js`, `ui/p5.js` |
 | 다이어그램·Git 변경·내보내기 | `erd.rs`, `gitdiff.rs`, `export.rs`, `ui/diagram.js`, `ui/erd.js` |
+| P09 변경 기록·체크박스·외부 편집기 | `timeline.rs`, `task.rs`, `external_editor.rs`, `ui/agent-tools.js` |
+| P10 플로차트 도구 | `ui/diagram.js`, `ui/flowchart.js` |
 
 Rust 파일은 `src-tauri/src/`에 있다. 새 IPC 명령은 `build.rs`, `main.rs`, `capabilities/main.json`, 미리보기 모의 API에 함께 등록한다.

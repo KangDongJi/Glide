@@ -40,6 +40,45 @@
   const recentRel = new Map([[recent[0].id, current], [recent[1].id, 'docs/adr/007-idempotency.md']]);
   let sessionPatch = {};
   try { sessionPatch = JSON.parse(localStorage.getItem('mdv.previewSession')) || {}; } catch {}
+  let disk, history;
+
+  function record(source) {
+    const previous = history.at(-1);
+    const before = previous?.text.split('\n') ?? [];
+    const after = disk.text.split('\n');
+    let start = 0, from = before.length, to = after.length;
+    while (start < from && start < to && before[start] === after[start]) start++;
+    while (from > start && to > start && before[from - 1] === after[to - 1]) { from--; to--; }
+    const entry = {
+      seq: (previous?.seq ?? 0) + 1, at: Date.now(), source, diskHash: disk.diskHash,
+      text: disk.text, added: previous ? to - start : 0, removed: previous ? from - start : 0,
+    };
+    history.push(entry);
+    if (source !== 'open') {
+      const { text, ...summary } = entry;
+      emit('doc://timeline', {docId, entry: summary, replaced: false});
+    }
+  }
+
+  function entryFor(id, seq) {
+    const entry = id === docId && history?.find(item => item.seq === seq);
+    if (!entry) throw {code: 'NotFound', message: '변경 기록 항목을 찾을 수 없습니다'};
+    return entry;
+  }
+
+  function renderSample(text) {
+    const s = byRel[current];
+    const body = new DOMParser().parseFromString(s.html, 'text/html').body;
+    const lines = text.split('\n');
+    for (const item of body.querySelectorAll('li[data-sourcepos]')) {
+      const checkbox = item.querySelector(':scope > input[type=checkbox], :scope > p > input[type=checkbox]');
+      if (!checkbox) continue;
+      const [line, col] = item.dataset.sourcepos.split(/[:-]/).map(Number);
+      const marker = lines[line - 1]?.slice(col - 1).match(/^(?:[-+*]|\d+[.)])\s+\[([ xX])\](?:\s|$)/);
+      if (marker) checkbox.toggleAttribute('checked', marker[1] !== ' ');
+    }
+    return body.innerHTML;
+  }
   const emit = (event, payload) => handlers[event] && handlers[event]({ payload });
 
   function loaded(rel) {
@@ -48,11 +87,14 @@
     docId += 1;
     docVersion = 0;
     const parts = current.split('/');
-    return {
+    disk = {
       docId, name: parts[parts.length - 1], rel: current, dirRel: parts.slice(0, -1).join('/'),
-      grant: 'preview', html: s.html, frontmatter: s.frontmatter, diskHash: `h${docId}`,
+      grant: 'preview', html: s.html, frontmatter: s.frontmatter, diskHash: 'h' + docId,
       text: s.text, textInfo: { ...s.textInfo }, lineCount: s.lineCount,
     };
+    history = [];
+    record('open');
+    return { ...disk };
   }
 
   const params = new URLSearchParams(location.search);
@@ -92,18 +134,58 @@
         return {
           docId: args.docId,
           rev: args.rev,
-          html: byRel[current].html,
+          html: renderSample(args.text),
           frontmatter: byRel[current].frontmatter,
         };
       case 'save_doc':
         docVersion += 1;
+        disk.text = args.text;
+        disk.html = renderSample(disk.text);
+        disk.diskHash = 'saved-' + docVersion;
+        record('self');
         return {
-          docId: args.docId,
-          rev: args.rev,
-          diskHash: `saved${args.rev}`,
-          version: docVersion,
-          textInfo: { ...byRel[current].textInfo },
+          docId: args.docId, rev: args.rev, diskHash: disk.diskHash,
+          version: docVersion, textInfo: disk.textInfo,
         };
+      case 'timeline_list':
+        return args.docId === docId ? history.map(({text, ...entry}) => entry) : [];
+      case 'timeline_text':
+        return {docId, seq: args.seq, text: entryFor(args.docId, args.seq).text};
+      case 'timeline_diff': {
+        const from = entryFor(args.docId, args.fromSeq).text;
+        const to = entryFor(args.docId, args.toSeq).text;
+        if (from === to) return {docId, diff: ''};
+        const before = from.split('\n');
+        const after = to.split('\n');
+        const diff = [
+          '--- 변경 전', '+++ 변경 후', '@@ -1,' + before.length + ' +1,' + after.length + ' @@',
+          ...before.map(line => '-' + line), ...after.map(line => '+' + line),
+        ].join('\n');
+        return {docId, diff};
+      }
+      case 'toggle_task': {
+        if (args.docId !== docId) throw {code: 'TaskUnavailable', message: '활성 문서를 찾을 수 없습니다'};
+        if (args.baseHash !== disk.diskHash) throw {code: 'ConflictDisk', message: '디스크의 문서가 변경되었습니다'};
+        const lines = disk.text.split('\n');
+        const line = lines[args.line - 1];
+        const start = args.col - 1;
+        const marker = line?.slice(start).match(/^(?:[-+*]|\d+[.)])\s+\[([ xX])\](?:\s|$)/);
+        if (!marker || (marker[1] !== ' ') !== args.expected) {
+          throw {code: 'TaskMismatch', message: '체크박스의 원문이 달라졌습니다'};
+        }
+        const at = start + marker[0].indexOf('[') + 1;
+        lines[args.line - 1] = line.slice(0, at) + (args.expected ? ' ' : 'x') + line.slice(at + 1);
+        disk.text = lines.join('\n');
+        disk.html = renderSample(disk.text);
+        disk.diskHash = 'saved-' + (++docVersion);
+        record('self');
+        return {...disk, version: docVersion, modifiedAt: Date.now() / 1000};
+      }
+      case 'open_in_editor':
+        if (args.docId !== docId || !['system', 'vscode', 'cursor', 'zed'].includes(args.editor)) {
+          throw {code: 'EditorOpenFailed', message: '열 수 있는 문서나 편집기가 없습니다'};
+        }
+        return null;
       case 'copy_png':
         return null;
       case 'export_file':

@@ -9,6 +9,7 @@ const Editor = (() => {
   let api, view, area, numbers, host, changed, scrolled;
   let pending = new Set();
   let previous = '';
+  let silentChange = false;
 
   function init(parent, onChange, onScroll) {
     host = parent;
@@ -44,7 +45,7 @@ const Editor = (() => {
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
             for (const mark of pending) mark.pos = u.changes.mapPos(mark.pos, 1);
-            changed();
+            if (!silentChange) changed();
           })],
       }));
       view.scrollDOM.addEventListener('scroll', scrolled);
@@ -77,9 +78,37 @@ const Editor = (() => {
     for (const m of pending) if (m.pos >= start) m.pos = m.pos <= oldEnd ? end : m.pos + end - oldEnd;
     previous = value;
     updateNumbers();
-    changed();
+    if (!silentChange) changed();
   }
   function getValue() { return view ? view.state.doc.toString() : area.value; }
+  function replaceValue(text, {silent = false} = {}) {
+    const old = getValue();
+    if (old === text) return;
+    let from = 0, to = old.length, end = text.length;
+    if (silent) {
+      // 저장된 체크 한 글자만 바꿔 기존 편집 기록과 위치를 최대한 보존한다.
+      while (from < to && from < end && old[from] === text[from]) from++;
+      while (to > from && end > from && old[to - 1] === text[end - 1]) { to--; end--; }
+    }
+    silentChange = silent;
+    try {
+      const insert = text.slice(from, end);
+      if (view) {
+        const spec = {changes: {from, to, insert}, userEvent: 'timeline.restore'};
+        if (silent) spec.annotations = view.state.update().constructor.addToHistory.of(false);
+        view.dispatch(spec);
+      } else {
+        area.setRangeText(insert, from, to, 'preserve');
+        fallbackChange();
+      }
+    } finally {
+      silentChange = false;
+    }
+  }
+  function getCursorLine() {
+    if (view) return view.state.doc.lineAt(view.state.selection.main.head).number;
+    return (area?.value.slice(0, area.selectionStart).split('\n').length ?? 1);
+  }
   function insertAtCursor(text, at) {
     if (view) {
       const sel = view.state.selection.main;
@@ -114,6 +143,6 @@ const Editor = (() => {
     if (cursor) view.focus();
   }
   return {init, load, dispose, setValue, getValue, insertAtCursor, bookmark, forget:m => pending.delete(m), valid:m => pending.has(m),
-    getTopLine, revealLine, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
+    getTopLine, getCursorLine, revealLine, replaceValue, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
     select:(a,b) => { area.focus(); area.setSelectionRange(a,b); }};
 })();

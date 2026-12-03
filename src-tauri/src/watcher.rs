@@ -29,30 +29,22 @@ struct RecheckSlot {
 pub struct WatchState {
     debouncer: Mutex<Option<FsDebouncer>>,
     tree_emit: Mutex<()>,
-    writing: Mutex<WritingTracker>,
     tree_pending_gen: Arc<AtomicU64>,
     recheck: Mutex<RecheckSlot>,
 }
 
-#[derive(Default)]
-struct WritingTracker {
-    doc_id: Option<u64>,
+#[derive(Clone, Default)]
+pub struct WritingTracker {
     recent: VecDeque<Instant>,
-    active: bool,
+    pub active: bool,
     last: Option<Instant>,
 }
 
 impl WritingTracker {
     /// 외부 변경 1건을 기록한다. 3초 안에 2회를 넘으면 작성 중 상태가 시작된다 (SPEC §5.2).
-    fn record(&mut self, doc_id: u64, now: Instant) -> bool {
-        if self.doc_id != Some(doc_id) {
-            self.doc_id = Some(doc_id);
-            self.recent.clear();
-            self.active = false;
-            self.last = None;
-        }
+    fn record(&mut self, now: Instant) -> bool {
         self.recent.push_back(now);
-        while self.recent.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(3)) {
+        while self.recent.front().is_some_and(|t| now.saturating_duration_since(*t) > Duration::from_secs(3)) {
             self.recent.pop_front();
         }
         self.last = Some(now);
@@ -77,6 +69,10 @@ struct ExternalChange {
     changed_ranges: Vec<crate::anchor::ChangedRange>,
     text_info: fileio::TextInfo,
     modified_at: Option<u64>,
+    #[serde(skip)]
+    timeline_event: Option<crate::timeline::TimelineEvent>,
+    #[serde(skip)]
+    writing_started: bool,
     #[cfg(debug_assertions)]
     emitted_at: f64,
 }
@@ -352,22 +348,23 @@ enum RecheckOutcome {
     Changed { conflict: bool, change: ExternalChange },
 }
 
-fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcome {
+fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant) -> RecheckOutcome {
     let gate = {
         let inner = state.0.lock().unwrap();
         let Some(d) = inner.docs.get(&doc_id) else { return RecheckOutcome::Ignored };
         d.gate.clone()
     };
     let _guard = gate.lock().unwrap();
-    let (old_hash, old_encoding, last_save, was_missing, root) = {
+    let (old_hash, old_encoding, was_missing, root) = {
         let inner = state.0.lock().unwrap();
         let Some(d) = inner.docs.get(&doc_id) else { return RecheckOutcome::Ignored };
         let Some(root) = inner.root.clone() else { return RecheckOutcome::Ignored };
-        (d.disk_hash.clone(), d.info.encoding, d.last_save.clone(), d.missing, root)
+        (d.disk_hash.clone(), d.info.encoding, d.missing, root)
     };
     // 최초 1회 + 100ms 간격 최대 3회 재시도(SPEC §6.2): 불안정 읽기, 잠시 없음(삭제 후 재생성), 멀티바이트 중간 절단
     let mut decoded = None;
     let mut bytes_hash = String::new();
+    let mut byte_len = 0;
     let mut prev_cp949_hash: Option<String> = None;
     let mut stable_cp949 = false;
     for attempt in 0..4 {
@@ -377,9 +374,7 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
         match crate::paths::session_file(&root, path).and_then(|p| fileio::read_stable(&p, 1)) {
             Ok(Some(bytes)) => {
                 let h = blake3::hash(&bytes).to_hex().to_string();
-                if !was_missing
-                    && h == old_hash
-                    && last_save.as_ref().map_or(true, |(t, saved)| saved == &h && t.elapsed() <= Duration::from_secs(2))
+                if !was_missing && h == old_hash
                 {
                     return RecheckOutcome::Ignored; // 내용 변화 없음 또는 자기 저장
                 }
@@ -402,6 +397,7 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
                     true
                 };
                 bytes_hash = h;
+                byte_len = bytes.len();
                 decoded = Some(d);
                 if !suspicious {
                     break;
@@ -448,7 +444,7 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
     }
 
     let rendered = crate::render::render(&d.text);
-    let (line_map, dirty, version) = {
+    let (line_map, dirty, version, timeline, writing_started, writing_active) = {
         let mut inner = state.0.lock().unwrap();
         let Some(sess) = inner.docs.get_mut(&doc_id) else { return RecheckOutcome::Ignored };
         let m = crate::anchor::line_map(&sess.text, &d.text);
@@ -456,8 +452,12 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
         // 편집 중이면 충돌: 저장 형식(info)은 편집본 기준 유지, 디스크 기준 해시·텍스트만 갱신
         let policy = if dirty { InfoPolicy::KeepSession } else { InfoPolicy::AdoptDisk };
         sess.observe_disk(bytes_hash.clone(), d.text.clone(), d.info.clone(), policy);
-        (m, dirty, sess.version)
+        let started = sess.writing.record(now);
+        (m, dirty, sess.version, sess.timeline.clone(), started, sess.writing.active)
     };
+    let timeline_event = timeline.lock().unwrap().record(
+        doc_id, crate::timeline::Source::External, &bytes_hash, &d.text, byte_len, now, writing_active,
+    );
     let modified_at = crate::commands::file_mtime_secs(path);
     RecheckOutcome::Changed {
         conflict: dirty,
@@ -472,6 +472,8 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
             line_map,
             text_info: d.info,
             modified_at,
+            timeline_event,
+            writing_started,
             #[cfg(debug_assertions)]
             emitted_at: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -481,15 +483,17 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path) -> RecheckOutcom
     }
 }
 
-fn process_doc_event(state: &AppState, watch: &WatchState, now: Instant) -> (RecheckOutcome, Option<u64>) {
+fn process_doc_event(state: &AppState, now: Instant) -> (RecheckOutcome, Option<u64>) {
     let Some((doc_id, path)) = current_doc_in(state) else {
         return (RecheckOutcome::Ignored, None);
     };
-    let outcome = recheck_doc_core(state, doc_id, &path);
+    let outcome = recheck_doc_core(state, doc_id, &path, now);
     // 실제 외부 변경(또는 외부 연속 쓰기 중)으로 확인된 뒤에만 작성 중 카운터에 기록한다.
     let started = match &outcome {
-        RecheckOutcome::Changed { .. } | RecheckOutcome::WritingInProgress { .. } => {
-            watch.writing.lock().unwrap().record(doc_id, now).then_some(doc_id)
+        RecheckOutcome::Changed { change, .. } => change.writing_started.then_some(doc_id),
+        RecheckOutcome::WritingInProgress { .. } => {
+            let mut inner = state.0.lock().unwrap();
+            inner.docs.get_mut(&doc_id).is_some_and(|doc| doc.writing.record(now)).then_some(doc_id)
         }
         _ => None,
     };
@@ -499,8 +503,7 @@ fn process_doc_event(state: &AppState, watch: &WatchState, now: Instant) -> (Rec
 /// 열린 문서를 다시 읽어, 실제로 바뀌었으면 렌더링 결과와 줄 대응표를 보낸다.
 pub fn recheck_doc(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let watch = app.state::<WatchState>();
-    let (outcome, writing_started) = process_doc_event(&state, &watch, Instant::now());
+    let (outcome, writing_started) = process_doc_event(&state, Instant::now());
     if let Some(doc_id) = writing_started {
         spawn_writing_idle(app, doc_id);
     }
@@ -512,7 +515,8 @@ pub fn recheck_doc(app: &AppHandle) {
         RecheckOutcome::ReadError { doc_id, message } | RecheckOutcome::WritingInProgress { doc_id, message } => {
             status(app, doc_id, message);
         }
-        RecheckOutcome::Changed { conflict, change } => {
+        RecheckOutcome::Changed { conflict, mut change } => {
+            crate::timeline::emit(app, change.timeline_event.take());
             let _ = app.emit_to("main", if conflict { "doc://conflict" } else { "doc://external-change" }, change);
         }
     }
@@ -528,9 +532,11 @@ fn spawn_writing_idle(app: &AppHandle, doc_id: u64) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(250));
         let (done, should_recheck) = {
-            let ws = app.state::<WatchState>();
-            let mut w = ws.writing.lock().unwrap();
-            if w.doc_id != Some(doc_id) || !w.active {
+            let state = app.state::<AppState>();
+            let mut inner = state.0.lock().unwrap();
+            let Some(doc) = inner.docs.get_mut(&doc_id) else { break };
+            let w = &mut doc.writing;
+            if !w.active {
                 break;
             }
             if w.last.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)) {
@@ -590,9 +596,8 @@ mod tests {
         let doc_id = {
             let mut inner = state.0.lock().unwrap();
             inner.set_root(ws.0.clone());
-            inner.new_doc(path.clone(), hash, decoded.text, decoded.info)
+            inner.new_doc(path.clone(), hash, decoded.text, decoded.info, bytes.len())
         };
-        let watch = WatchState::default();
 
         // 사용자가 3초 안에 4번 빠르게 저장하고, 각 저장마다 감시 이벤트가 도착하는 상황
         let t0 = Instant::now();
@@ -608,11 +613,12 @@ mod tests {
                 doc.text = body;
                 doc.last_save = Some((Instant::now(), h));
             }
-            let (outcome, started) = process_doc_event(&state, &watch, t0 + Duration::from_millis(i * 100));
+            let (outcome, started) = process_doc_event(&state, t0 + Duration::from_millis(i * 100));
             assert!(matches!(outcome, RecheckOutcome::Ignored), "자기 저장은 무시되어야 함");
             assert!(started.is_none(), "자기 저장 {i}회차에 '외부에서 작성 중'이 켜지면 안 됨");
         }
-        let w = watch.writing.lock().unwrap();
+        let inner = state.0.lock().unwrap();
+        let w = &inner.docs[&doc_id].writing;
         assert!(!w.active);
         assert!(w.recent.is_empty(), "자기 저장은 작성 중 이력에 쌓이면 안 됨");
     }
@@ -630,23 +636,22 @@ mod tests {
         let doc_id = {
             let mut inner = state.0.lock().unwrap();
             inner.set_root(ws.0.clone());
-            inner.new_doc(path.clone(), hash, decoded.text, decoded.info)
+            inner.new_doc(path.clone(), hash, decoded.text, decoded.info, bytes.len())
         };
-        let watch = WatchState::default();
 
         let t0 = Instant::now();
         let mut activated = false;
         for i in 1..=3 {
             let body = format!("# ext {i}\n");
             fs::write(&path, body.as_bytes()).unwrap();
-            let (outcome, started) = process_doc_event(&state, &watch, t0 + Duration::from_millis(i * 200));
+            let (outcome, started) = process_doc_event(&state, t0 + Duration::from_millis(i * 200));
             assert!(matches!(outcome, RecheckOutcome::Changed { conflict: false, .. }));
             if started == Some(doc_id) {
                 activated = true;
             }
         }
         assert!(activated, "3초 안에 3회 외부 변경 시 '외부에서 작성 중'이 켜져야 함");
-        assert!(watch.writing.lock().unwrap().active);
+        assert!(state.0.lock().unwrap().docs[&doc_id].writing.active);
     }
 
     #[test]
@@ -737,10 +742,8 @@ mod tests {
         {
             let mut inner = state.0.lock().unwrap();
             inner.set_root(ws.0.clone());
-            inner.new_doc(path.clone(), hash, decoded.text, decoded.info);
+            inner.new_doc(path.clone(), hash, decoded.text, decoded.info, bytes.len());
         }
-        let watch = WatchState::default();
-
         // 파일 삭제 후 220ms 뒤 새 파일 생성 (SPEC §6.2: 100ms 간격 최대 3회 재시도 = 300ms 창 안)
         fs::remove_file(&path).unwrap();
         let path2 = path.clone();
@@ -748,7 +751,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(220));
             fs::write(&path2, b"# v1 recreated\n").unwrap();
         });
-        let (outcome, _) = process_doc_event(&state, &watch, Instant::now());
+        let (outcome, _) = process_doc_event(&state, Instant::now());
         writer.join().unwrap();
         match outcome {
             RecheckOutcome::Changed { conflict: false, change } => {
@@ -773,15 +776,13 @@ mod tests {
         {
             let mut inner = state.0.lock().unwrap();
             inner.set_root(ws.0.clone());
-            inner.new_doc(path.clone(), hash, decoded.text, decoded.info);
+            inner.new_doc(path.clone(), hash, decoded.text, decoded.info, bytes.len());
         }
-        let watch = WatchState::default();
-
         let staged = other.0.join("staged.tmp");
         fs::write(&staged, b"# moved in\n").unwrap();
         fs::rename(&staged, &path).unwrap();
 
-        let (outcome, _) = process_doc_event(&state, &watch, Instant::now());
+        let (outcome, _) = process_doc_event(&state, Instant::now());
         match outcome {
             RecheckOutcome::Changed { conflict: false, change } => {
                 assert_eq!(change.text, "# moved in\n");
@@ -803,17 +804,15 @@ mod tests {
         {
             let mut inner = state.0.lock().unwrap();
             inner.set_root(ws.0.clone());
-            inner.new_doc(path.clone(), hash, decoded.text, decoded.info);
+            inner.new_doc(path.clone(), hash, decoded.text, decoded.info, bytes.len());
         }
-        let watch = WatchState::default();
-
         fs::remove_file(&path).unwrap();
-        let (outcome1, _) = process_doc_event(&state, &watch, Instant::now());
+        let (outcome1, _) = process_doc_event(&state, Instant::now());
         assert!(matches!(outcome1, RecheckOutcome::Missing { .. }));
 
         // 같은 바이트로 다시 만들어졌을 때도 Missing이 해제되어야 한다
         fs::write(&path, b"# same\n").unwrap();
-        let (outcome2, _) = process_doc_event(&state, &watch, Instant::now());
+        let (outcome2, _) = process_doc_event(&state, Instant::now());
         assert!(
             matches!(outcome2, RecheckOutcome::Changed { conflict: false, .. }),
             "삭제 후 같은 바이트로 재생성 시 Ignored가 아니라 Missing 해제 이벤트가 나와야 함"
@@ -864,15 +863,13 @@ mod tests {
         {
             let mut inner = state.0.lock().unwrap();
             inner.set_root(ws.0.clone());
-            inner.new_doc(path.clone(), hash, decoded.text, decoded.info);
+            inner.new_doc(path.clone(), hash, decoded.text, decoded.info, bytes.len());
         }
-        let watch = WatchState::default();
-
         // 1) 정상 UTF-16LE BOM 파일로 교체 → WritingInProgress가 아니라 즉시 Changed + readOnly 반영
         let mut utf16 = vec![0xFF, 0xFE];
         for u in "# UTF16\r\n".encode_utf16() { utf16.extend_from_slice(&u.to_le_bytes()); }
         fs::write(&path, &utf16).unwrap();
-        let (outcome1, _) = process_doc_event(&state, &watch, Instant::now());
+        let (outcome1, _) = process_doc_event(&state, Instant::now());
         match outcome1 {
             RecheckOutcome::Changed { conflict: false, change } => {
                 assert_eq!(change.text_info.encoding, TextEncoding::Utf16Le);
@@ -883,10 +880,10 @@ mod tests {
 
         // 2) 다시 UTF-8로 복원 후, 안정된 CP949 파일로 교체 → 1회 재확인 뒤 정상 반영
         fs::write(&path, b"# utf8 again\n").unwrap();
-        let _ = process_doc_event(&state, &watch, Instant::now());
+        let _ = process_doc_event(&state, Instant::now());
         let (cp, _, _) = encoding_rs::EUC_KR.encode("# 한글 CP949\r\n");
         fs::write(&path, cp.as_ref()).unwrap();
-        let (outcome2, _) = process_doc_event(&state, &watch, Instant::now());
+        let (outcome2, _) = process_doc_event(&state, Instant::now());
         match outcome2 {
             RecheckOutcome::Changed { conflict: false, change } => {
                 assert_eq!(change.text_info.encoding, TextEncoding::Cp949);
@@ -909,19 +906,17 @@ mod tests {
         let doc_id = {
             let mut inner = state.0.lock().unwrap();
             inner.set_root(ws.0.clone());
-            let id = inner.new_doc(path.clone(), hash, decoded.text, decoded.info);
+            let id = inner.new_doc(path.clone(), hash, decoded.text, decoded.info, bytes.len());
             inner.docs.get_mut(&id).unwrap().edited_rev = 2;
             id
         };
-        let watch = WatchState::default();
-
         fs::remove_file(&path).unwrap();
-        let (o1, _) = process_doc_event(&state, &watch, Instant::now());
+        let (o1, _) = process_doc_event(&state, Instant::now());
         assert!(matches!(o1, RecheckOutcome::Missing { .. }));
         assert!(state.0.lock().unwrap().docs[&doc_id].missing);
 
         fs::write(&path, b"# recreated\n").unwrap();
-        let (o2, _) = process_doc_event(&state, &watch, Instant::now());
+        let (o2, _) = process_doc_event(&state, Instant::now());
         assert!(matches!(o2, RecheckOutcome::Changed { conflict: true, .. }));
         assert!(!state.0.lock().unwrap().docs[&doc_id].missing, "재생성 시 Rust 세션의 missing 플래그가 해제되어야 함");
     }

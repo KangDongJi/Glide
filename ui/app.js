@@ -75,6 +75,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'o' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); invoke('pick_open'); }
   else if (isBackslashKey(e) && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); toggleSidebar(); }
   else if (isBackslashKey(e) && e.shiftKey) { e.preventDefault(); e.stopPropagation(); if (typeof Enhance !== 'undefined') Enhance.toggleRightPanel(); }
+  else if (k === 'e' && e.shiftKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); openInEditor(); }
   else if (k === 'p' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); printDoc(); }
   else if (k === 'l' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); cycleDocWidth(); }
   else if (k === 'd' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); cycleTheme(); }
@@ -144,6 +145,65 @@ function cycleTheme() {
   applyTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
 }
 
+/* 외부 편집기 선택과 문서 원문 이동 (SPEC §14.3–14.4) */
+const EXTERNAL_EDITORS = Object.freeze({
+  system: '시스템 기본 앱', vscode: 'VS Code', cursor: 'Cursor', zed: 'Zed',
+});
+let externalEditor = 'system';
+
+function applyExternalEditor(editor, persist = false) {
+  if (!Object.hasOwn(EXTERNAL_EDITORS, editor)) return;
+  externalEditor = editor;
+  if (persist) P4.saveSession({ editor });
+}
+
+async function chooseExternalEditor() {
+  const choices = Object.entries(EXTERNAL_EDITORS).map(([editor, name]) =>
+    [editor, editor === externalEditor ? name + ' (선택됨)' : name, editor === externalEditor ? 'primary' : '']);
+  choices.push(['', '취소', '']);
+  const editor = await Editing.ask('외부 편집기 선택', '이 기기에서 문서를 열 편집기를 선택하세요.', choices);
+  if (editor) applyExternalEditor(editor, true);
+}
+
+async function openInEditor(line) {
+  const doc = state.doc;
+  if (!doc || state.missing) return;
+  const target = line ?? (Editing.isEditing() ? Editor.getCursorLine() : Viewer.captureAnchor()?.line ?? 1);
+  if (doc.rev !== doc.savedRev || doc.conflict || doc.confirmOverwrite) {
+    const proceed = await Editing.ask('외부 편집기에서 열기',
+      '저장하지 않은 변경은 외부 편집기에 보이지 않습니다.',
+      [['save', '저장 후 열기'], ['disk', '그냥 열기'], ['', '취소']]);
+    if (!proceed || state.doc !== doc) return;
+    if (proceed === 'save' && (!await Editing.save() || doc.rev !== doc.savedRev || doc.conflict)) return;
+  }
+  if (state.doc !== doc || state.missing) return;
+  const source = doc.baseText ?? doc.text;
+  const lineCount = Math.max(1, source.split('\n').length - Number(source.endsWith('\n')));
+  try {
+    await invoke('open_in_editor', {
+      docId: doc.docId, line: Math.max(1, Math.min(lineCount, target)), editor: externalEditor,
+    });
+  } catch (err) {
+    if (state.doc === doc) setStatus(errText(err));
+  }
+}
+
+async function openFlowSource(line, {external = false} = {}) {
+  if (external) return openInEditor(line);
+  const doc = state.doc;
+  if (!doc) return;
+  if (doc.textInfo.readOnly) {
+    const block = Viewer.blockAtOrAfter(line);
+    if (block) Viewer.scrollToBlock(block, 0.15);
+    return;
+  }
+  try {
+    await Editing.revealSource(line);
+  } catch (err) {
+    if (state.doc === doc) setStatus(errText(err));
+  }
+}
+
 /* 문서 동작 메뉴: 아이콘 버튼과 숨은 섹션 동작의 메뉴 경로 (SPEC §10 P3a+ ⑧) */
 let openMenu = null;
 
@@ -202,6 +262,8 @@ function renderAppMenu() {
     { sep: true },
     { label: '파일 열기', kbd: shortcutLabel('O'), action: () => invoke('pick_open') },
     { label: '폴더 열기', kbd: shortcutLabel('⇧O'), action: () => invoke('pick_folder') },
+    { label: '외부 편집기에서 열기', kbd: shortcutLabel('⇧E'), action: () => openInEditor(), disabled: !hasDoc || state.missing },
+    { label: '외부 편집기 선택 (' + EXTERNAL_EDITORS[externalEditor] + ')', kbd: '', action: chooseExternalEditor },
     { label: '인쇄 / PDF 저장', kbd: shortcutLabel('P'), action: printDoc, disabled: !hasDoc },
     { label: '단일 HTML로 내보내기', kbd: '', action: () => { if (typeof P5 !== 'undefined') P5.exportSingleHtml(); }, disabled: !hasDoc },
     { sep: true },
@@ -216,6 +278,10 @@ function renderAppMenu() {
     { label: Editing.isSync() ? '스크롤 연동 끄기' : '스크롤 연동 켜기', kbd: shortcutLabel('⇧Y'), action: () => Editing.toggleSync(), disabled: !Editing.isEditing() },
     { sep: true },
     { label: '현재 섹션 접기/펼치기', kbd: '', action: () => Enhance.toggleCurrentSectionFold(), disabled: !hasSec },
+    { label: '현재 섹션을 외부 편집기에서 열기', kbd: '', action: () => {
+      const heading = Enhance.currentSectionHeading();
+      if (heading) return openInEditor(Viewer.startLine(heading));
+    }, disabled: !hasSec || state.missing },
     { label: '현재 섹션 원문 복사', kbd: '', action: () => Enhance.copyCurrentSection(), disabled: !hasSec },
     { label: '현재 섹션 앵커 복사', kbd: '', action: () => Enhance.copyCurrentSectionAnchor(), disabled: !hasSec },
   ];
@@ -400,6 +466,7 @@ function renderDoc(anchorInfo, opts = {}) {
     });
   }
   if (typeof P5 !== 'undefined') P5.applyGitMarkers();
+  if (typeof AgentTools !== 'undefined') AgentTools.refresh();
   renderStatusbar();
   if (anchorInfo && !(typeof Enhance !== 'undefined' && Enhance.isTailFollow())) {
     return Viewer.restoreAnchor(anchorInfo.anchor, anchorInfo.lineMap);
@@ -432,6 +499,7 @@ function showEmpty() {
   updateEmptyMessage();
   P4.renderRecentDocs();
   $('#statusbar').replaceChildren();
+  if (typeof AgentTools !== 'undefined') AgentTools.refresh();
   DocTree.setActive('');
 }
 
@@ -1825,6 +1893,7 @@ const SelfTest = (() => {
   applyDocWidth(DOC_WIDTHS.includes(savedWidth) ? savedWidth : 'normal');
   await Editing.init();
   if (typeof Enhance !== 'undefined') Enhance.init();
+  if (typeof AgentTools !== 'undefined') await AgentTools.init();
   if (typeof P4 !== 'undefined') {
     await P4.init({
       openRequest,
@@ -1870,7 +1939,8 @@ const SelfTest = (() => {
       $('#writing').hidden = !state.writing;
       if (typeof Enhance !== 'undefined') Enhance.onWritingChange(state.writing);
       if (typeof P5 !== 'undefined') P5.applyGitMarkers();
-  renderStatusbar();
+      if (typeof AgentTools !== 'undefined') AgentTools.refresh();
+      renderStatusbar();
     }
     if (state.selftest && !state.p2Case) SelfTest.onWriting();
   });

@@ -57,6 +57,7 @@ struct SessionDisk {
     side_width: Option<String>,
     doc_width: Option<String>,
     theme: Option<String>,
+    editor: Option<crate::external_editor::Editor>,
     show_hidden: Option<bool>,
     /// 문서 식별 키(해시 또는 상대경로) → 스크롤 앵커
     #[serde(default)]
@@ -85,6 +86,7 @@ pub struct SessionView {
     pub side_width: Option<String>,
     pub doc_width: Option<String>,
     pub theme: Option<String>,
+    pub editor: Option<crate::external_editor::Editor>,
     pub show_hidden: Option<bool>,
     pub anchors: HashMap<String, ScrollAnchor>,
 }
@@ -99,6 +101,7 @@ pub struct SessionPatch {
     pub side_width: Option<String>,
     pub doc_width: Option<String>,
     pub theme: Option<String>,
+    pub editor: Option<crate::external_editor::Editor>,
     pub show_hidden: Option<bool>,
     pub anchor_key: Option<String>,
     pub anchor: Option<ScrollAnchor>,
@@ -205,6 +208,7 @@ pub fn session_load(app: AppHandle) -> SessionView {
             side_width: None,
             doc_width: None,
             theme: None,
+            editor: None,
             show_hidden: None,
             anchors: HashMap::new(),
         };
@@ -229,6 +233,7 @@ pub fn session_load(app: AppHandle) -> SessionView {
         side_width: disk.side_width,
         doc_width: disk.doc_width,
         theme: disk.theme,
+        editor: disk.editor,
         show_hidden: disk.show_hidden,
         anchors: disk.anchors,
     }
@@ -252,6 +257,7 @@ fn apply_patch(disk: &mut SessionDisk, patch: SessionPatch) {
     if let Some(v) = patch.side_width { disk.side_width = Some(v); }
     if let Some(v) = patch.doc_width { disk.doc_width = Some(v); }
     if let Some(v) = patch.theme { disk.theme = Some(v); }
+    if let Some(v) = patch.editor { disk.editor = Some(v); }
     if let Some(v) = patch.show_hidden { disk.show_hidden = Some(v); }
     if let (Some(key), Some(anchor)) = (patch.anchor_key, patch.anchor) {
         if !key.is_empty() && key.len() <= 256 {
@@ -330,6 +336,7 @@ mod tests {
             side_width: Some("280px".into()),
             doc_width: Some("wide".into()),
             theme: Some("dark".into()),
+            editor: Some(crate::external_editor::Editor::Vscode),
             show_hidden: Some(true),
             anchor_key: Some("docs/a.md".into()),
             anchor: Some(ScrollAnchor { line: 42, ratio: 0.35 }),
@@ -339,6 +346,7 @@ mod tests {
         assert_eq!(loaded.sidebar_hidden, Some(true));
         assert_eq!(loaded.right_tab.as_deref(), Some("minimap"));
         assert_eq!(loaded.right_width, Some(310));
+        assert!(matches!(loaded.editor, Some(crate::external_editor::Editor::Vscode)));
         assert_eq!(loaded.anchors.get("docs/a.md"), Some(&ScrollAnchor { line: 42, ratio: 0.35 }));
         let _ = fs::remove_dir_all(&dir);
     }

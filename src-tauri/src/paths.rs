@@ -168,6 +168,51 @@ pub fn session_file(root: &Path, path: &Path) -> std::io::Result<PathBuf> {
     Ok(resolved)
 }
 
+/// OS에 전달할 경로와 UNC 여부. Windows의 확장 접두사는 파일 접근 검증 후에만 제거한다.
+#[cfg(windows)]
+pub fn os_open_path(path: &Path) -> Option<(PathBuf, bool)> {
+    use std::path::Prefix;
+
+    let mut parts = path.components();
+    let Component::Prefix(prefix) = parts.next()? else { return None };
+    let (mut normalized, unc) = match prefix.kind() {
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+            (PathBuf::from(format!("{}:\\", char::from(letter))), false)
+        }
+        Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
+            let mut root = PathBuf::from(r"\\");
+            root.push(server);
+            root.push(share);
+            (root, true)
+        }
+        _ => return None,
+    };
+    if parts.next() != Some(Component::RootDir) {
+        return None;
+    }
+    normalized.push(parts.as_path());
+    Some((normalized, unc))
+}
+
+#[cfg(not(windows))]
+pub fn os_open_path(path: &Path) -> Option<(PathBuf, bool)> {
+    path.is_absolute().then(|| (path.to_path_buf(), false))
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn os_open_path_normalizes_drive_and_unc_paths() {
+    assert_eq!(
+        os_open_path(Path::new(r"\\?\C:\문서\한국어.md")),
+        Some((PathBuf::from(r"C:\문서\한국어.md"), false))
+    );
+    assert_eq!(
+        os_open_path(Path::new(r"\\?\UNC\server\share\문서.md")),
+        Some((PathBuf::from(r"\\server\share\문서.md"), true))
+    );
+    assert!(os_open_path(Path::new(r"\\.\C:\a.md")).is_none());
+}
+
 /// 새 자원은 정규화한 문서 폴더 안에서만 만든다. 기존 assets 링크도 확인한다.
 pub fn assets_dir(root: &Path, doc: &Path) -> std::io::Result<PathBuf> {
     let doc = session_file(root, doc)?;

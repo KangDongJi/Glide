@@ -7,11 +7,14 @@
 <!-- 내장 라이브러리 (SPEC §1.2, 오프라인) -->
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="agent-tools.css">
+<link rel="stylesheet" href="flowchart.css">
 <script src="vendor/highlight/highlight.min.js" defer></script>
 <script src="vendor/katex/katex.min.js" defer></script>
 <script src="vendor/svg-pan-zoom/svg-pan-zoom.min.js" defer></script>
 <script src="vendor/mermaid/mermaid.min.js" defer></script>
 <script src="viewer.js" defer></script>
+<script src="flowchart.js" defer></script>
 <script src="diagram.js" defer></script>
 <script src="erd.js" defer></script>
 <script src="enhance.js" defer></script>
@@ -21,6 +24,7 @@
 <script src="p4.js" defer></script>
 <script src="p5.js" defer></script>
 <script src="p2-selftest.js" defer></script>
+<script src="agent-tools.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -137,11 +141,12 @@
       </article>
     </section>
     <div class="right-resize" id="rightResize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="rightPanel" aria-label="우측 패널 너비" aria-valuemin="180" aria-valuemax="480" aria-valuenow="232" title="드래그 또는 방향키로 너비 조절"></div>
-    <aside class="right-panel" id="rightPanel" aria-label="목차, 미니맵 및 링크">
+    <aside class="right-panel" id="rightPanel" aria-label="문서 탐색 및 변경 기록">
       <div class="rp-tabs" role="tablist" aria-label="우측 패널 보기">
-        <button id="tabToc" class="rp-tab" role="tab" aria-selected="true" aria-controls="tocPane">목차</button>
-        <button id="tabMinimap" class="rp-tab" role="tab" aria-selected="false" aria-controls="minimapPane" tabindex="-1">미니맵</button>
-        <button id="tabLinks" class="rp-tab" role="tab" aria-selected="false" aria-controls="linksPane" tabindex="-1">링크</button>
+        <button id="tabToc" data-right-tab="toc" class="rp-tab" role="tab" aria-selected="true" aria-controls="tocPane">목차</button>
+        <button id="tabMinimap" data-right-tab="minimap" class="rp-tab" role="tab" aria-selected="false" aria-controls="minimapPane" tabindex="-1">미니맵</button>
+        <button id="tabLinks" data-right-tab="links" class="rp-tab" role="tab" aria-selected="false" aria-controls="linksPane" tabindex="-1">링크</button>
+        <button id="tabTimeline" data-right-tab="timeline" class="rp-tab" role="tab" aria-selected="false" aria-controls="timelinePane" tabindex="-1">변경 기록</button>
       </div>
       <div id="tocPane" class="rp-body" role="tabpanel" aria-labelledby="tabToc" tabindex="0"></div>
       <div id="minimapPane" class="rp-body minimap-pane" role="tabpanel" aria-labelledby="tabMinimap" tabindex="0" hidden>
@@ -170,6 +175,7 @@
           <div id="brokenLinksList" class="p5-list"></div>
         </section>
       </div>
+      <div id="timelinePane" class="rp-body timeline-pane" role="tabpanel" aria-labelledby="tabTimeline" tabindex="0" hidden></div>
     </aside>
   </main>
   <form id="findBar" hidden role="search"><input id="findText" type="search" aria-label="문서 검색" placeholder="문서에서 찾기"><span id="findCount"></span><button type="button" id="findPrev">이전</button><button>다음</button><button type="button" id="findClose">닫기</button></form>

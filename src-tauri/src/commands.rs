@@ -263,7 +263,7 @@ pub(crate) async fn load_with_root(
         let dir_rel = path.parent().map(rel_of).unwrap_or_default();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let text_info = decoded.info.clone();
-        let doc_id = inner.new_doc(path.clone(), disk_hash.clone(), decoded.text.clone(), decoded.info);
+        let doc_id = inner.new_doc(path.clone(), disk_hash.clone(), decoded.text.clone(), decoded.info, bytes.len());
         let loaded = DocLoaded {
             doc_id,
             name,

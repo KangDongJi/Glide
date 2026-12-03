@@ -1,0 +1,52 @@
+/* 플로차트 탐색 (SPEC §14.4) */
+.flowchart-tools{
+  padding:10px 12px;
+  display:grid;
+  gap:8px;
+  border-bottom:var(--doc-rule-width) solid var(--doc-border);
+  background:var(--shell-sidebar);
+  font-size:12.5px;
+}
+.flowchart-tools[hidden]{display:none}
+.flowchart-filter,.flowchart-results{
+  width:min(100%,28rem);
+  padding:4px 7px;
+  border:1px solid var(--doc-border);
+  border-radius:6px;
+  background:var(--shell-elev);
+  color:var(--doc-text);
+  font:inherit;
+}
+.flowchart-actions{display:flex;flex-wrap:wrap;gap:4px}
+.flowchart-actions [aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.flowchart-status{margin:0!important;color:var(--doc-text-secondary);overflow-wrap:anywhere}
+.flowchart-status:empty{display:none}
+.flowchart-summary>summary{cursor:pointer;color:var(--doc-text-secondary)}
+.flowchart-check{
+  display:grid;
+  grid-template-columns:max-content minmax(0,1fr);
+  gap:2px 12px;
+  margin:6px 0 0;
+  overflow-wrap:anywhere;
+}
+.flowchart-check dd{margin:0}
+@media screen{
+  .mermaid-stage svg :is(.flowchart-upstream,.flowchart-downstream,.flowchart-path,.flowchart-selected){
+    --flowchart-focus:var(--accent);
+    --flowchart-outline:3px;
+  }
+  .mermaid-stage svg .flowchart-upstream{--flowchart-focus:var(--pink)}
+  .mermaid-stage svg .flowchart-downstream{--flowchart-focus:var(--accent)}
+  .mermaid-stage svg .flowchart-upstream.flowchart-downstream{--flowchart-focus:var(--caution)}
+  .mermaid-stage svg .flowchart-path{--flowchart-focus:var(--accent)}
+  .mermaid-stage svg .flowchart-selected{--flowchart-focus:var(--caution);--flowchart-outline:4px}
+  .mermaid-stage svg path:is(.flowchart-upstream,.flowchart-downstream,.flowchart-path),
+  .mermaid-stage svg :is(.flowchart-upstream,.flowchart-downstream,.flowchart-path,.flowchart-selected)
+    :is(rect,circle,ellipse,polygon,polyline,path):not(.label *){
+    stroke:var(--flowchart-focus)!important;
+    stroke-width:var(--flowchart-outline)!important;
+  }
+}
+@media print{
+  .flowchart-tools{display:none!important}
+}

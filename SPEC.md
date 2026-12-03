@@ -196,7 +196,7 @@ md-viewer/
 | `pick_open` / `pick_folder` | P02 | 버튼·단축키 | — | `()` | Rust 대화상자 승인 후 `open://request`로 전달 |
 | `set_show_hidden` | P05 | 트리 토글 | `show: bool` | `()` | 숨김 폴더 표시 전환 후 `workspace://tree` 재송신 |
 | `render_preview` | P03 | 편집기 입력 | `docId`, `rev`, `text` | `{docId, rev, html, frontmatter}` | 문서별 최신 `rev`만 채택 |
-| `mark_edited` | P03 | 편집기 첫 변경 | `docId`, `rev` | `()` | Rust 세션의 `edited_rev` 갱신(외부 변경 시 충돌 판정) |
+| `mark_edited` | P03/P09 | 편집기 첫 변경·모드 전환 | `docId`, `rev`, `editing?` | `()` | Rust 세션의 편집 순번과 읽기·편집 모드 갱신 |
 | `save_doc` | P03 | 저장 | `docId`, `rev`, `text`, `baseHash`, `options?` | `Saved{docId, rev, diskHash, textInfo, version}` | 문서별 직렬 저장 큐 (§6.1) |
 | `save_doc_as` | P03 | 다른 이름으로 저장 | `docId`, `rev`, `text`, `options?` | `DocLoaded` | 대화상자 승인 새 파일 저장 후 새 세션 채택 |
 | `recover_doc` | P03 | 충돌 상태 닫기 | `docId`, `text` | `RecoveryItem` | 복구 사본 생성(전체 경로 비노출) |
@@ -207,12 +207,15 @@ md-viewer/
 | `export_file` | P04/P08 | 다이어그램·단일 HTML 저장 | `kind`, `suggestedName`, `dataBase64` | `{name}` | 대화상자 승인 필수(`svg`/`png`/`html`), 저장된 파일명만 반환 |
 | `ddl_to_erd` | P06 | SQL ERD 토글 | `sql`, `dialect?` | `ErdResult` | Rust ERD 모델 + `erDiagram` 원문 (§4.7) |
 | `open_external` | P01 | 외부 링크 | `url` | `()` | `http`, `https`, `mailto`만 |
+| `open_in_editor` | P09 | 외부 편집기 | `docId`, `line`, `editor` | `()` | 경로 전달 없이 열린 문서를 지정 줄에서 열기 (§14.3) |
+| `toggle_task` | P09 | 읽기 모드 체크 변경 | `docId`, `line`, `col`, `expected`, `baseHash` | 저장된 문서 원문·HTML·해시·버전 | §14.2 |
+| `timeline_list` / `timeline_diff` / `timeline_text` | P09 | 변경 기록 | `docId` / `docId`, `fromSeq`, `toSeq` / `docId`, `seq` | 요약 목록 / 통합 Diff / 원문 | §14.1 |
 | `print_doc` | P01 | 인쇄 | — | `()` | 네이티브 인쇄 대화상자 (WKWebView `window.print()` 무시 대응) |
 | `reveal_path` | P07 | 트리·로컬 파일 | `rel` | `()` | 현재 워크스페이스 안 경로만 파일 탐색기에서 표시 |
 | `allow_remote_images` | P04 | 원격 이미지 배너 | `docId` | `{base}` | 해당 문서 세션만 원격 이미지 허용. `base` = `<mdlocal>/r-<grant>/<docId>/` (§2.4) |
 | `create_doc` | P07 | 트리 새 문서 | `dirRel`, `name` | `DocLoaded` | 현재 루트 안 배타 생성(`create_new`) 후 열기 |
 | `search_workspace` / `cancel_search` | P07 | 전체 검색 | `reqId`, `query` / `reqId` | `()` | 경량 역색인 + 스트리밍(`search://result`, `search://done`), 취소·교체 가능 |
-| `session_load` / `session_save` / `session_open_recent` | P07 | 시작·종료·상태 변경·최근 열기 | — / `SessionPatch` / `id` | `SessionView` / `()` / `OpenRequest` | 최근 파일·창·패널·스크롤 앵커·테마(전체 경로는 Rust만 보관) |
+| `session_load` / `session_save` / `session_open_recent` | P07 | 시작·종료·상태 변경·최근 열기 | — / `SessionPatch` / `id` | `SessionView` / `()` / `OpenRequest` | 최근 파일·창·패널·스크롤 앵커·테마·외부 편집기(전체 경로는 Rust만 보관) |
 | `get_backlinks` | P08 | 링크 패널·문서 열기 | `rel` | `BacklinksResult{rel, items, indexedDocs}` | 현재 문서를 가리키는 출처 문서·줄·앵커 목록(역색인 확장) |
 | `check_broken_links` / `cancel_link_check` | P08 | 링크 패널 깨진 링크 검사 | `reqId` | `BrokenLinksResult{reqId, cancelled, totalDocs, items}` / `()` | 존재하지 않는 파일·앵커(`#h-…`)·루트 밖 링크 검사, 취소 가능 |
 | `git_doc_diff` | P08 | 문서 열기·저장·외부 변경 | `docId` | `GitDiffResult{available, status, added, modified, deleted}` | 작업 트리 vs `HEAD`(시스템 `git` 고정 인자·셸 금지·타임아웃·크기 제한, 비저장소 조용히 숨김) |
@@ -225,6 +228,7 @@ md-viewer/
 | `doc://external-change` | 문서 | `{docId, diskHash, text, version, html, frontmatter, lineMap, changedRanges, textInfo}` |
 | `doc://conflict` | 문서 | 위 `ExternalChange`와 동일 구조 (편집 중·저장 중 외부 변경 시) |
 | `doc://missing` | 문서 | `{docId, message}` (삭제·이름 변경) |
+| `doc://timeline` | 문서 | {docId, entry, replaced}, 원문은 포함하지 않음 (§14.1) |
 | `doc://writing` | 문서 | `{docId, active: bool}` (§5.2) |
 | `doc://status` | 문서 | `{docId, message}` (읽기 재시도·오류 상태) |
 | `workspace://tree` | 워크스페이스 | `{rootName, rootGen, nodes, truncated}` |
@@ -258,6 +262,8 @@ frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'
 | 동작 | 규칙 |
 |---|---|
 | **기존 파일 읽기** (문서, 이미지) | 문서 위치 기준으로 상대 경로를 결합 → `canonicalize` → 결과가 활성 루트의 정규 경로 **안**인지 경로 구성요소 단위로 비교 |
+| **열린 문서의 체크박스 변경** | 열린 세션 경로와 현재 바이트 해시를 확인한 뒤 §6.1.1에 따라 변경 |
+| **외부 편집기로 문서 열기** | 열린 세션 경로를 다시 확인하고 Rust에서 지정 편집기와 줄을 조합 (§14.3) |
 | **새 파일 생성** (붙여넣기 이미지, 새 문서) | **부모 디렉터리**를 `canonicalize`해서 루트 안인지 검증 → 파일명 검증 (구분자·`..`·예약 이름·제어문자 금지) → `create_new`(배타 생성) |
 | **대화상자가 승인한 경로** (열기, 다른 이름으로 저장, 내보내기) | 사용자가 직접 고른 경로이므로 루트 밖이어도 허용. 해당 동작 한 번에만 유효 |
 | **루트 전환** (폴더 열기, 루트 밖 파일 열기) | 새 루트를 정하고 grant 토큰을 재발급. 이전 루트의 감시와 자원 접근 종료 |
@@ -414,6 +420,7 @@ DocSession (Rust) {
 - `svg-pan-zoom`으로 드래그 이동·리셋을 제공하고, **휠 확대·축소는 `Ctrl/Cmd+휠`일 때만** 동작한다(일반 휠은 페이지 스크롤로 통과). 적용하기 전에 원본 SVG와 `viewBox`를 보관한다(viewBox가 없으면 `getBBox()`로 계산).
 - 도구: 전체화면 모달, **원본 SVG 기준 SVG/PNG 저장**(줌 상태와 무관), PNG 클립보드 복사, 원문 보기(정상 렌더링 상태에서는 요청 시에만 표시; 오류 폴백 §5.1·작성 중 마지막 블록 §5.2는 예외).
 - 인쇄 전(`beforeprint`)에 줌·팬을 리셋한다.
+- 플로차트의 노드·경로 탐색, 구조 점검, 방향 전환, 원문 이동은 §14.4를 따른다.
 
 ### 4.5 코드 블록
 - 구문 강조, 줄 번호(자체 구현), 복사, 30줄 넘으면 접기.
@@ -492,11 +499,12 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 ### 5.4 섹션 복사·앵커·접기
 - H1~H3에 마우스를 올리면 접기/펼치기, 섹션 원문 복사, 앵커 링크 복사가 테두리 없는 아이콘 버튼으로 나타난다(글자 버튼 금지). 앵커 링크 형식은 `/<워크스페이스_상대경로>#h-slug`(공백 등은 퍼센트 인코딩)이다. 선행 `/` 형식 덕분에 하위 폴더 문서에 붙여 넣어도 `open_link`(§6.4)가 루트 기준으로 정확히 따라간다.
 - 섹션 범위: 헤더의 `sourcepos` 시작 줄부터 같은 레벨 이상의 다음 헤더 직전까지. frontmatter 줄이 포함된 절대 줄 번호를 쓰며(§2.3), **해당 미리보기 DOM을 생성한 revision의 텍스트**에서 추출한다.
-- 숨은 섹션 동작(접기·원문 복사·앵커 복사)은 문서 메뉴에서도 현재 섹션 기준으로 실행할 수 있다.
+- 접기·원문 복사·앵커 복사·외부 편집기 열기는 문서 메뉴에서도 현재 섹션 기준으로 실행할 수 있다.
 
 ### 5.5 변경 내역 하이라이트
 - 외부 변경 이벤트의 `changedRanges`(새 원문 줄 범위)에 해당하는 블록에 추가(초록)/변경(노랑) 표시를 한다.
 - 토글, 이전/다음 변경점(`F7`/`Shift+F7`), 변경 개수 배지를 제공한다.
+- 우측 패널의 변경 기록 탭에서 문서 세션의 외부 변경과 앱 저장을 비교한다 (§14.1).
 
 ---
 
@@ -516,6 +524,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 #### 6.1.2 실패 시 편집본 보존
 - 어느 단계에서 실패하든 **편집기 내용은 그대로 두고** `●`를 유지한다.
 - 2단계 이후의 실패, 또는 충돌 상태에서 창을 닫으려 할 때는 **복구 사본**을 남긴다: 앱 데이터 폴더 `recovery/<날짜>/<파일명>-<docId>.md`(UTF-8, 파일명 stem은 UTF-8 문자 경계를 지켜 바이트 상한으로 절단). 다음 실행 때 복구 목록으로 알려 준다. **복구 목록(`RecoveryItem{id, name, date}`)과 저장·복구 오류 응답에는 전체 파일 경로를 노출하지 않는다.** 사용자가 복구 사본 위치를 확인하려 할 때는 `reveal_recovery(id)` 명령으로 Rust가 OS 파일 탐색기에서 연다.
+- 읽기 모드 체크박스 변경이 충돌하면 비교할 편집본이 없으므로 기존 디스크본을 유지한다 (§14.2).
 - **동시 외부 쓰기의 한계**: 5단계 재확인과 6단계 교체 사이(수 ms)에 외부에서 쓰면, 외부 버전은 앱 저장으로 덮어써지고 감시자는 앱 바이트만 읽으므로 **검출·복원할 수 없다.** 수용 시험은 3·5단계에서 감지할 수 있는 외부 쓰기를 검증한다.
 - Windows `ReplaceFileW`는 **백업 경로 인자를 지정**해 호출한다. 오류 1176(교체 실패 후 원본 이름 소실 가능) 등 부분 실패 시 원본·임시·백업 경로를 확인해 복구하며, 진단에 필요한 전체 경로는 Rust 로그에만 기록하고 UI 오류 메시지에는 넣지 않는다. 공유 위반 재시도마다 해시를 다시 확인한다. 새 파일·다른 이름 저장은 `create_new` 분기로 처리한다.
 - 성공한 저장의 바이트 해시를 **다음 저장의 `baseHash`로 연결**한다(앱 자신의 직전 저장과 충돌하지 않도록). 큐에서 밀려난 저장 요청에도 `Superseded` 종결 응답을 준다.
@@ -600,6 +609,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 | 문서 검색 / 전체 검색 | `Cmd+F` / `Cmd+Shift+F` | `Ctrl+F` / `Ctrl+Shift+F` | `Cmd/Ctrl+F`는 편집기 내 CM6 검색, `Shift+F`는 앱 전체 검색 |
 | 빠른 열기 / 파일 열기 / 폴더 열기 | `Cmd+K` / `Cmd+O` / `Cmd+Shift+O` | `Ctrl+K` / `Ctrl+O` / `Ctrl+Shift+O` | 앱 우선 |
 | 저장 / 다른 이름으로 저장 | `Cmd+S` / `Cmd+Shift+S` | `Ctrl+S` / `Ctrl+Shift+S` | 앱 우선 |
+| 외부 편집기에서 열기 | `Cmd+Shift+E` | `Ctrl+Shift+E` | 읽기 위치 또는 편집 커서 줄 (§14.3) |
 | 인쇄 | `Cmd+P` | `Ctrl+P` | 앱 우선 |
 | 뒤로 / 앞으로 | `Cmd+[` / `Cmd+]` (보조 `Alt+←` / `Alt+→`) | `Alt+←` / `Alt+→` | 편집기 포커스 안 `Cmd+[`/`]`는 CM6 들여쓰기 보존. 편집기 밖 및 `Alt+←`/`→`는 앱 히스토리 |
 | 본문 폭 / 테마 / 숨김 폴더 | `Cmd+Shift+L` / `Cmd+Shift+D` / `Cmd+Shift+.` | `Ctrl+Shift+L` / `Ctrl+Shift+D` / `Ctrl+Shift+.` | 앱 우선 |
@@ -647,7 +657,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 | `--root` 값 누락 (끝 토큰·빈 값) | 지정 없음으로 처리 | 대상 파일의 부모 폴더 | 무시 |
 | Windows 두 번째 실행 상대 경로 | `cwd` 기준 해석 결과 | 기존 창에 전달 | 미저장 확인 후 적용 |
 
-- **세션**: 최근 파일 20개, 창 위치·크기, 패널 상태, 문서별 스크롤 앵커(§5.3 형식), 테마. Tauri의 앱 데이터 경로에 저장한다.
+- **세션**: 최근 파일 20개, 창 위치·크기, 패널 상태, 문서별 스크롤 앵커(§5.3 형식), 테마, 외부 편집기 선택. Tauri의 앱 데이터 경로에 저장한다.
 - **문서 이동 히스토리**: 뒤로/앞으로.
 - **상태 바**: 인코딩, 개행, 단어 수, 읽기 시간, 수정 시각, 감시 상태, 작성 중 표시.
 
@@ -752,7 +762,7 @@ P09~P11은 MVP 검증 이후 착수한다. 구현할 때 §14.7의 관련 규칙
 | 단계 | 범위 | 선행 |
 |---|---|---|
 | **P09 에이전트 문서 도구** | 체크박스 토글(§14.2), 외부 편집기 열기(§14.3), 외부 변경 타임라인(§14.1) | P08 완료 + §14.6 선행 정리 |
-| **P10 플로차트 도구** | §14.4 | P06 Mermaid 어댑터, 외부 편집기 연결은 P09 이후 |
+| **P10 플로차트 도구** | §14.4 | P06 Mermaid 어댑터를 바탕으로 P09와 병행. 외부 편집기 이동은 §14.3 연결 후 검증 |
 | **P11 문서 탭** | §14.5 | P07 세션·히스토리. 상태 모델이 바뀌므로 가장 마지막 |
 
 ### 14.1 외부 변경 타임라인 (P09)
@@ -798,7 +808,7 @@ AI가 쓴 계획 문서의 작업 항목(`- [ ]`)을 편집 모드로 들어가�
   | `system` | URL이 아니라 OS 기본 앱으로 파일 열기(`open_path`, 줄 지정 없음) |
 
   선택은 기기별로 저장하고 기본값은 `system`이다.
-- **줄**: 읽기 모드는 화면 최상단 블록의 `sourcepos` 시작 줄(§5.3 앵커), 편집 모드는 커서 줄. 섹션 메뉴(§5.4)에도 "편집기에서 열기".
+- **줄**: 빈 문서와 미리보기 앵커가 없는 화면은 첫 줄을 기준으로 한다. 읽기 모드는 화면 최상단 블록의 `sourcepos` 시작 줄(§5.3 앵커), 편집 모드는 커서 줄. 섹션 메뉴(§5.4)에도 "편집기에서 열기".
 - **명령** `open_in_editor{docId, line, editor}`: `editor`는 Rust enum(목록 밖 값은 역직렬화 단계에서 거부). JS는 경로를 넘기지 않는다. Rust는
   1. 세션 경로를 §2.6.3 정책과 Markdown 확장자로 다시 확인한다(`Missing`이면 거부).
   2. Windows `\\?\` 접두사를 제거한다(§14.6 경로 정규화). UNC 경로는 `system`만 허용한다.

@@ -80,7 +80,7 @@ pub struct RecoveryItem {
 pub fn persist(
     root: &Path, doc: &crate::state::DocSession, base: &str, text: &str,
     options: &Options, checkpoint: impl Fn(u8),
-) -> Result<(String, TextInfo, bool)> {
+) -> Result<(String, TextInfo, Option<usize>)> {
     if !doc.must_write
         && text == doc.text
         && doc.info == doc.disk_info
@@ -88,7 +88,7 @@ pub fn persist(
         && options.eol.is_none()
     {
         check_hash(root, &doc.path, base)?;
-        return Ok((base.to_owned(), doc.info.clone(), false));
+        return Ok((base.to_owned(), doc.info.clone(), None));
     }
     let bytes = encode(text, &doc.info, options)?;
     replace(root, &doc.path, base, &bytes, checkpoint)?;
@@ -97,7 +97,7 @@ pub fn persist(
     if doc.info.encoding == TextEncoding::Cp949 && !options.utf8 {
         info.encoding = TextEncoding::Cp949;
     }
-    Ok((blake3::hash(&bytes).to_hex().to_string(), info, true))
+    Ok((blake3::hash(&bytes).to_hex().to_string(), info, Some(bytes.len())))
 }
 
 /// 반드시 방금 배타 생성한 파일만 실패 시 정리한다.
@@ -292,9 +292,9 @@ mod tests {
             let hash = blake3::hash(bytes).to_hex().to_string();
             let decoded = fileio::decode(bytes);
             let mut state = crate::state::Inner::default();
-            let id = state.new_doc(path.clone(), hash.clone(), decoded.text.clone(), decoded.info);
+            let id = state.new_doc(path.clone(), hash.clone(), decoded.text.clone(), decoded.info, bytes.len());
             let (saved, _, changed) = persist(&ws.0, &state.docs[&id], &hash, &decoded.text, &Options::default(), |_| panic!("무편집 교체 시도")).unwrap();
-            assert!(!changed);
+            assert!(changed.is_none());
             assert_eq!(saved, hash);
             assert_eq!(fs::read(&path).unwrap(), bytes);
         }
@@ -429,6 +429,7 @@ mod tests {
             blake3::hash(orig).to_hex().to_string(),
             orig_dec.text.clone(),
             orig_dec.info,
+            orig.len(),
         );
 
         // 외부 프로그램이 정규화 텍스트는 같고 형식만 다른 파일(UTF-8 BOM + CRLF)로 덮어씀
@@ -446,7 +447,7 @@ mod tests {
         }
         let doc = &state.docs[&id];
         let (new_hash, saved_info, changed) = persist(&ws.0, doc, &ext_hash, &orig_dec.text, &Options::default(), |_| ()).unwrap();
-        assert!(changed, "형식이 다르면 텍스트가 같아도 쓰기를 생략하면 안 됨");
+        assert!(changed.is_some(), "형식이 다르면 텍스트가 같아도 쓰기를 생략하면 안 됨");
         assert_ne!(new_hash, ext_hash);
         assert_eq!(fs::read(&path).unwrap(), orig, "디스크 바이트가 세션 형식(UTF-8 LF, 무 BOM)으로 복원되어야 함");
         assert_eq!(saved_info.encoding, TextEncoding::Utf8);
