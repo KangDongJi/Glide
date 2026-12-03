@@ -69,7 +69,7 @@ def main():
         restored = run_case(exe, [root], env, report)
         checks = {**edited["checks"], **restored["checks"]}
         print(json.dumps({"checks": checks, "editError": edited.get("error")}, ensure_ascii=False))
-        names = {"twoTabs", "otherTabClean", "draft", "draftPreview", "undo", "duplicate", "restoredOrder", "restoredActive"}
+        names = {"twoTabs", "otherTabClean", "draft", "draftPreview", "undo", "duplicate", "restoredOrder", "restoredActive", "nativeCloseTab"}
         return 0 if checks.keys() == names and all(checks.values()) else 1
 
 

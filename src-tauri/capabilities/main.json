@@ -37,6 +37,7 @@
     "allow-close-doc",
     "allow-activate-doc",
     "allow-print-doc",
+    "allow-set-native-menu-state",
     "allow-search-workspace",
     "allow-cancel-search",
     "allow-session-load",

@@ -322,6 +322,10 @@ const Tabs = (() => {
     saveSession();
   }
 
+  function closeActive() {
+    if (state.doc) return close([state.doc]);
+  }
+
   function reopen() {
     const rel = closed.shift();
     return rel && loadDoc('open_in_root', {rel}, rel, {newTab:true});
@@ -335,8 +339,7 @@ const Tabs = (() => {
       const index = documents.indexOf(state.doc);
       run = () => activate(documents[(index + (e.shiftKey ? -1 : 1) + documents.length) % documents.length]);
     } else if (mod(e)) {
-      if (key === 'w' && !e.shiftKey && state.doc) run = () => close([state.doc]);
-      else if (key === 't' && e.shiftKey) run = reopen;
+      if (key === 't' && e.shiftKey) run = reopen;
       else if (!e.shiftKey && /^[1-9]$/.test(key)) {
         const doc = key === '9' ? documents.at(-1) : documents[Number(key) - 1];
         if (doc) run = () => activate(doc);
@@ -364,7 +367,7 @@ const Tabs = (() => {
   }
 
   return {init, restore, setAutoOpen, openCreated, isAutoOpen:()=>autoOpen, contains, find, slot, opened, reset, render, savedAs, confirmAll, backgroundChange, flag,
-    saveSession, getRoot:() => rootGen, setRoot:gen => {rootGen=gen;},
+    closeActive, saveSession, getRoot:() => rootGen, setRoot:gen => {rootGen=gen;},
     all:() => documents.slice(), activate, reopen,
     suspendSession:() => {pauseSession++;}, resumeSession:() => {pauseSession--;}, prepare};
 })();

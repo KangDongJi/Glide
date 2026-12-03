@@ -34,6 +34,7 @@ fn main() {
             "close_doc",
             "activate_doc",
             "print_doc",
+            "set_native_menu_state",
             "search_workspace",
             "cancel_search",
             "session_load",

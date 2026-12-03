@@ -2,7 +2,7 @@
 
 검증 항목:
   ① 오프라인(빈 캐시) 내장 기능 동작: 외부 CDN 참조 0건 정적 감사 + 빈 데이터 폴더에서 Mermaid·KaTeX(폰트 포함)·highlight.js·CM6 정상 동작·CSP 위반 0건
-  ② 빠른 열기(Cmd/Ctrl+K): 트리 목록 필터 후 Enter로 문서 전환
+  ② 빠른 열기: 네이티브 메뉴 이벤트·방향키 포커스·필터 후 Enter로 문서 전환
   ③ 전체 검색(Cmd/Ctrl+Shift+F) + 경량 역색인: 요청 교체·취소 후 이전 reqId 결과 0건, 2MB 초과 제외
   ④ 문서 이동 히스토리(뒤로/앞으로) + 편집기 포커스 안 Cmd+[ 비충돌(CM6 들여쓰기 보존)
   ⑤ 복수 파일 열기 대기 목록: 다른 작업 폴더의 파일은 사이드바 상단 대기 목록에 표시
@@ -10,6 +10,7 @@
   ⑦ 상태 바 보강: 인코딩·개행·단어 수·읽기 시간·수정 시각·감시 상태 표시
   ⑧ 배포 설정 정합성(tauri.conf.json, docs/RELEASE.md) 및 CSS 하드코딩 색 0건
   ⑨ 대기 목록 항목은 미저장 확인 취소 시 유지, 열기 성공·실패 시 제거
+  ⑩ 네이티브 찾기 이벤트 및 우측 패널의 방향키 너비 조절·세션 복원
 """
 import atexit
 import json
@@ -210,8 +211,10 @@ graph LR
 
         qo = r1.get("quickOpen") or {}
         check(
-            "② 빠른 열기(Cmd/Ctrl+K) 필터·Enter 전환",
-            qo.get("quickOpenedDoc") == "p4-second.md",
+            "② 빠른 열기 메뉴 이벤트·방향키 선택·필터·Enter 전환",
+            qo.get("menuOpenedQuick") is True
+            and qo.get("quickMovedSelection") is True
+            and qo.get("quickOpenedDoc") == "p4-second.md",
             str(qo),
         )
 
@@ -281,6 +284,16 @@ graph LR
             "⑥ 세션 복원(마지막 문서·패널 상태) 및 명시적 열기 요청 우선순위 (SPEC §8.1, §8.2)",
             restore_ok and priority_ok,
             f"restore={r2} explicit={r3}",
+        )
+        native = r1.get("nativeUi") or {}
+        native_width = native.get("chosenRightWidth", 0)
+        check(
+            "⑩ 네이티브 찾기 이벤트·우측 패널 방향키 너비 조절·재시작 복원",
+            native.get("menuOpenedFind") is True
+            and native.get("menuOpenedEditorFind") is True
+            and native_width > native.get("widthBefore", 0) > 0
+            and r2.get("rightWidth") == native_width,
+            f"native={native} restoredWidth={r2.get('rightWidth')}",
         )
 
         REPORT.unlink(missing_ok=True)
