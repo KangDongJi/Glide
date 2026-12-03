@@ -195,6 +195,7 @@
         return { base: `${location.origin}/mdlocal/r-preview/${args.docId}/` };
       case 'mark_edited':
       case 'print_doc':
+      case 'set_native_menu_state':
       case 'open_external':
         return null;
       case 'pick_open':

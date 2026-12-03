@@ -30,6 +30,7 @@
     "allow-pick-open",
     "allow-open-external",
     "allow-print-doc",
+    "allow-set-native-menu-state",
     "allow-search-workspace",
     "allow-cancel-search",
     "allow-session-load",

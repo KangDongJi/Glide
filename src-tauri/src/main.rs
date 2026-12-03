@@ -11,6 +11,7 @@ mod anchor;
 mod commands;
 mod fileio;
 mod frontmatter;
+mod native_menu;
 mod open_queue;
 mod paths;
 mod protocol;
@@ -23,7 +24,7 @@ mod tree;
 mod watcher;
 
 use state::AppState;
-use tauri::{DragDropEvent, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{DragDropEvent, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 fn main() {
     let builder = tauri::Builder::default();
@@ -41,6 +42,7 @@ fn main() {
         .manage(AppState::default())
         .manage(watcher::WatchState::default())
         .manage(search::SearchState::default())
+        .on_menu_event(native_menu::on_event)
         // 원격 이미지 프록시(네트워크)가 화면을 막지 않도록 비동기로 등록하고 별도 스레드에서 처리한다
         .register_asynchronous_uri_scheme_protocol("mdlocal", |ctx, req, responder| {
             let app = ctx.app_handle().clone();
@@ -71,6 +73,7 @@ fn main() {
             commands::pick_open,
             commands::open_external,
             commands::print_doc,
+            native_menu::set_native_menu_state,
             search::search_workspace,
             search::cancel_search,
             session::session_load,
@@ -85,6 +88,7 @@ fn main() {
             commands::debug_unpermitted,
         ])
         .setup(|app| {
+            native_menu::install(app.handle())?;
             // 창을 코드로 만들어 탐색 제한을 건다 (SPEC §2.6.4): 실제 앱 진입 origin과 `/`·`/index.html`만 허용.
             let dev_url = app.config().build.dev_url.clone();
             let saved_bounds = session::load_window_bounds(app.handle());
@@ -140,7 +144,7 @@ fn main() {
     app.run(|_handle, _event| {
         // macOS: Finder 더블클릭·"다음으로 열기"는 argv가 아니라 이 이벤트로 온다 (SPEC §8.1).
         #[cfg(target_os = "macos")]
-        if let RunEvent::Opened { urls } = &_event {
+        if let tauri::RunEvent::Opened { urls } = &_event {
             for url in urls {
                 if let Ok(path) = url.to_file_path() {
                     open_queue::push(_handle, path);

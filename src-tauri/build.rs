@@ -27,6 +27,7 @@ fn main() {
             "pick_open",
             "open_external",
             "print_doc",
+            "set_native_menu_state",
             "search_workspace",
             "cancel_search",
             "session_load",

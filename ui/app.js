@@ -115,9 +115,26 @@ function cycleDocWidth() {
 
 /* 인쇄: WKWebView는 window.print()를 무시하므로 네이티브 명령 사용. 인쇄 전 다이어그램 줌 리셋 (SPEC §4.4) */
 function printDoc() {
+  if (!state.doc) return;
   if (typeof Diagram !== 'undefined') Diagram.resetAllZoom();
   invoke('print_doc').catch((err) => setStatus(`인쇄 실패: ${errText(err)}`));
 }
+
+const nativeMenuActions = new Map([
+  ['open', () => invoke('pick_open')],
+  ['folder', () => invoke('pick_folder')],
+  ['save', () => Editing.save()],
+  ['save-as', () => Editing.saveAs()],
+  ['print', printDoc],
+  ['edit-mode', () => Editing.changeMode()],
+  ['find', () => Editing.findInDocument()],
+  ['search', () => P4.openWorkspaceSearch()],
+  ['quick', () => P4.openQuickOpen()],
+  ['sidebar', toggleSidebar],
+  ['right', () => Enhance.toggleRightPanel()],
+  ['width', cycleDocWidth],
+  ['theme', cycleTheme],
+]);
 
 /* 테마: 시스템(기본) → 라이트 → 다크. 선택은 이 기기에만 저장 */
 const THEMES = ['system', 'light', 'dark'];
@@ -665,6 +682,7 @@ const SelfTest = (() => {
           phase: 'p4-session-restore',
           docName: d.name,
           sidebarHidden: $('#layout').classList.contains('no-side'),
+          rightWidth: $('#rightPanel').offsetWidth,
           cspViolations: state.cspViolations,
         },
       });
@@ -955,9 +973,18 @@ const SelfTest = (() => {
     const searchAfterCancel = P4.getSearchState();
     P4.closeWorkspaceSearch();
 
-    // 5. 빠른 열기 (Cmd/Ctrl+K) → 필터 → Enter로 p4-second.md 열기
-    P4.openQuickOpen();
+    // 5. 네이티브 메뉴 이벤트로 빠른 열기 → 방향키 → 필터 → Enter로 p4-second.md 열기
+    await T.event.emitTo('main', 'menu://action', 'quick');
     const qoInput = $('#quickOpenInput');
+    for (let i = 0; i < 30 && !$('#quickOpenDialog').open; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const menuOpenedQuick = $('#quickOpenDialog').open && document.activeElement === qoInput;
+    const firstOption = qoInput.getAttribute('aria-activedescendant');
+    qoInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    const nextOption = document.getElementById(qoInput.getAttribute('aria-activedescendant'));
+    const quickMovedSelection = !!nextOption && nextOption.id !== firstOption
+      && nextOption.getAttribute('aria-selected') === 'true' && document.activeElement === qoInput;
     qoInput.value = 'p4-second';
     qoInput.dispatchEvent(new Event('input'));
     await new Promise((r) => setTimeout(r, 60));
@@ -968,11 +995,24 @@ const SelfTest = (() => {
     }
     await lastRenderTask;
     const quickOpenedDoc = state.doc?.name || '';
+    await T.event.emitTo('main', 'menu://action', 'find');
+    for (let i = 0; i < 30 && $('#findBar').hidden; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const menuOpenedFind = !$('#findBar').hidden && document.activeElement === $('#findText');
+    $('#findClose').click();
 
     // 6. CM6 로드 + 편집기 포커스 중 Cmd+[ 비충돌(뒤로 가지 않음) + Alt+←/→ 히스토리 이동
     await Editing.toggle();
     await new Promise((r) => setTimeout(r, 180));
     const cmLoaded = Editor.isCM();
+    await T.event.emitTo('main', 'menu://action', 'find');
+    for (let i = 0; i < 30 && !$('#editor .cm-search'); i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const menuOpenedEditorFind = !!$('#editor .cm-search') && $('#findBar').hidden;
+    $('#editor .cm-search button[name=close]')?.click();
+    Editor.focus();
     const cmContent = $('#editor .cm-content') || $('#editor');
     cmContent.dispatchEvent(new KeyboardEvent('keydown', {
       key: '[', metaKey: state.platform === 'macos', ctrlKey: state.platform !== 'macos', bubbles: true, cancelable: true,
@@ -1032,7 +1072,10 @@ const SelfTest = (() => {
       && state.doc?.docId === currentDocId && $('#status').textContent.startsWith('열기 실패:');
     if (Editing.isEditing()) await Editing.toggle();
 
-    // 8. 세션 저장 검증 준비: 사이드바 숨김 저장 + 현재 문서 p4-second.md 기록 유지
+    // 8. 우측 구분선 키로 너비를 바꾸고 사이드바 숨김과 함께 세션에 저장한다.
+    const widthBefore = $('#rightPanel').offsetWidth;
+    $('#rightResize').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    const chosenRightWidth = $('#rightPanel').offsetWidth;
     setSidebarHidden(true, true);
     await new Promise((r) => setTimeout(r, 200));
 
@@ -1052,7 +1095,8 @@ const SelfTest = (() => {
           doneReqId: searchAfterReplace.done?.reqId ?? null,
           cancelHitCount: searchAfterCancel.hits.length,
         },
-        quickOpen: { quickOpenedDoc },
+        quickOpen: { quickOpenedDoc, menuOpenedQuick, quickMovedSelection },
+        nativeUi: { menuOpenedFind, menuOpenedEditorFind, widthBefore, chosenRightWidth },
         history: { stayedInSecondOnCmdBracket, afterBackDoc, afterForwardDoc },
         cspViolations: state.cspViolations,
       },
@@ -1845,6 +1889,12 @@ const SelfTest = (() => {
 
   // 리스너를 먼저 등록한 뒤 app_ready를 부른다: 준비 전 요청은 응답으로, 이후 요청은 이벤트로 정확히 한 번 (SPEC §8.1)
   await listen('open://request', (ev) => openRequest(ev.payload));
+  await listen('menu://action', async ({ payload }) => {
+    const action = nativeMenuActions.get(payload);
+    if (!action || modalOpen()) return;
+    try { await action(); }
+    catch (err) { setStatus(errText(err)); }
+  });
   await listen('workspace://tree', (ev) => {
     const tree = ev.payload;
     if (tree.rootGen < Math.max(workspaceTree?.rootGen ?? 0, folderView?.rootGen ?? 0)) return;

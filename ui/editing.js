@@ -61,6 +61,8 @@ const Editing = (() => {
     $('#btnSave').disabled = !d;
     $('#btnSync').hidden = !visible;
     if (visible && !mounted) { Editor.setValue(d.text); mounted = true; }
+    invoke('set_native_menu_state', { hasDoc: !!d, editEnabled: !editBtn.disabled, editing: visible })
+      .catch((err) => console.warn(errText(err)));
     refresh();
   }
   function dirty(d) { return d.rev !== d.savedRev; }
@@ -95,6 +97,10 @@ const Editing = (() => {
     display();
     if (visible) Editor.focus();
   }
+  function changeMode() {
+    return exclusive(toggle).then(() => { if (visible) Editor.focus(); });
+  }
+  function saveAs() { return exclusive(() => save(true)); }
   function changed() {
     const d = state.doc;
     d.rev++;
@@ -365,7 +371,6 @@ const Editing = (() => {
       const block = e.target.closest('[data-sourcepos]');
       if (visible && block) Editor.revealLine(Viewer.startLine(block),true);
     });
-    const changeMode = () => exclusive(toggle).then(() => { if (visible) Editor.focus(); });
     $('#btnEdit').onclick = () => { if (!visible) changeMode(); };
     $('#btnRead').onclick = () => { if (visible) changeMode(); };
     $('#btnSave').onclick = () => save();
@@ -385,7 +390,7 @@ const Editing = (() => {
       if (!mod(e) || modalOpen() || $('#editor').inert || e.isComposing || e.keyCode === 229) return;
       const key = e.key.toLowerCase();
       if (key === 'e' && !e.shiftKey) { e.preventDefault(); changeMode(); }
-      if (key === 's') { e.preventDefault(); if (e.shiftKey) exclusive(() => save(true)); else save(); }
+      if (key === 's') { e.preventDefault(); if (e.shiftKey) saveAs(); else save(); }
       if (key === 'y' && e.shiftKey && visible) { e.preventDefault(); sync = !sync; $('#btnSync').setAttribute('aria-pressed', String(sync)); }
     },true);
   }
@@ -397,8 +402,29 @@ const Editing = (() => {
     }
   }
 
+  let findInDocument;
   function initFind() {
     let inEditor = false, index = -1;
+    function showFind(target) {
+      inEditor = visible && $('#editor').contains(target);
+      index = -1;
+      $('#findBar').hidden = false;
+      $('#findText').focus();
+      $('#findText').select();
+    }
+    findInDocument = () => {
+      if (!state.doc) return;
+      const target = document.activeElement;
+      if (visible && Editor.isCM() && $('#editor').contains(target)) {
+        // 내장 CM6의 기존 찾기 바인딩을 그대로 실행한다.
+        const mac = state.platform === 'macos';
+        target.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'f', code: 'KeyF', metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true,
+        }));
+      } else {
+        showFind(target);
+      }
+    };
     function find(direction) {
       const query = $('#findText').value;
       const matches = [];
@@ -451,14 +477,13 @@ const Editing = (() => {
     document.addEventListener('keydown',e => {
       if (e.key === 'Escape') { $('#findBar').hidden = true; clearFindHighlights(); }
       if (!mod(e) || e.shiftKey || e.key.toLowerCase() !== 'f' || $('#choiceDialog').open || !state.doc) return;
-      inEditor = visible && $('#editor').contains(e.target);
-      if (inEditor && Editor.isCM()) return;
-      e.preventDefault(); index = -1; $('#findBar').hidden = false; $('#findText').focus(); $('#findText').select();
+      if (visible && Editor.isCM() && $('#editor').contains(e.target)) return;
+      e.preventDefault(); showFind(e.target);
     },true);
     $('#findBar').onsubmit = e => { e.preventDefault(); find(1); };
     $('#findPrev').onclick = () => find(-1);
     $('#findText').oninput = () => { index = -1; find(1); };
     $('#findClose').onclick = () => { $('#findBar').hidden = true; clearFindHighlights(); };
   }
-  return {init,adopt,refresh,toggle,save,external,transition,applySaved,pasteAtCursor,value,ask,preview,isEditing:()=>visible,toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
+  return {init,adopt,refresh,toggle,changeMode,save,saveAs,findInDocument:()=>findInDocument(),external,transition,applySaved,pasteAtCursor,value,ask,preview,isEditing:()=>visible,toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
 })();
