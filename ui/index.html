@@ -66,6 +66,9 @@
   <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
   <symbol id="i-window-max" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
   <symbol id="i-window-restore" viewBox="0 0 24 24"><path d="M9 6V4h11v11h-2"/><rect x="4" y="8" width="12" height="12" rx="1"/></symbol>
+  <symbol id="i-match-case" viewBox="0 0 24 24"><path d="M3 17 7.5 6 12 17M4.7 13.5h5.6"/><circle cx="17.5" cy="14" r="3"/><path d="M20.5 11v6"/></symbol>
+  <symbol id="i-whole-word" viewBox="0 0 24 24"><circle cx="7" cy="12" r="3"/><path d="M10 9v6"/><circle cx="17" cy="12" r="3"/><path d="M14 6v9M3 17v2h18v-2"/></symbol>
+  <symbol id="i-regex" viewBox="0 0 24 24"><circle cx="6" cy="17" r="2"/><path d="M16 5.5v9M12.1 7.75l7.8 4.5M19.9 7.75l-7.8 4.5"/></symbol>
 </svg>
 <div class="app">
   <header class="toolbar">
@@ -145,9 +148,9 @@
       <label class="search-field"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="findText" type="search" aria-label="문서 내 검색어" placeholder="문서에서 찾기" autocomplete="off" spellcheck="false"></label>
       <button type="button" id="findClear" class="search-clear" aria-label="문서 내 검색어 지우기" hidden>지우기</button>
       <div class="find-options" role="group" aria-label="문서 내 검색 옵션">
-        <button type="button" class="icon-btn" data-find-option="caseSensitive" aria-label="대소문자 구분" title="대소문자 구분" aria-pressed="false">Aa</button>
-        <button type="button" class="icon-btn" data-find-option="wholeWord" aria-label="단어 전체 일치" title="단어 전체 일치" aria-pressed="false"><u>ab</u></button>
-        <button type="button" class="icon-btn" data-find-option="regexp" aria-label="정규식 검색" title="정규식 검색" aria-pressed="false">.*</button>
+        <button type="button" class="icon-btn" data-find-option="caseSensitive" aria-label="대소문자 구분" title="대소문자 구분" aria-pressed="false"><svg aria-hidden="true"><use href="#i-match-case"/></svg></button>
+        <button type="button" class="icon-btn" data-find-option="wholeWord" aria-label="단어 전체 일치" title="단어 전체 일치" aria-pressed="false"><svg aria-hidden="true"><use href="#i-whole-word"/></svg></button>
+        <button type="button" class="icon-btn" data-find-option="regexp" aria-label="정규식 검색" title="정규식 검색" aria-pressed="false"><svg aria-hidden="true"><use href="#i-regex"/></svg></button>
       </div>
       <span id="findCount" role="status"></span>
       <button type="button" id="findPrev" class="icon-btn" aria-label="이전 결과" title="이전 결과 (Shift+Enter)"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></button>

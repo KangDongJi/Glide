@@ -744,7 +744,7 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .layout.editing.split-edit .doc{padding:23px 22px 110px}
 #findBar{grid-area:find;display:flex;align-items:center;gap:4px;min-height:40px;padding:0 9px;background:var(--shell-bg);border-bottom:1px solid var(--doc-border)}
 .find-options{display:flex;align-items:center;gap:2px}
-.find-options .icon-btn{height:28px;width:28px;font:600 12px var(--sans)}
+.find-options .icon-btn{height:28px;width:28px}
 #findCount[data-error]{min-width:0;color:var(--caution);max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .search-field{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
 .search-field:focus-within svg{color:var(--accent)}

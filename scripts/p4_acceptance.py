@@ -149,8 +149,10 @@ def main():
         data_dir = root / "empty-data"
 
         main_doc = ws / "p4-main.md"
-        main_doc.write_text(
-            """# P4 메인 문서
+        # 상태 바의 LF 표시를 두 플랫폼에서 같은 원문으로 확인한다 (Python 3.9 호환).
+        with main_doc.open("w", encoding="utf-8", newline="\n") as f:
+            f.write(
+                """# P4 메인 문서
 
 검색대상_이전 토큰이 여기에 있습니다.
 
@@ -169,10 +171,8 @@ $$
 graph LR
   A[오프라인] --> B[내장 렌더링]
 ```
-""",
-            encoding="utf-8",
-            newline="\n",  # 상태 바의 LF 표시를 두 플랫폼에서 같은 원문으로 확인한다.
-        )
+"""
+            )
         second_doc = ws / "p4-second.md"
         second_doc.write_text("# P4 두 번째 문서\n\n멱등키_고유토큰 본문 1입니다.\n", encoding="utf-8")
         third_doc = ws / "p4-third.md"
