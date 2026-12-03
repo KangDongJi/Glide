@@ -48,7 +48,7 @@ const Editing = (() => {
     if (!d) Editor.dispose();
     mounted = false;
     scrollOwner = null;
-    $('#findBar').hidden = true;
+    closeFind(false);
     state.doc = d;
     renderSaveError();
     if (d && !restore) Object.assign(d,{rev:0,savedRev:0,version:0,baseText:d.text,previewText:d.text,conflict:null,confirmOverwrite:false});
@@ -62,7 +62,8 @@ const Editing = (() => {
     const d = state.doc;
     $('#editor').hidden = !visible;
     $('#layout').classList.toggle('editing',visible);
-    Enhance.syncRightPanel();
+    syncSplit();
+    closeFind(false);
     // 읽기 | 편집 세그먼트: 현재 모드를 눌린 상태로 표시. 읽기 전용 문서는 편집 비활성
     $('#btnRead').setAttribute('aria-pressed', String(!visible));
     $('#btnEdit').setAttribute('aria-pressed', String(visible));
@@ -76,9 +77,8 @@ const Editing = (() => {
       editBtn.dataset.baseTitle ??= editBtn.title;   // 단축키가 붙은 원래 툴팁 보관
       editBtn.title = utf16 ? 'UTF-16 문서: UTF-8로 변환한 뒤 편집합니다' : `읽기 전용 문서라 편집할 수 없습니다: ${d.textInfo.readOnly}`;
     } else if (editBtn.dataset.baseTitle) editBtn.title = editBtn.dataset.baseTitle;
-    $('#btnSave').disabled = !d;
-    $('#btnSync').hidden = !visible;
     if (visible && !mounted) { Editor.setValue(d.text, d.editorState); mounted = true; }
+    Enhance.syncRightPanel();
     invoke('set_native_menu_state', { hasDoc: !!d, editEnabled: !editBtn.disabled, editing: visible })
       .catch((err) => console.warn(errText(err)));
     refresh();
@@ -89,16 +89,23 @@ const Editing = (() => {
   function refresh() {
     const d = state.doc;
     $('#btnConflict').hidden = !d?.conflict;
-    // 저장할 내용이 있으면 읽기 모드에서도 저장 버튼을 보인다
-    document.body.classList.toggle('has-unsaved', !!d && (dirty(d) || !!d.conflict || !!d.confirmOverwrite));
     const saveState = $('#saveState');
     const label = !d ? '' : d.saving ? '저장 중' : d.saveError ? '저장 실패' :
       dirty(d) || d.conflict || d.confirmOverwrite ? '미저장' : d.savedHere ? '저장됨' : '';
     if (saveState.textContent !== label) saveState.textContent = label;
     saveState.classList.toggle('failed', label === '저장 실패');
+    saveState.classList.toggle('dirty', label === '미저장');
+    $('#modeTools').hidden = !d;
+    $('#saveShortcut').hidden = label !== '미저장' && label !== '저장 실패';
+    $('#saveShortcut').textContent = shortcutLabel('S');
+    $('#saveShortcut').title = `저장 (${shortcutLabel('S')})`;
+    $('#btnLinks').disabled = !d;
+    $('#btnLinks').hidden = !d;
     if (d) {
       $('#docTitle').textContent = d.name;
-      $('#docCrumb').textContent = d.dirRel ? `${d.dirRel.split('/').join(' / ')} /` : '';
+      $('#docTitle').title = d.rel || d.name;
+      $('#docCrumb').textContent = (d.rel || d.name).split('/').join(' / ');
+      $('#docCrumb').hidden = false;
       document.title = `${d.name} — ${APP_NAME}`;
     }
     if (typeof AgentTools !== 'undefined') AgentTools.refresh();
@@ -127,11 +134,18 @@ const Editing = (() => {
       if (!visible) await Editor.load();
       if (state.doc !== d) return;
       const next = !visible;
+      const line = visible && mounted ? Editor.getTopLine() : Viewer.captureAnchor()?.line;
       await syncMode(d, next);
       if (state.doc !== d || (next && d.textInfo.readOnly)) return;
       visible = next;
       display();
-      if (visible) Editor.focus();
+      if (visible) {
+        if (line) Editor.revealLine(line);
+        Editor.focus();
+      } else if (line) {
+        const block = Viewer.blockAtOrAfter(line);
+        if (block) Viewer.scrollToBlock(block, 0);
+      }
     } finally {
       d.modeChanging = false;
       if (typeof AgentTools !== 'undefined') AgentTools.refresh();
@@ -140,6 +154,25 @@ const Editing = (() => {
   function changeMode() {
     return exclusive(toggle).then(() => { if (visible) Editor.focus(); });
   }
+  let splitRequested = false;
+  function syncSplit() {
+    const layout = $('#layout');
+    const split = visible && splitRequested && layout.clientWidth - $('#sidebar').offsetWidth >= 780;
+    if (layout.classList.contains('split-edit') !== split) {
+      layout.classList.toggle('split-edit', split);
+      Enhance.syncRightPanel();
+    }
+    $('#btnSync').hidden = !split;
+    if (visible && !split && $('#content').contains(document.activeElement)) Editor.focus();
+  }
+  async function toggleSplit() {
+    if (!visible) {
+      await changeMode();
+      if (!visible) return;
+      splitRequested = true;
+    } else splitRequested = !splitRequested;
+    syncSplit();
+  }
   function saveAs() { return exclusive(() => save(true)); }
   function changed() {
     const d = state.doc;
@@ -147,6 +180,8 @@ const Editing = (() => {
     if (d.rev === d.savedRev + 1 || d.saving) invoke('mark_edited',{docId:d.docId,rev:d.rev}).catch(e => setStatus(errText(e)));
     refresh();
     schedulePreview(d);
+    Enhance.refreshSourceMinimap();
+    refreshFind('editor');
   }
   function schedulePreview(d) {
     clearTimeout(previewTimer);
@@ -470,7 +505,8 @@ const Editing = (() => {
   }
 
   function scroll(fromEditor) {
-    if (!visible || !sync || (fromEditor ? scrollOwner !== 'editor' : scrollOwner !== 'preview')) return;
+    if (!visible || !sync || !$('#layout').classList.contains('split-edit') ||
+        (fromEditor ? scrollOwner !== 'editor' : scrollOwner !== 'preview')) return;
     if (fromEditor) {
       const block = Viewer.blockAtOrAfter(Editor.getTopLine());
       if (block) Viewer.scrollToBlock(block,0);
@@ -479,7 +515,7 @@ const Editing = (() => {
     }
   }
   async function init() {
-    Editor.init($('#editor'),changed,() => scroll(true));
+    Editor.init($('#editor'),changed,() => { Enhance.refreshSourceMinimap(); scroll(true); });
     for (const [selector, side] of [['#editor','editor'],['#content','preview']]) {
       for (const event of ['pointerdown','wheel','touchstart','focusin','keydown']) {
         $(selector).addEventListener(event,() => scrollOwner = side,{passive:true});
@@ -492,7 +528,8 @@ const Editing = (() => {
     });
     $('#btnEdit').onclick = () => { if (!visible) changeMode(); };
     $('#btnRead').onclick = () => { if (visible) changeMode(); };
-    $('#btnSave').onclick = () => save();
+    new ResizeObserver(syncSplit).observe($('#layout'));
+    new ResizeObserver(syncSplit).observe($('#sidebar'));
     $('#btnConflict').onclick = () => exclusive(() => resolve(state.doc));
     $('#btnSync').onclick = () => { sync = !sync; $('#btnSync').setAttribute('aria-pressed',String(sync)); };
     $('#editor').addEventListener('paste',e => {
@@ -524,87 +561,200 @@ const Editing = (() => {
   }
 
   let findInDocument;
+  let closeFind = () => {};
+  let refreshFind = () => {};
   function initFind() {
-    let inEditor = false, index = -1;
-    function showFind(target) {
-      inEditor = visible && $('#editor').contains(target);
+    let inEditor = false, index = -1, matches = [], limited = false;
+    let returnFocus = null, fallbackRange = null;
+    let worker = null, deadline = null;
+    const options = { caseSensitive: false, wholeWord: false, regexp: false };
+    const bar = $('#findBar');
+    const input = $('#findText');
+    const count = $('#findCount');
+    const prev = $('#findPrev');
+    const next = $('#findNext');
+    function stopSearch() {
+      clearTimeout(deadline);
+      worker?.terminate();
+      worker = null;
+    }
+    function clearFallback() {
+      const selection = getSelection();
+      if (fallbackRange && selection?.rangeCount && selection.getRangeAt(0) === fallbackRange) selection.removeAllRanges();
+      fallbackRange = null;
+    }
+    function clearMatches() {
+      clearFindHighlights();
+      clearFallback();
+      matches = [];
       index = -1;
-      $('#findBar').hidden = false;
-      $('#findText').focus();
-      $('#findText').select();
+      limited = false;
+      prev.disabled = next.disabled = true;
+    }
+    function updateCount(message, { error = false, invalid = false, detail = message } = {}) {
+      count.textContent = message;
+      count.title = detail;
+      count.toggleAttribute('data-error', error);
+      input.setAttribute('aria-invalid', String(invalid));
+    }
+    closeFind = (restore = true) => {
+      if (bar.hidden) return;
+      bar.hidden = true;
+      stopSearch();
+      clearMatches();
+      if (restore) {
+        if (returnFocus?.getClientRects().length && returnFocus !== document.body) returnFocus.focus({ preventScroll: true });
+        else if (inEditor) Editor.focus();
+        else $('#content').focus({ preventScroll: true });
+      }
+      returnFocus = null;
+    };
+    function showFind(target) {
+      P4.closeWorkspaceSearch();
+      if (bar.hidden) {
+        inEditor = visible && ($('#editor').contains(target) || !$('#content').getClientRects().length);
+        returnFocus = target instanceof HTMLElement ? target : null;
+        bar.hidden = false;
+        search();
+      }
+      input.focus({ preventScroll: true });
+      input.select();
     }
     findInDocument = () => {
       if (!state.doc) return;
-      const target = document.activeElement;
-      if (visible && Editor.isCM() && $('#editor').contains(target)) {
-        // 내장 CM6의 기존 찾기 바인딩을 그대로 실행한다.
-        const mac = state.platform === 'macos';
-        target.dispatchEvent(new KeyboardEvent('keydown', {
-          key: 'f', code: 'KeyF', metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true,
-        }));
-      } else {
-        showFind(target);
-      }
+      showFind(document.activeElement);
     };
-    function find(direction) {
-      const query = $('#findText').value;
-      const matches = [];
-      clearFindHighlights();
-      if (query && state.doc) {
-        const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), 'giu');
-        if (inEditor) {
-          for (const m of value(state.doc).matchAll(pattern)) matches.push([m.index, m.index + m[0].length]);
-        } else {
-          for (const block of document.querySelectorAll('#docBody > *, #docMeta dt, #docMeta dd, #docMeta pre')) {
-            const walker = document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
-            const nodes = [];
-            let text = '';
-            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-              if (node.length) nodes.push({node, start:text.length, end:text.length + node.length});
-              text += node.data;
-            }
-            let first = 0, last = 0;
-            for (const m of text.matchAll(pattern)) {
-              const end = m.index + m[0].length;
-              while (nodes[first].end <= m.index) first++;
-              last = Math.max(last,first);
-              while (nodes[last].end < end) last++;
-              matches.push([nodes[first].node, m.index - nodes[first].start, nodes[last].node, end - nodes[last].start]);
-            }
-          }
+    function previewBlocks() {
+      const blocks = [];
+      for (const block of document.querySelectorAll('#docBody > :not(#docMeta), #docMeta details[open] :is(dt,dd,pre)')) {
+        if (block.closest('[hidden]')) continue;
+        const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        let text = '';
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.length || node.parentElement.closest('[hidden], .sec-tools, .blk-actions, .table-bar')) continue;
+          nodes.push({ node, start: text.length, end: text.length + node.length });
+          text += node.data;
         }
+        if (nodes.length) blocks.push({ text, nodes });
       }
-      index = matches.length ? (index+direction+matches.length)%matches.length : -1;
-      $('#findCount').textContent = matches.length ? (index+1)+' / '+matches.length : '0건';
-      if (index < 0) return;
-      if (inEditor) { Editor.select(...matches[index]); $('#findText').focus(); }
-      else {
-        const ranges = matches.map(([f, s, l, en]) => {
-          const r = new Range();
-          r.setStart(f, s);
-          r.setEnd(l, en);
-          return r;
-        });
-        if (typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight !== 'undefined') {
-          const others = ranges.filter((_, i) => i !== index);
-          if (others.length) CSS.highlights.set('mdv-find', new Highlight(...others));
-          CSS.highlights.set('mdv-find-current', new Highlight(ranges[index]));
-        } else {
-          const sel = getSelection(); sel.removeAllRanges(); sel.addRange(ranges[index]);
-        }
-        matches[index][0].parentElement.scrollIntoView({block:'center'});
-      }
+      return blocks;
     }
+    function toRanges(offsets, blocks) {
+      let previous = -1, first = 0, last = 0;
+      return offsets.map(([block, start, end]) => {
+        if (block !== previous) {
+          previous = block;
+          first = last = 0;
+        }
+        const { nodes } = blocks[block];
+        while (nodes[first].end <= start) first++;
+        last = Math.max(last, first);
+        while (nodes[last].end < end) last++;
+        const range = new Range();
+        range.setStart(nodes[first].node, start - nodes[first].start);
+        range.setEnd(nodes[last].node, end - nodes[last].start);
+        return range;
+      });
+    }
+    const highlights = window.CSS?.highlights;
+    function step(direction, reveal = true) {
+      if (!matches.length) return;
+      const previous = matches[index];
+      index = (index + direction + matches.length) % matches.length;
+      const message = `${index + 1} / ${matches.length}${limited ? '+' : ''}`;
+      updateCount(message, { detail: limited ? '정규식 검색의 처음 10,000개 결과를 표시합니다.' : message });
+      const match = matches[index];
+      if (inEditor) {
+        if (reveal) Editor.select(...match);
+        return;
+      }
+      if (highlights) {
+        const all = highlights.get('mdv-find');
+        if (previous) all.add(previous);
+        all.delete(match);
+        highlights.set('mdv-find-current', new Highlight(match));
+      } else {
+        const selection = getSelection();
+        selection.removeAllRanges();
+        selection.addRange(match);
+        fallbackRange = selection.getRangeAt(0);
+      }
+      if (reveal) match.startContainer.parentElement?.scrollIntoView({ block: 'center' });
+    }
+    function search(reveal = true) {
+      stopSearch();
+      clearMatches();
+      const query = input.value;
+      $('#findClear').hidden = !query;
+      updateCount('');
+      if (!query || !state.doc) return;
+      const blocks = inEditor ? [] : previewBlocks();
+      const request = { ...options, query, texts: inEditor ? [value(state.doc)] : blocks.map(block => block.text) };
+      function failed(message = '정규식 검색을 실행할 수 없습니다.', invalid = false) {
+        stopSearch();
+        updateCount(message, { error: true, invalid });
+      }
+      function showResult(result) {
+        if (!result.matches) {
+          if (result.invalid) failed('정규식 형식이 올바르지 않습니다.', true);
+          else failed();
+          return;
+        }
+        if (!result.matches.length) { updateCount('결과 없음'); return; }
+        matches = inEditor ? result.matches.map(([, start, end]) => [start, end]) : toRanges(result.matches, blocks);
+        limited = result.limited;
+        if (!inEditor && highlights) {
+          const all = new Highlight();
+          for (const match of matches) all.add(match);
+          highlights.set('mdv-find', all);
+        }
+        prev.disabled = next.disabled = false;
+        step(1, reveal);
+      }
+      if (!options.regexp) { showResult(FindPattern.search(request)); return; }
+      updateCount('검색 중…');
+      try {
+        const job = new Worker('find-pattern.js');
+        worker = job;
+        job.onmessage = ({ data }) => {
+          if (worker !== job) return;
+          stopSearch();
+          showResult(data);
+        };
+        job.onerror = () => { if (worker === job) failed(); };
+        deadline = setTimeout(() => failed('정규식 검색 시간이 초과되었습니다.'), 1000);
+        job.postMessage(request);
+      } catch { failed(); }
+    }
+    refreshFind = (scope) => {
+      if (!bar.hidden && (inEditor ? 'editor' : 'preview') === scope) search(false);
+    };
     document.addEventListener('keydown',e => {
-      if (e.key === 'Escape') { $('#findBar').hidden = true; clearFindHighlights(); }
-      if (!mod(e) || e.shiftKey || e.key.toLowerCase() !== 'f' || $('#choiceDialog').open || !state.doc) return;
-      if (visible && Editor.isCM() && $('#editor').contains(e.target)) return;
-      e.preventDefault(); showFind(e.target);
+      if (modalOpen() || e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape' && !bar.hidden && !$('#workspaceSearchDialog').open &&
+          !openMenu && $('#tocPane').hidden && $('#linksPane').hidden) {
+        e.preventDefault(); e.stopPropagation(); closeFind();
+      }
+      if (!mod(e) || e.shiftKey || e.key.toLowerCase() !== 'f' || !state.doc) return;
+      e.preventDefault(); e.stopPropagation(); showFind(e.target);
     },true);
-    $('#findBar').onsubmit = e => { e.preventDefault(); find(1); };
-    $('#findPrev').onclick = () => find(-1);
-    $('#findText').oninput = () => { index = -1; find(1); };
-    $('#findClose').onclick = () => { $('#findBar').hidden = true; clearFindHighlights(); };
+    for (const button of bar.querySelectorAll('[data-find-option]')) {
+      button.onclick = () => {
+        const key = button.dataset.findOption;
+        options[key] = !options[key];
+        button.setAttribute('aria-pressed', String(options[key]));
+        search();
+      };
+    }
+    bar.onsubmit = e => { e.preventDefault(); step(1); };
+    prev.onclick = () => step(-1);
+    input.oninput = (e) => { if (!e.isComposing) search(); };
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter' && e.shiftKey && !e.isComposing) { e.preventDefault(); step(-1); }
+    };
+    $('#findClear').onclick = () => { input.value = ''; search(); input.focus(); };
+    $('#findClose').onclick = () => closeFind();
   }
-  return {init,adopt,refresh,toggle,changeMode,save,saveAs,findInDocument:()=>findInDocument(),external,transition,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,preview,isEditing:()=>visible,toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
+  return {init,adopt,refresh,toggle,changeMode,toggleSplit,isSplitRequested:()=>splitRequested,save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,transition,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,preview,isEditing:()=>visible,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
 })();

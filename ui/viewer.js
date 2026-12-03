@@ -84,9 +84,13 @@ const Viewer = (() => {
   /** frontmatter 표: 모든 값은 textContent로만 넣는다 */
   function frontmatterNode(fm) {
     if (!fm) return null;
-    const wrap = document.createElement('div');
+    const wrap = document.createElement('details');
     wrap.className = 'frontmatter';
+    const summary = document.createElement('summary');
+    summary.textContent = '문서 정보';
+    wrap.appendChild(summary);
     if (!fm.entries) {
+      wrap.open = true;
       const badge = document.createElement('div');
       badge.className = 'fm-error';
       badge.textContent = `frontmatter를 해석하지 못했습니다: ${fm.error || ''}`;

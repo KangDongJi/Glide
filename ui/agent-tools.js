@@ -233,7 +233,11 @@ const AgentTools = (() => {
     try {
       const result = await invoke('timeline_text', {docId:d.docId, seq});
       if (d !== state.doc || result.docId !== d.docId || result.seq !== seq || selected.length !== 1 || selected[0] !== seq) return;
-      if (await Editing.restoreTimeline(d, result.text) && d === state.doc) setStatus('선택한 변경 기록을 편집본에 불러왔습니다');
+      if (await Editing.restoreTimeline(d, result.text) && d === state.doc) {
+        $('#timelineDialog').close();
+        Editor.focus();
+        setStatus('선택한 변경 기록을 편집본에 불러왔습니다');
+      }
     } catch (error) {
       if (d === state.doc) setStatus(errText(error));
     }

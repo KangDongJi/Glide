@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MarkGlide</title>
 <!-- 내장 라이브러리 (SPEC §1.2, 오프라인) -->
-<link rel="stylesheet" href="vendor/katex/katex.min.css">
 <link rel="stylesheet" href="app.css">
+<script src="startup.js" defer></script>
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
 <link rel="stylesheet" href="agent-tools.css">
 <link rel="stylesheet" href="flowchart.css">
 <link rel="stylesheet" href="tabs.css">
@@ -21,6 +22,7 @@
 <script src="enhance.js" defer></script>
 <script src="tree.js" defer></script>
 <script src="editor.js" defer></script>
+<script src="find-pattern.js" defer></script>
 <script src="editing.js" defer></script>
 <script src="p4.js" defer></script>
 <script src="p5.js" defer></script>
@@ -59,19 +61,31 @@
   <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 5.1A10.5 10.5 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2"/><path d="M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7c1.6 0 3-.3 4.3-.9"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-sidebar-closed" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16m3-8h6m-2-2 2 2-2 2"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-12-2 14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="i-window-max" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+  <symbol id="i-window-restore" viewBox="0 0 24 24"><path d="M9 6V4h11v11h-2"/><rect x="4" y="8" width="12" height="12" rx="1"/></symbol>
 </svg>
 <div class="app">
   <header class="toolbar">
+    <div class="toolbar-nav" data-tauri-drag-region>
+    <div class="menu-anchor">
+      <button id="btnMenu" class="icon-btn" title="앱 메뉴" aria-label="앱 메뉴" aria-haspopup="menu" aria-expanded="false" aria-controls="appMenu"><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
+      <div id="appMenu" class="app-menu" role="menu" aria-labelledby="btnMenu" hidden></div>
+    </div>
     <button id="btnSidebar" class="icon-btn" data-shortcut="\" title="사이드바" aria-label="사이드바" aria-expanded="true" aria-controls="sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
     <button id="btnBack" class="icon-btn" title="뒤로 (Alt+←)" aria-label="뒤로" disabled><svg aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
     <button id="btnForward" class="icon-btn" title="앞으로 (Alt+→)" aria-label="앞으로" disabled><svg aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
+    </div>
     <div class="tb-title">
-      <span class="crumb" id="docCrumb"></span>
       <span class="title" id="docTitle">MarkGlide</span>
+      <button id="btnWorkspaceSearch" class="icon-btn" data-shortcut="K" title="작업 폴더 검색" aria-label="작업 폴더 검색" aria-expanded="false" aria-controls="workspaceSearchDialog"><svg aria-hidden="true"><use href="#i-search"/></svg></button>
       <span class="save-state" id="saveState" role="status"></span>
+      <kbd id="saveShortcut" class="save-shortcut" hidden></kbd>
       <span class="writing" id="writing" hidden>외부에서 작성 중</span>
     </div>
-    <span class="spacer"></span>
+    <span class="spacer toolbar-drag" data-tauri-drag-region></span>
     <span class="status" id="status" role="status"></span>
     <div id="gitTools" class="git-tools" hidden>
       <button id="btnGitDiff" class="pill git-pill" aria-pressed="true" title="Git HEAD 대비 변경 여백 표시 토글">Git</button>
@@ -81,33 +95,41 @@
       <button id="btnDiffPrev" class="icon-btn" title="이전 변경점 (Shift+F7)" aria-label="이전 변경점"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
       <button id="btnDiffNext" class="icon-btn" title="다음 변경점 (F7)" aria-label="다음 변경점"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
     </div>
-    <button id="btnTail" class="icon-btn" data-shortcut="⇧B" aria-pressed="false" title="새 내용 따라가기" aria-label="새 내용 따라가기"><svg aria-hidden="true"><use href="#i-tail"/></svg></button>
+    <button id="btnTail" class="icon-btn" data-shortcut="⇧B" aria-pressed="false" title="새 내용 따라가기" aria-label="새 내용 따라가기" hidden><svg aria-hidden="true"><use href="#i-tail"/></svg></button>
     <button id="btnConflict" class="pill warn" hidden>충돌 해결</button>
     <button id="btnSync" class="icon-btn" data-shortcut="⇧Y" aria-pressed="true" title="스크롤 연동" aria-label="스크롤 연동" hidden><svg aria-hidden="true"><use href="#i-link"/></svg></button>
-    <div class="seg" role="group" aria-label="보기 모드">
-      <button id="btnRead" class="seg-btn" aria-pressed="true" title="읽기 모드" disabled><svg aria-hidden="true"><use href="#i-eye"/></svg>읽기</button>
-      <button id="btnEdit" class="seg-btn" aria-pressed="false" data-shortcut="E" title="편집 모드" disabled><svg aria-hidden="true"><use href="#i-pen"/></svg>편집</button>
+    <div class="mode-tools" id="modeTools" role="group" aria-label="보기 모드" hidden>
+      <button id="btnRead" class="icon-btn" aria-pressed="true" aria-label="미리보기" title="미리보기" disabled><svg aria-hidden="true"><use href="#i-eye"/></svg></button>
+      <button id="btnEdit" class="icon-btn" aria-pressed="false" aria-label="Markdown 편집" data-shortcut="E" title="Markdown 편집" disabled><svg aria-hidden="true"><use href="#i-code"/></svg></button>
     </div>
-    <button id="btnSave" class="pill primary" data-shortcut="S" title="문서 저장" disabled>저장</button>
-    <span class="tb-sep"></span>
-    <button id="btnQuickOpen" class="icon-btn" data-shortcut="K" title="빠른 열기" aria-label="빠른 열기"><svg aria-hidden="true"><use href="#i-bolt"/></svg></button>
-    <button id="btnSearchAll" class="icon-btn" data-shortcut="⇧F" title="전체 검색" aria-label="전체 검색"><svg aria-hidden="true"><use href="#i-search"/></svg></button>
-    <button id="btnRight" class="icon-btn" data-shortcut="⇧\" title="목차 / 미니맵" aria-label="우측 패널" aria-expanded="true" aria-controls="rightPanel"><svg aria-hidden="true"><use href="#i-panel-right"/></svg></button>
-    <div class="menu-anchor">
-      <button id="btnMenu" class="icon-btn" title="문서 메뉴" aria-label="문서 메뉴" aria-haspopup="menu" aria-expanded="false" aria-controls="appMenu"><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
-      <div id="appMenu" class="app-menu" role="menu" aria-labelledby="btnMenu" hidden></div>
+    <button id="btnLinks" class="icon-btn" type="button" aria-label="관련 링크" title="관련 링크" aria-expanded="false" aria-controls="linksPane" disabled hidden><svg aria-hidden="true"><use href="#i-link"/></svg></button>
+    <div class="window-controls" id="windowControls" role="group" aria-label="창 제어" hidden>
+      <button type="button" class="icon-btn" id="btnMinimize" aria-label="창 최소화" title="창 최소화"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
+      <button type="button" class="icon-btn" id="btnMaximize" aria-label="창 최대화" title="창 최대화"><svg aria-hidden="true"><use href="#i-window-max"/></svg></button>
+      <button type="button" class="icon-btn" id="btnWindowClose" aria-label="창 닫기" title="창 닫기"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
   </header>
   <div id="docTabs" class="doc-tabs" role="tablist" aria-label="열린 문서" hidden></div>
   <main class="layout" id="layout">
     <aside class="sidebar" id="sidebar">
       <div class="side-head">
-        <span class="side-root" id="treeRoot">문서</span>
-        <button id="btnHiddenDirs" class="icon-btn icon-sm" data-shortcut="⇧." aria-pressed="false" title="숨김 폴더 표시" aria-label="숨김 폴더 표시"><svg aria-hidden="true"><use href="#i-eye-off"/></svg></button>
+        <button type="button" class="side-root-button" id="btnWorkspaceMenu" aria-labelledby="treeRoot" aria-haspopup="menu" aria-controls="workspaceMenu" aria-expanded="false" title="작업 폴더 메뉴">
+          <svg class="side-folder" aria-hidden="true"><use href="#i-folder"/></svg>
+          <span class="side-root" id="treeRoot">문서</span>
+          <svg class="side-folder workspace-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+        </button>
+        <div id="workspaceMenu" class="app-menu workspace-menu" role="menu" aria-label="작업 폴더 메뉴" hidden>
+          <button type="button" id="workspacePickFolder" class="app-menu-item" role="menuitem" tabindex="-1"><span>폴더 열기…</span><kbd class="app-menu-kbd"></kbd></button>
+          <div id="workspaceRecentGroup" class="workspace-recent" role="group" aria-labelledby="workspaceRecentTitle" hidden>
+            <div id="workspaceRecentTitle" class="workspace-recent-title">최근 작업 폴더</div>
+            <div id="workspaceRecentList"></div>
+          </div>
+          <button type="button" id="workspaceToggleHidden" class="app-menu-item" role="menuitem" tabindex="-1"><span>숨김 폴더 표시</span><kbd class="app-menu-kbd"></kbd></button>
+        </div>
       </div>
-      <div class="tree-filter-wrap">
-        <svg class="tree-filter-ico" aria-hidden="true"><use href="#i-search"/></svg>
-        <input id="treeFilter" class="tree-filter" type="search" aria-label="문서 목록 필터" placeholder="파일명·제목 필터" autocomplete="off" spellcheck="false">
+      <div class="side-files">
+        <span>파일</span>
+        <button id="btnNewDoc" class="icon-btn icon-sm" title="새 문서" aria-label="새 문서" disabled><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
       </div>
       <div id="openQueueBox" class="open-queue" hidden>
         <div class="open-queue-head">
@@ -117,15 +139,33 @@
         <div id="openQueueList" class="open-queue-list"></div>
       </div>
       <div class="side-body" id="tree"><p class="muted side-empty">문서나 폴더를 열면 목록이 표시됩니다.</p></div>
-      <div class="side-resize" id="sideResize" title="드래그해 너비 조절"></div>
+      <div class="panel-resize side-resize" id="sideResize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="파일 트리 너비" aria-description="드래그 또는 방향키로 너비 조절" aria-valuemin="160" aria-valuemax="340" aria-valuenow="264"></div>
     </aside>
+    <form id="findBar" hidden role="search" aria-label="문서에서 찾기">
+      <label class="search-field"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="findText" type="search" aria-label="문서 내 검색어" placeholder="문서에서 찾기" autocomplete="off" spellcheck="false"></label>
+      <button type="button" id="findClear" class="search-clear" aria-label="문서 내 검색어 지우기" hidden>지우기</button>
+      <div class="find-options" role="group" aria-label="문서 내 검색 옵션">
+        <button type="button" class="icon-btn" data-find-option="caseSensitive" aria-label="대소문자 구분" title="대소문자 구분" aria-pressed="false">Aa</button>
+        <button type="button" class="icon-btn" data-find-option="wholeWord" aria-label="단어 전체 일치" title="단어 전체 일치" aria-pressed="false"><u>ab</u></button>
+        <button type="button" class="icon-btn" data-find-option="regexp" aria-label="정규식 검색" title="정규식 검색" aria-pressed="false">.*</button>
+      </div>
+      <span id="findCount" role="status"></span>
+      <button type="button" id="findPrev" class="icon-btn" aria-label="이전 결과" title="이전 결과 (Shift+Enter)"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
+      <button type="submit" id="findNext" class="icon-btn" aria-label="다음 결과" title="다음 결과 (Enter)"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
+      <button type="button" id="findClose" class="icon-btn" aria-label="문서 내 찾기 닫기" title="닫기 (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </form>
     <section id="editor" aria-label="문서 원문" hidden></section>
-    <section class="content" id="content">
+    <section class="content" id="content" aria-label="문서 보기" tabindex="0">
+      <section class="startup-loading" id="startupLoading" aria-labelledby="startupStatus">
+        <div class="startup-progress" id="startupProgress" role="progressbar" aria-labelledby="startupStatus"></div>
+        <p id="startupStatus" role="status">MarkGlide를 준비하는 중…</p>
+      </section>
       <article class="doc" id="doc">
+        <p class="doc-path" id="docCrumb" hidden></p>
         <div id="saveError" hidden></div>
         <div id="docBanners"></div>
         <div id="docMeta"></div>
-        <div id="docBody"></div>
+        <div id="docBody" aria-busy="true"></div>
         <template id="emptyTemplate">
           <div class="empty">
             <img class="empty-logo" src="icon.png" alt="" width="48" height="48">
@@ -143,17 +183,14 @@
           </div>
         </template>
       </article>
-    </section>
-    <div class="right-resize" id="rightResize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="rightPanel" aria-label="우측 패널 너비" aria-valuemin="180" aria-valuemax="480" aria-valuenow="232" title="드래그 또는 방향키로 너비 조절"></div>
-    <aside class="right-panel" id="rightPanel" aria-label="문서 탐색 및 변경 기록">
-      <div class="rp-tabs" role="tablist" aria-label="우측 패널 보기">
-        <button id="tabToc" data-right-tab="toc" class="rp-tab" role="tab" aria-selected="true" aria-controls="tocPane">목차</button>
-        <button id="tabMinimap" data-right-tab="minimap" class="rp-tab" role="tab" aria-selected="false" aria-controls="minimapPane" tabindex="-1">미니맵</button>
-        <button id="tabLinks" data-right-tab="links" class="rp-tab" role="tab" aria-selected="false" aria-controls="linksPane" tabindex="-1">링크</button>
-        <button id="tabTimeline" data-right-tab="timeline" class="rp-tab" role="tab" aria-selected="false" aria-controls="timelinePane" tabindex="-1">변경 기록</button>
+      <div id="outlineRail" class="outline-rail" hidden>
+        <button type="button" id="btnOutline" class="outline-trigger" aria-label="목차" aria-controls="tocPane" aria-expanded="false"></button>
+        <span class="outline-hint" aria-hidden="true">목차</span>
       </div>
-      <div id="tocPane" class="rp-body" role="tabpanel" aria-labelledby="tabToc" tabindex="0"></div>
-      <div id="minimapPane" class="rp-body minimap-pane" role="tabpanel" aria-labelledby="tabMinimap" tabindex="0" hidden>
+    </section>
+    <div class="panel-resize right-resize" id="rightResize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="rightPanel" aria-label="미니맵 너비" aria-description="드래그 또는 방향키로 너비 조절" aria-valuemin="80" aria-valuemax="240" aria-valuenow="180"></div>
+    <aside class="right-panel" id="rightPanel" aria-label="미니맵">
+      <div id="minimapPane" class="rp-body minimap-pane">
         <div id="minimapSurface" class="minimap-surface" aria-hidden="true">
           <div id="minimapViewport" class="minimap-viewport"></div>
           <div id="minimapTrack" class="minimap-track">
@@ -161,7 +198,13 @@
           </div>
         </div>
       </div>
-      <div id="linksPane" class="rp-body p5-links-pane" role="tabpanel" aria-labelledby="tabLinks" tabindex="0" hidden>
+    </aside>
+  </main>
+  <section class="toc-popover" id="tocPane" aria-label="문서 목차" hidden>
+    <h2>목차</h2>
+    <div id="outlineList"></div>
+  </section>
+  <section id="linksPane" class="rp-body p5-links-pane links-popover" aria-label="관련 링크" hidden>
         <section class="p5-section" aria-label="백링크">
           <div class="p5-head">
             <span class="p5-title">백링크</span>
@@ -178,38 +221,43 @@
           </div>
           <div id="brokenLinksList" class="p5-list"></div>
         </section>
-      </div>
-      <div id="timelinePane" class="rp-body timeline-pane" role="tabpanel" aria-labelledby="tabTimeline" tabindex="0" hidden></div>
-    </aside>
-  </main>
-  <form id="findBar" hidden role="search"><input id="findText" type="search" aria-label="문서 검색" placeholder="문서에서 찾기"><span id="findCount"></span><button type="button" id="findPrev">이전</button><button>다음</button><button type="button" id="findClose">닫기</button></form>
+  </section>
+  <dialog id="timelineDialog" class="p4-modal p4-search-modal" aria-labelledby="timelineTitle">
+    <div class="ws-search-controls">
+      <h2 id="timelineTitle">변경 기록</h2>
+      <form method="dialog"><button type="submit" class="icon-btn" aria-label="변경 기록 닫기"><svg aria-hidden="true"><use href="#i-close"/></svg></button></form>
+    </div>
+    <div id="timelinePane" class="rp-body timeline-pane"></div>
+  </dialog>
   <dialog id="choiceDialog" aria-labelledby="choiceTitle"><h2 id="choiceTitle"></h2><pre id="choiceDetail"></pre><div id="choiceButtons"></div></dialog>
   <dialog id="createDocDialog" class="p4-modal" aria-labelledby="createDocTitle">
     <form id="createDocForm" class="create-doc-form">
       <h2 id="createDocTitle">새 문서</h2>
-      <label for="createDocName">파일 이름 (.md 생략 가능)</label>
-      <input id="createDocName" class="p4-modal-input" type="text" autocomplete="off" spellcheck="false" required>
+      <div class="create-doc-field">
+        <label for="createDocName">파일 이름</label>
+        <input id="createDocName" type="text" aria-describedby="createDocHint" autocomplete="off" spellcheck="false" required>
+        <p class="create-doc-hint" id="createDocHint">확장자를 생략하면 .md가 붙습니다.</p>
+      </div>
       <div class="create-doc-actions">
         <button type="button" id="createDocCancel" class="pill">취소</button>
         <button type="submit" class="pill primary">만들기</button>
       </div>
     </form>
   </dialog>
-  <dialog id="quickOpenDialog" class="p4-modal" aria-label="빠른 열기">
-    <div class="p4-modal-head">
-      <input id="quickOpenInput" class="p4-modal-input" type="search" role="combobox" aria-controls="quickOpenList" aria-expanded="false" aria-autocomplete="list" aria-label="파일명·제목으로 빠른 열기" placeholder="파일명 또는 제목 입력…" autocomplete="off" spellcheck="false">
-      <button type="button" id="quickOpenClose" class="blk-btn">닫기</button>
-    </div>
-    <div id="quickOpenList" class="p4-modal-list" role="listbox" aria-label="빠른 열기 목록"></div>
-  </dialog>
-  <dialog id="workspaceSearchDialog" class="p4-modal p4-search-modal" aria-label="워크스페이스 전체 검색">
-    <form id="wsSearchForm" class="p4-modal-head">
-      <input id="wsSearchInput" class="p4-modal-input" type="search" role="combobox" aria-controls="wsSearchList" aria-expanded="false" aria-autocomplete="list" aria-label="워크스페이스 전체 검색어" placeholder="워크스페이스 전체 검색…" autocomplete="off" spellcheck="false">
-      <button type="button" id="wsSearchCancel" class="blk-btn" hidden>취소</button>
-      <button type="submit" class="blk-btn">검색</button>
-      <button type="button" id="wsSearchClose" class="blk-btn">닫기</button>
+  <dialog id="workspaceSearchDialog" class="p4-modal p4-search-modal" aria-label="작업 폴더 검색">
+    <form id="wsSearchForm" class="ws-search-head">
+      <label class="search-field"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="wsSearchInput" type="search" role="combobox" aria-controls="wsSearchList" aria-expanded="false" aria-autocomplete="list" aria-label="작업 폴더 검색어" placeholder="파일명 또는 제목" autocomplete="off" spellcheck="false"></label>
+      <button type="button" id="wsSearchClear" class="search-clear" aria-label="작업 폴더 검색어 지우기" hidden>지우기</button>
+      <button type="button" id="wsSearchClose" class="icon-btn" aria-label="작업 폴더 검색 닫기" title="닫기 (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
     </form>
-    <div id="wsSearchStatus" class="p4-modal-status muted" role="status">검색어를 입력하세요</div>
+    <div class="ws-search-controls">
+      <div id="wsSearchScopes" role="radiogroup" aria-label="검색 범위">
+        <label><input type="radio" name="wsSearchScope" value="file" checked><span>파일 찾기</span></label>
+        <label><input type="radio" name="wsSearchScope" value="workspace"><span>폴더 내용</span></label>
+      </div>
+      <span id="wsSearchRoot" class="muted"></span>
+    </div>
+    <div id="wsSearchProgress" class="p4-modal-status muted" hidden><span id="wsSearchStatus" role="status"></span><button type="button" id="wsSearchCancel" class="blk-btn" hidden>취소</button></div>
     <div id="wsSearchList" class="p4-modal-list" role="listbox" aria-label="검색 결과"></div>
   </dialog>
   <div id="docTabsMenu" class="app-menu tree-ctx-menu" role="menu" aria-label="문서 탭 메뉴" hidden></div>
