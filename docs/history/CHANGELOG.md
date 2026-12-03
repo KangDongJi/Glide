@@ -9,6 +9,22 @@
 
 ## 변경 이력
 
+### 코드·메모리 리팩토링, macOS 전체 검증 및 스펙 최종본 정리 (2026-12-04)
+
+- **Rust 백엔드 리팩토링·메모리 개선**
+  - `DocSession.text`를 `Arc<str>`로 전환해 `Timeline`과 본문 할당을 공유하고, `edit::doc_gate` 도우미로 잠금 취득 시 전체 `DocSession` 복제를 제거했다.
+  - `external_editor::open_in_editor`, `timeline::trim_all`, `commands::app_ready`/`take_request`, `session::session_open_recent`, `edit::save_one`에서 `AppState` 락을 잡은 채 I/O·외부 프로세스·개별 타임라인 락을 기다리지 않도록 분리했다. `open_in_editor`는 스펙(§14.3)대로 줄 번호를 `1..=lineCount`로 클램핑하고, `trim_all`은 활성 탭의 최신 항목을 우선 보호한다.
+  - `tabs::activate_doc`이 `disk_info` 대신 세션 저장 형식 `info`를 반환하도록 수정하고, `save::Options`에 `#[serde(default)]`를 추가했다.
+  - `render::sanitize`의 `ammonia::Builder`와 `remote::fetch_image`의 `ureq::Agent`를 `OnceLock`으로 캐싱하고, `mdlocal` 핸들러를 `spawn_blocking` 풀로 전환했다.
+  - `export.rs`의 스트리밍 Base64 디코딩·RGBA in-place 절단·무할당 ASCII 대소문자 무시 검색, `search::SearchIndex::clear()` 즉시 메모리 해제 및 `tree::walk_workspace` 공유, `erd::detect_dialect` 중복 파싱 제거, `session.rs` 너비 범위(80~240px / 160~340px)·허용값 검증 및 결정적 축출·미사용 `right_tab` 제거, `watcher.rs` 이벤트 단일 패스화·검색 증분 갱신 비동기 오프로드, `examples/render_md.rs` 컴파일 경고 제거를 적용했다.
+- **UI 프론트엔드 버그 수정·메모리 누수 제거·정리**
+  - Windows `Ctrl+W`가 창 대신 활성 탭을 닫도록 수정하고(`ui/app.js`), 탭 이름의 `.md`/`.markdown` 제거 정규식 이중 이스케이프 버그(`ui/tabs.js`)와 H1 아래로 이동한 `#docMeta`가 단일 HTML 내보내기에서 중복되던 버그(`ui/p5.js`)를 수정했다.
+  - `erd.js`의 `AbortController` 리스너 정리 및 매핑 캐싱, `diagram.js`의 `cleanup()` 노출·`svg-pan-zoom` 해제·바이트 상한(16MB) LRU 캐시, `enhance.js`의 `clear()`·리사이즈 전용 `rescaleMinimap()`·TOC 스파이 조기 반환·캔버스 백킹 스토어 해제, `editor.js`의 `detachIfState()`/`dispose()` 정리, `tabs.js`의 `pendingExternal`/`conflict` 축소, `tree.js`의 이벤트 위임·제자리 활성 갱신·`collapsed` 초기화, `agent-tools.js`의 지연 타임라인 조회, `editing.js`의 정규식 Worker 재사용·죽은 `transition` 제거를 적용했다.
+  - 미사용 SVG 심볼 9개(`ui/index.html`)·중복 CSS 규칙(`ui/app.css`)·죽은 DOM 참조(`ui/app.js`)를 정리하고, `devtools/preview/mock-tauri.js`에 누락 명령과 다중 이벤트 리스너를 반영했다.
+- **기획서 최종본 반영 및 검증**
+  - `SPEC.md`의 크레이트 목록(§1.1), 디렉터리 구조(§2.1), IPC 명령·이벤트·오류 코드(§2.5), 권한·CSP·정화(§2.6), 상태 모델(§2.7), 접힌 Frontmatter(§4.2), 섹션 4버튼(§5.4), 32MB·`Eol::None`(§6.3), 단축키(§7, 미구현 확대/축소 제거), 세션 필드(§8.2), 패키징 설정(§9), macOS 검증 현황(§10·§13·§14.0), UI 개선 반영 현황(§14.11)을 실제 구현 기준으로 최종 동기화했다.
+  - macOS 디버그 빌드에서 Rust 93/93(경고 0건), P01 셸, P02 14/14, P03 14/14, P04 13/13, P05 9/9, P06 5/5, P07 10/10, P08 4/4, P11 9/9 전체 통과를 확인했다.
+
 ### 본문 제목과 표 줄바꿈 (2026-12-03)
 
 - 섹션이 많은 문서의 시각적 구분선을 줄이도록 H2 밑줄을 제거했다. 표는 긴 설명과 URL을 셀 안에서 줄바꿈해 가로 스크롤 부담을 줄인다(§4.6, §6.5).
