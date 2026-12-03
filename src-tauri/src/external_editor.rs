@@ -20,19 +20,21 @@ pub enum Editor {
 #[tauri::command]
 pub async fn open_in_editor(doc_id: u64, line: usize, editor: Editor, app: AppHandle) -> Result<(), CmdError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        let guard = state.0.lock().unwrap();
-        let doc = guard.docs.get(&doc_id)
-            .filter(|doc| !doc.missing)
-            .ok_or_else(|| CmdError::new("NotFound", "열려 있는 문서를 찾을 수 없습니다"))?;
-        let root = guard.root.as_deref()
-            .ok_or_else(|| CmdError::new("PathDenied", "활성 작업 폴더가 없습니다"))?;
-        let path = paths::session_file(root, &doc.path).ok()
+        // AppState 락은 경로·줄 수만 복사한 뒤 즉시 해제하고 I/O와 외부 프로세스 실행을 수행한다.
+        let (root, doc_path, max_line) = {
+            let state = app.state::<AppState>();
+            let guard = state.0.lock().unwrap();
+            let doc = guard.docs.get(&doc_id)
+                .filter(|doc| !doc.missing)
+                .ok_or_else(|| CmdError::new("NotFound", "열려 있는 문서를 찾을 수 없습니다"))?;
+            let root = guard.root.clone()
+                .ok_or_else(|| CmdError::new("PathDenied", "활성 작업 폴더가 없습니다"))?;
+            (root, doc.path.clone(), doc.text.lines().count().max(1))
+        };
+        let path = paths::session_file(&root, &doc_path).ok()
             .filter(|path| paths::is_markdown(path))
             .ok_or_else(|| CmdError::new("PathDenied", "열 수 있는 Markdown 문서가 아닙니다"))?;
-        if !(1..=doc.text.lines().count().max(1)).contains(&line) {
-            return Err(CmdError::new("InvalidLine", "문서에 없는 줄입니다"));
-        }
+        let line = clamp_line(line, max_line);
 
         let (normalized, unc) = paths::os_open_path(&path).ok_or_else(open_error)?;
         let path = normalized.to_str().ok_or_else(open_error)?;
@@ -48,6 +50,11 @@ pub async fn open_in_editor(doc_id: u64, line: usize, editor: Editor, app: AppHa
     })
     .await
     .map_err(|_| open_error())?
+}
+
+/// 줄 번호를 1..=lineCount 범위로 제한한다 (SPEC §14.3).
+fn clamp_line(line: usize, line_count: usize) -> usize {
+    line.clamp(1, line_count.max(1))
 }
 
 fn open_error() -> CmdError {
@@ -94,4 +101,7 @@ fn editor_url_encodes_each_path_component() {
     assert_eq!(editor_url(Editor::Vscode, path, 4), Some(format!("vscode://file{expected_path}:4:1")));
     assert_eq!(editor_url(Editor::Zed, path, 4), Some(format!("zed://file{expected_path}:4")));
     assert!(editor_url(Editor::System, path, 4).is_none());
+    assert_eq!(clamp_line(0, 5), 1);
+    assert_eq!(clamp_line(99, 5), 5);
+    assert_eq!(clamp_line(3, 0), 1);
 }

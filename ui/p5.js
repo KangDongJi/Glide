@@ -346,7 +346,8 @@ const P5 = (() => {
     const metaEl = $('#docMeta');
     const bodyEl = $('#docBody');
     const container = document.createElement('div');
-    if (metaEl && metaEl.childElementCount > 0) {
+    // H1 아래로 이동한 #docMeta는 bodyEl 안에 이미 들어 있으므로 중복 복제하지 않는다.
+    if (metaEl && metaEl.childElementCount > 0 && !bodyEl.contains(metaEl)) {
       container.appendChild(metaEl.cloneNode(true));
     }
 

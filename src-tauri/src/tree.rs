@@ -86,13 +86,9 @@ pub fn scan(root: &Path) -> Tree {
     scan_with_options(root, false)
 }
 
-pub fn scan_with_options(root: &Path, show_hidden: bool) -> Tree {
-    let mut top = DirBuild::default();
-    let mut entries = 0usize;
-    let mut truncated = false;
-    let mut title_reads = 0usize;
-
-    let walker = ignore::WalkBuilder::new(root)
+/// 워크스페이스 트리·검색이 공유하는 순회기 (`.gitignore`·기본 제외·숨김 폴더 정책 일괄 적용).
+pub(crate) fn walk_workspace(root: &Path, show_hidden: bool) -> ignore::Walk {
+    ignore::WalkBuilder::new(root)
         .max_depth(Some(MAX_DEPTH))
         .follow_links(false)
         .hidden(false)
@@ -116,7 +112,16 @@ pub fn scan_with_options(root: &Path, show_hidden: bool) -> Tree {
             }
             true
         })
-        .build();
+        .build()
+}
+
+pub fn scan_with_options(root: &Path, show_hidden: bool) -> Tree {
+    let mut top = DirBuild::default();
+    let mut entries = 0usize;
+    let mut truncated = false;
+    let mut title_reads = 0usize;
+
+    let walker = walk_workspace(root, show_hidden);
 
     for entry in walker.flatten() {
         if entry.depth() == 0 {

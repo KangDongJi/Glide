@@ -87,7 +87,12 @@ pub fn decode(bytes: &[u8]) -> Decoded {
         };
 
     let (eol, trailing_newline) = detect_eol(&raw);
-    let text = if raw.contains('\r') { raw.replace("\r\n", "\n").replace('\r', "\n") } else { raw };
+    let text = if raw.contains('\r') {
+        let step = raw.replace("\r\n", "\n");
+        if step.contains('\r') { step.replace('\r', "\n") } else { step }
+    } else {
+        raw
+    };
     Decoded { text, info: TextInfo { encoding, bom, eol, trailing_newline, read_only } }
 }
 

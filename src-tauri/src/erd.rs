@@ -155,21 +155,22 @@ pub async fn ddl_to_erd(sql: String, dialect: Option<String>) -> Result<ErdResul
 }
 
 /// 방언 자동 추정: 명시 방언이 없으면 구문 힌트 → 다중 시도 순으로 선택한다.
-fn detect_dialect(sql: &str) -> SqlDialect {
+/// 다중 시도에서 전체 파싱에 성공하면 결과를 함께 돌려줘 중복 파싱을 피한다.
+fn detect_dialect(sql: &str) -> (SqlDialect, Option<Vec<Statement>>) {
     let upper = sql.to_ascii_uppercase();
     if sql.contains('`')
         || upper.contains("AUTO_INCREMENT")
         || upper.contains("ENGINE=")
         || upper.contains("ENGINE =")
     {
-        return SqlDialect::MySql;
+        return (SqlDialect::MySql, None);
     }
     if upper.contains("AUTOINCREMENT")
         || upper.contains("WITHOUT ROWID")
         || upper.contains(") STRICT")
         || upper.contains(")STRICT")
     {
-        return SqlDialect::Sqlite;
+        return (SqlDialect::Sqlite, None);
     }
     if upper.contains("BIGSERIAL")
         || upper.contains("SERIAL")
@@ -177,15 +178,15 @@ fn detect_dialect(sql: &str) -> SqlDialect {
         || upper.contains("JSONB")
         || sql.contains("::")
     {
-        return SqlDialect::Postgres;
+        return (SqlDialect::Postgres, None);
     }
     // 힌트가 없으면 PostgreSQL → MySQL → SQLite 순으로 전체 파싱 성공하는 첫 방언을 고른다.
     for cand in [SqlDialect::Postgres, SqlDialect::MySql, SqlDialect::Sqlite] {
-        if Parser::parse_sql(cand.box_dialect().as_ref(), sql).is_ok() {
-            return cand;
+        if let Ok(stmts) = Parser::parse_sql(cand.box_dialect().as_ref(), sql) {
+            return (cand, Some(stmts));
         }
     }
-    SqlDialect::Postgres
+    (SqlDialect::Postgres, None)
 }
 
 /// 세미콜론 기준 문장 분할 (문자열 리터럴·식별자 인용·주석 보존). 전체 파싱 실패 시 문장별 폴백용.
@@ -832,13 +833,19 @@ fn render_mermaid(tables: &[ErdTable], relations: &[ErdRelation]) -> String {
 
 /// SQL DDL을 파싱해 ERD 모델과 Mermaid `erDiagram` 원문을 생성한다.
 pub fn convert_ddl(sql: &str, dialect_hint: Option<&str>) -> Result<ErdResult, CmdError> {
-    let dialect = match dialect_hint.map(str::trim).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("auto")) {
-        Some(name) => SqlDialect::parse_name(name)
-            .ok_or_else(|| CmdError::new("InvalidDialect", "지원 방언은 postgresql, mysql, sqlite입니다"))?,
+    let (dialect, pre_parsed) = match dialect_hint.map(str::trim).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("auto")) {
+        Some(name) => (
+            SqlDialect::parse_name(name)
+                .ok_or_else(|| CmdError::new("InvalidDialect", "지원 방언은 postgresql, mysql, sqlite입니다"))?,
+            None,
+        ),
         None => detect_dialect(sql),
     };
 
-    let (stmts, mut unsupported) = parse_with_fallback(sql, dialect);
+    let (stmts, mut unsupported) = match pre_parsed {
+        Some(stmts) => (stmts, Vec::new()),
+        None => parse_with_fallback(sql, dialect),
+    };
     let mut drafts: Vec<TableDraft> = Vec::new();
     let mut pending_fks: Vec<PendingFk> = Vec::new();
 

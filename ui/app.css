@@ -45,18 +45,12 @@
   --shadow-sm:0 1px 2px rgba(26,27,43,.14);
   --backdrop:rgba(8,8,16,.48);
 
-  /* 기존 토큰 별칭 */
-  --bg:var(--doc-bg);
-  --sidebar:var(--shell-sidebar);
-  --panel:var(--shell-panel);
-  --elev:var(--shell-elev);
+  /* 보조 스타일(agent-tools.css)에서 쓰는 토큰 별칭 */
   --border:var(--doc-border);
   --border-strong:var(--doc-border-strong);
   --text:var(--doc-text);
   --text-2:var(--doc-text-secondary);
   --muted:var(--doc-text-muted);
-  --code-bg:var(--doc-code-block-bg);
-  --link:var(--doc-link);
 
   /* 타이포그래피·규칙·본문 폭 3단계 (SPEC §10 P3a+ ⑥) */
   --doc-max-w:780px;
@@ -209,7 +203,6 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .app-menu-item:hover:not(:disabled){background:var(--accent-soft);color:var(--doc-text)}
 .app-menu-item:disabled{color:var(--doc-text-muted)}
 .app-menu-kbd{font-family:var(--mono);font-size:11px;color:var(--doc-text-muted)}
-.app-menu-sep{height:1px;margin:4px 6px;background:var(--doc-border)}
 
 /* ---------- 레이아웃 (영역 이름으로 고정, SPEC §3.1) ---------- */
 .layout{--side-w:264px;--right-w:232px;--side-visible:min(var(--side-w),calc(100% - 500px));--right-visible:min(var(--right-w),calc(100% - var(--side-visible) - 320px));position:relative;display:grid;grid-template-columns:var(--side-visible) minmax(0,1fr) var(--right-visible);grid-template-areas:"side content right";min-height:0}
@@ -564,12 +557,10 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .queue-item:hover{background:var(--accent-soft);color:var(--accent)}
 
 .p4-modal{width:min(620px,calc(100vw - 32px));max-height:min(74vh,640px);padding:0;overflow:hidden;background:var(--shell-elev);color:var(--doc-text);border:1px solid var(--doc-border);border-radius:10px;box-shadow:var(--shadow)}
-#timelineDialog[open]{display:flex;flex-direction:column}
 #timelineDialog .ws-search-controls{padding-block:8px}
 #timelineTitle{margin:0;font-size:15px}
 .p4-modal::backdrop{background:var(--backdrop);backdrop-filter:blur(2px)}
 .p4-modal[open]{display:flex;flex-direction:column}
-.p4-search-modal{width:min(760px,calc(100vw - 32px))}
 #createDocDialog{width:min(380px,calc(100vw - 32px));overflow:auto}
 #createDocDialog:focus{outline:none}
 #createDocDialog::backdrop{backdrop-filter:none}
@@ -751,7 +742,7 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .search-field input{width:100%;min-width:0;padding:8px 0;border:0;background:transparent;color:var(--doc-text);font:inherit;outline:none}
 .search-field input::-webkit-search-cancel-button{display:none}
 .search-clear{min-height:26px;color:var(--doc-text-muted);font-size:12px}
-.p4-search-modal{position:fixed;top:55px;left:var(--search-center,50%);right:auto;bottom:auto;margin:0;transform:translateX(-50%);width:min(520px,calc(100vw - 16px));z-index:22;border:0;border-radius:12px}
+.p4-search-modal{position:fixed;top:55px;left:var(--search-center,50%);right:auto;bottom:auto;margin:0;transform:translateX(-50%);width:min(520px,calc(100vw - 16px));z-index:22;border:0;border-radius:10px}
 .ws-search-head,.ws-search-controls{display:flex;align-items:center;gap:6px;padding:7px 12px}
 .ws-search-head{padding:4px 12px 0 18px;min-height:55px;font-size:17px}
 .ws-search-controls{justify-content:space-between;border-bottom:1px solid var(--doc-border);padding:0 16px 10px;font-size:12px}

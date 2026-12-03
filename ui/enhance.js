@@ -27,6 +27,7 @@ const Enhance = (() => {
   let spyLockUntil = 0;
   let lockedHeading = null;
   let activeHeading = null;
+  let tocDirty = true;
   let outlineOffsets = [];
 
   async function copyText(text, okMsg) {
@@ -461,8 +462,8 @@ const Enhance = (() => {
         b.onclick = (e) => { e.stopPropagation(); run(); };
         return b;
       };
-      const btnCopySec = iconBtn('i-copy', '이 섹션의 Markdown 원문 복사', () => copySection(h, doc));
-      const btnAnchor = iconBtn('i-link', '이 제목으로 가는 링크 복사', () => copySectionAnchor(h, doc));
+      const btnCopySec = iconBtn('i-copy', '이 섹션의 Markdown 원문 복사', () => copySection(h, state.doc));
+      const btnAnchor = iconBtn('i-link', '이 제목으로 가는 링크 복사', () => copySectionAnchor(h, state.doc));
 
       const btnEditor = iconBtn('i-pen', '이 섹션을 외부 편집기에서 열기', () => openInEditor(Viewer.startLine(h)));
       btnEditor.disabled = state.missing;
@@ -557,12 +558,20 @@ const Enhance = (() => {
 
   function syncRightPanel() {
     const layout = document.getElementById('layout');
+    const wasVisible = layout.classList.contains('has-minimap');
     const visible = !!state.doc && minimapEnabled && minimapAvailableWidth() >= MIN_RIGHT_WIDTH;
     layout.classList.toggle('no-right', !minimapEnabled);
     layout.classList.toggle('has-minimap', visible);
+    if (wasVisible !== visible) tocDirty = true;
     if (isSourceMinimapMode() || !state.doc) closeOutline();
-    if (isRightVisible()) scheduleRightRefresh();
-    else clearMinimap();
+    if (isRightVisible()) {
+      const mm = document.getElementById('minimapContent');
+      // 이미 미니맵이 그려져 있으면 리사이즈 시 전체 DOM 복제 없이 배율·뷰포트만 갱신한다.
+      if (mm?.childElementCount) rescaleMinimap();
+      else scheduleRightRefresh();
+    } else {
+      clearMinimap();
+    }
   }
 
   function toggleRightPanel() {
@@ -592,7 +601,7 @@ const Enhance = (() => {
       layout.dataset.resizingPanel = 'right';
     });
     const widthAt = (x) => Math.min(maxWidth(), drag.start + drag.x - x);
-    window.addEventListener('pointermove', (e) => {
+    handle.addEventListener('pointermove', (e) => {
       if (drag?.id !== e.pointerId || (!drag.moved && drag.x === e.clientX)) return;
       drag.moved = true;
       setRightWidth(widthAt(e.clientX));
@@ -605,8 +614,8 @@ const Enhance = (() => {
       drag = null;
       delete layout.dataset.resizingPanel;
     }
-    window.addEventListener('pointerup', finish);
-    window.addEventListener('pointercancel', finish);
+    handle.addEventListener('pointerup', finish);
+    handle.addEventListener('pointercancel', finish);
     handle.addEventListener('lostpointercapture', finish);
     handle.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -620,7 +629,6 @@ const Enhance = (() => {
       if (!isRightVisible()) return;
       handle.setAttribute('aria-valuenow', String(panel.offsetWidth));
       handle.setAttribute('aria-valuemax', String(maxWidth()));
-      scheduleRightRefresh();
     });
     for (const element of [layout, sidebar, panel]) resizeObserver.observe(element);
   }
@@ -633,13 +641,16 @@ const Enhance = (() => {
   }
 
   function setActiveTocHeading(targetHeading) {
-    activeHeading = targetHeading || null;
+    const next = targetHeading || null;
+    if (!tocDirty && next === activeHeading) return;
+    tocDirty = false;
+    activeHeading = next;
     const toc = document.getElementById('tocPane');
     if (!toc) return;
     const links = toc.querySelectorAll('.toc-link');
     let activeLink = null;
     for (const l of links) {
-      const on = !!targetHeading && l._heading === targetHeading;
+      const on = !!next && l._heading === next;
       l.classList.toggle('active', on);
       if (on) {
         l.setAttribute('aria-current', 'location');
@@ -761,6 +772,7 @@ const Enhance = (() => {
       $('#btnOutline').appendChild(mark);
     }
     toc.appendChild(ul);
+    tocDirty = true;
     updateTocSpy();
     if (focusedId && !$('#tocPane').hidden) {
       [...ul.querySelectorAll('button')].find((item) => item.dataset.targetId === focusedId)?.focus({ preventScroll: true });
@@ -818,9 +830,35 @@ const Enhance = (() => {
 
   function clearMinimap() {
     const mm = document.getElementById('minimapContent');
-    if (mm) mm.replaceChildren();
+    if (mm) {
+      const canvas = mm.querySelector('canvas');
+      if (canvas) { canvas.width = 0; canvas.height = 0; }
+      mm.replaceChildren();
+    }
     const track = document.getElementById('minimapTrack');
     if (track) track.style.transform = '';
+  }
+
+  function rescaleMinimap() {
+    const mm = document.getElementById('minimapContent');
+    const body = document.getElementById('docBody');
+    if (!mm || !body || !state.doc || !isRightVisible()) return;
+    if (isSourceMinimapMode()) {
+      if (!mm.classList.contains('minimap-source')) { renderMinimap(); return; }
+      updateMinimapViewport();
+      return;
+    }
+    if (mm.classList.contains('minimap-source')) { renderMinimap(); return; }
+    const headings = [...body.querySelectorAll('h1, h2, h3, h4')];
+    const bodyTop = body.getBoundingClientRect().top;
+    outlineOffsets = headings.map((h) => h.getBoundingClientRect().top - bodyTop);
+    if (mm.classList.contains('minimap-dom')) {
+      const width = Math.max(1, body.clientWidth);
+      mapScale = Math.min(MINIMAP_SCALE, Math.max(1, $('#minimapSurface').clientWidth - MINIMAP_PAD * 2) / width);
+      mm.style.width = `${width}px`;
+      mm.style.setProperty('--map-scale', mapScale);
+    }
+    updateMinimapViewport();
   }
 
   function computeMinimapMetrics() {
@@ -1019,6 +1057,7 @@ const Enhance = (() => {
 
   /* ---------- 통합 적용 진입점 ---------- */
   function apply(root, opts = {}) {
+    lockedHeading = null;
     const isWriting = !!opts.isWriting;
     const blocks = [...root.children].filter((el) => el.dataset && el.dataset.sourcepos);
     const lastBlock = blocks[blocks.length - 1] || null;
@@ -1046,6 +1085,24 @@ const Enhance = (() => {
     if (tailFollow && opts.isExternal) scrollToBottom();
     scheduleRightRefresh();
     return mermaidPromise;
+  }
+
+  function clear() {
+    clearTimeout(minimapTimer);
+    clearTimeout(arrivedTimer);
+    if (sourceMinimapRaf) { cancelAnimationFrame(sourceMinimapRaf); sourceMinimapRaf = 0; }
+    if (spyRaf) { cancelAnimationFrame(spyRaf); spyRaf = 0; }
+    lockedHeading = activeHeading = arrivedEl = null;
+    tocDirty = true;
+    outlineOffsets = [];
+    clearDiff();
+    clearMinimap();
+    closeOutline();
+    $('#tocPane')?.replaceChildren();
+    $('#btnOutline')?.replaceChildren();
+    const rail = $('#outlineRail');
+    if (rail) rail.hidden = true;
+    syncRightPanel();
   }
 
   function onWritingChange(active) {
@@ -1212,7 +1269,6 @@ const Enhance = (() => {
     }
 
     // 전역 단축키(F7, Cmd/Ctrl+Shift+\, Cmd/Ctrl+Shift+B)는 app.js의 캡처 단계 핸들러에서 일원화해 처리한다 (SPEC §7).
-    window.addEventListener('resize', syncRightPanel);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshSourceMinimap);
     syncRightPanel();
   }
@@ -1222,6 +1278,7 @@ const Enhance = (() => {
     setMinimapEnabled,
     init,
     apply,
+    clear,
     onWritingChange,
     clearDiff,
     jumpChange,

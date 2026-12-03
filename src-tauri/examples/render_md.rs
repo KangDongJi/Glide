@@ -8,6 +8,7 @@ mod fileio;
 #[path = "../src/frontmatter.rs"]
 mod frontmatter;
 #[path = "../src/render.rs"]
+#[allow(dead_code)]
 mod render;
 
 fn main() {

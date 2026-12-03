@@ -113,18 +113,21 @@ fn selftest_path() -> Option<String> {
 
 #[tauri::command]
 pub fn app_ready(app: AppHandle, state: State<'_, AppState>) -> ReadyInfo {
-    // 준비 상태 전환과 초기 대기열 인출을 같은 임계 구역에서 (open_queue::push와 경합 없음)
-    let mut inner = state.0.lock().unwrap();
-    inner.ui_ready = true;
-    let pending = std::mem::take(&mut inner.pending_opens);
+    // 준비 상태 전환과 초기 대기열 인출을 같은 임계 구역에서 처리하고, 디스크 조회 전 락을 해제한다.
+    let pending = {
+        let mut inner = state.0.lock().unwrap();
+        inner.ui_ready = true;
+        std::mem::take(&mut inner.pending_opens)
+    };
+    let selftest = selftest_path().is_some();
     ReadyInfo {
         local_base: local_base(),
         platform: if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "other" },
         pending,
-        p2_case: selftest_path().and_then(|_| std::env::var("MDV_P2_CASE").ok()),
-        p11_case: selftest_path().and_then(|_| std::env::var("MDV_P11_CASE").ok()),
+        p2_case: selftest.then(|| std::env::var("MDV_P2_CASE").ok()).flatten(),
+        p11_case: selftest.then(|| std::env::var("MDV_P11_CASE").ok()).flatten(),
         recoveries: crate::edit::recoveries(&app),
-        selftest: selftest_path().is_some(),
+        selftest,
     }
 }
 
@@ -194,10 +197,15 @@ pub fn set_show_hidden(show: bool, app: AppHandle, state: State<'_, AppState>) {
 fn take_request(
     state: &State<'_, AppState>, request_id: u64, allow_switch: bool, folder: bool,
 ) -> Result<(PathBuf, Option<PathBuf>), CmdError> {
+    let grant = {
+        let mut inner = state.0.lock().unwrap();
+        inner.take_open(request_id)
+            .ok_or_else(|| CmdError::new("PathDenied", "알 수 없거나 이미 사용한 열기 요청"))?
+    };
+    // 파일 시스템 canonicalize는 AppState 락 밖에서 수행한다.
+    let resolved = resolve_request(grant.clone());
     let mut inner = state.0.lock().unwrap();
-    let grant = inner.take_open(request_id)
-        .ok_or_else(|| CmdError::new("PathDenied", "알 수 없거나 이미 사용한 열기 요청"))?;
-    let (path, explicit_root) = match resolve_request(grant.clone()) {
+    let (path, explicit_root) = match resolved {
         Ok(resolved) => resolved,
         Err(err) => {
             let outside = err.code == "NotFound" && grant.root.is_none() && inner.root.as_ref().is_some_and(|root|
@@ -338,13 +346,8 @@ async fn load_with_root(
         if let Some(id) = replaced_doc_id {
             inner.close_doc(id);
         }
-        let rel_of = |p: &std::path::Path| {
-            p.strip_prefix(&root)
-                .map(|r| r.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
-                .unwrap_or_default()
-        };
-        let rel = rel_of(&path);
-        let dir_rel = path.parent().map(rel_of).unwrap_or_default();
+        let rel = paths::rel_slash(&root, &path).unwrap_or_default();
+        let dir_rel = path.parent().and_then(|p| paths::rel_slash(&root, p)).unwrap_or_default();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let text_info = decoded.info.clone();
         let doc_id = inner.new_doc(path.clone(), disk_hash.clone(), decoded.text.clone(), decoded.info, bytes.len());
@@ -378,18 +381,22 @@ async fn load_with_root(
 /// 폴더 열기 대화상자. 고른 폴더는 열기 요청으로 등록되어 `open://request` 이벤트로 돌아온다.
 #[tauri::command]
 pub async fn pick_folder(app: AppHandle) {
-    if let Some(path) = app.dialog().file().blocking_pick_folder().and_then(|p| p.into_path().ok()) {
-        open_queue::push(&app, path);
-    }
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(path) = app.dialog().file().blocking_pick_folder().and_then(|p| p.into_path().ok()) {
+            open_queue::push(&app, path);
+        }
+    }).await;
 }
 
 /// 열기 대화상자. 고른 경로는 열기 요청으로 등록되어 `open://request` 이벤트로 돌아온다.
 #[tauri::command]
 pub async fn pick_open(app: AppHandle) {
-    let picked = app.dialog().file().add_filter("Markdown", &["md", "markdown"]).blocking_pick_file();
-    if let Some(path) = picked.and_then(|p| p.into_path().ok()) {
-        open_queue::push(&app, path);
-    }
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let picked = app.dialog().file().add_filter("Markdown", &["md", "markdown"]).blocking_pick_file();
+        if let Some(path) = picked.and_then(|p| p.into_path().ok()) {
+            open_queue::push(&app, path);
+        }
+    }).await;
 }
 
 #[tauri::command]
@@ -476,46 +483,45 @@ pub async fn create_doc(
     ) {
         return Err(CmdError::new("PathDenied", "예약된 파일 이름은 사용할 수 없습니다"));
     }
-    let final_name = if clean.to_ascii_lowercase().ends_with(".md") || clean.to_ascii_lowercase().ends_with(".markdown") {
+    let final_name = if paths::is_markdown(std::path::Path::new(clean)) {
         clean.to_string()
     } else {
         format!("{clean}.md")
     };
-    let parent = if dir_rel.trim().is_empty() {
-        root.clone()
-    } else {
-        let p = std::path::Path::new(dir_rel.trim());
-        for c in p.components() {
-            if matches!(c, std::path::Component::RootDir | std::path::Component::Prefix(_)) {
+    let root_for_write = root.clone();
+    let canon = crate::edit::blocking(move || {
+        let parent = if dir_rel.trim().is_empty() {
+            root_for_write.clone()
+        } else {
+            let p = std::path::Path::new(dir_rel.trim());
+            for c in p.components() {
+                if matches!(c, std::path::Component::RootDir | std::path::Component::Prefix(_)) {
+                    return Err(CmdError::new("PathDenied", "작업 폴더 밖에는 만들 수 없습니다"));
+                }
+            }
+            let canon = root_for_write.join(p).canonicalize().map_err(|_| CmdError::new("NotFound", "대상 폴더가 없습니다"))?;
+            if !canon.is_dir() || !paths::is_within(&root_for_write, &canon) {
                 return Err(CmdError::new("PathDenied", "작업 폴더 밖에는 만들 수 없습니다"));
             }
-        }
-        let canon = root.join(p).canonicalize().map_err(|_| CmdError::new("NotFound", "대상 폴더가 없습니다"))?;
-        if !canon.is_dir() || !paths::is_within(&root, &canon) {
-            return Err(CmdError::new("PathDenied", "작업 폴더 밖에는 만들 수 없습니다"));
-        }
-        canon
-    };
-    let target = parent.join(&final_name);
-    let title = std::path::Path::new(&final_name).file_stem().and_then(|s| s.to_str()).unwrap_or("새 문서");
-    let initial = format!("# {title}\n\n");
-    crate::save::write_new(&target, initial.as_bytes()).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::AlreadyExists {
-            CmdError::new("AlreadyExists", "같은 이름의 파일이 이미 있습니다")
-        } else {
-            CmdError::new("IoError", "새 문서를 만들지 못했습니다")
-        }
-    })?;
-    let canon = target.canonicalize().map_err(|_| CmdError::new("IoError", "새 문서 경로 확인 실패"))?;
-    {
-        let (root_gen, show_hidden) = {
-            let inner = state.0.lock().unwrap();
-            (inner.root_gen, inner.show_hidden)
+            canon
         };
-        if app.state::<crate::search::SearchState>().on_fs_paths(&root, root_gen, show_hidden, &[canon.clone()]) {
-            let _ = tauri::Emitter::emit_to(&app, "main", "workspace://links-updated", serde_json::json!({}));
-        }
-    }
+        let target = parent.join(&final_name);
+        let title = std::path::Path::new(&final_name).file_stem().and_then(|s| s.to_str()).unwrap_or("새 문서");
+        let initial = format!("# {title}\n\n");
+        crate::save::write_new(&target, initial.as_bytes()).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                CmdError::new("AlreadyExists", "같은 이름의 파일이 이미 있습니다")
+            } else {
+                CmdError::new("IoError", "새 문서를 만들지 못했습니다")
+            }
+        })?;
+        target.canonicalize().map_err(|_| CmdError::new("IoError", "새 문서 경로 확인 실패"))
+    }).await?;
+    let (root_gen, show_hidden) = {
+        let inner = state.0.lock().unwrap();
+        (inner.root_gen, inner.show_hidden)
+    };
+    crate::edit::update_links(&app, &root, root_gen, show_hidden, canon.clone());
     load(&app, canon, replace_doc_id.map_or(TabSlot::New, TabSlot::ReplaceClean), &state).await
 }
 

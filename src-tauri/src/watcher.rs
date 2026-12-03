@@ -204,15 +204,17 @@ fn start(app: &AppHandle, root: &Path, root_gen: u64) -> notify::Result<FsDeboun
     Ok(debouncer)
 }
 
-fn classify_event_paths(
+/// 이벤트 경로 목록을 한 번 순회해 트리 갱신 여부, 관심 변경 경로, 새로 생성된 문서 후보를 분류한다.
+fn collect_event_paths(
     root: &Path,
-    doc_path: Option<&Path>,
     show_hidden: bool,
     paths: &[PathBuf],
     kind: &EventKind,
-) -> (bool, bool) {
-    let mut doc_touched = false;
+    changed_paths: &mut Vec<PathBuf>,
+    created: &mut HashSet<PathBuf>,
+) -> bool {
     let mut tree_touched = false;
+    let is_create = matches!(kind, EventKind::Create(_));
     let structural = matches!(
         kind,
         EventKind::Create(_)
@@ -224,18 +226,23 @@ fn classify_event_paths(
         if crate::tree::is_in_git_dir(root, p) {
             continue;
         }
-        // 열린 문서 경로 일치를 제외 규칙보다 먼저 검사한다 (SPEC §6.2, §10 P3a+)
-        if doc_path.is_some_and(|dp| dp == p.as_path()) {
-            doc_touched = true;
+        let is_md = crate::paths::is_markdown(p);
+        let no_ext = p.extension().is_none();
+        // 열린 문서 경로 일치를 제외 규칙보다 먼저 검사할 수 있게 관심 경로는 모두 수집한다 (SPEC §6.2)
+        if is_md || p.is_dir() || no_ext {
+            changed_paths.push(p.clone());
         }
         if crate::tree::is_excluded_with_hidden(root, p, show_hidden) {
             continue;
         }
-        if structural && (crate::paths::is_markdown(p) || p.extension().is_none()) {
+        if structural && (is_md || no_ext) {
             tree_touched = true;
         }
+        if is_create && is_md {
+            created.insert(p.clone());
+        }
     }
-    (doc_touched, tree_touched)
+    tree_touched
 }
 
 fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResult) {
@@ -264,21 +271,9 @@ fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResu
     let mut changed_paths: Vec<PathBuf> = Vec::new();
     let mut created = HashSet::new();
     for ev in &events {
-        let (_, t) = classify_event_paths(root, None, show_hidden, &ev.event.paths, &ev.event.kind);
-        tree_touched |= t;
-        for p in &ev.event.paths {
-            if !crate::tree::is_in_git_dir(root, p)
-                && (crate::paths::is_markdown(p) || p.is_dir() || p.extension().is_none())
-            {
-                changed_paths.push(p.clone());
-                if matches!(ev.event.kind, EventKind::Create(_))
-                    && crate::paths::is_markdown(p)
-                    && !crate::tree::is_excluded_with_hidden(root, p, show_hidden)
-                {
-                    created.insert(p.clone());
-                }
-            }
-        }
+        tree_touched |= collect_event_paths(
+            root, show_hidden, &ev.event.paths, &ev.event.kind, &mut changed_paths, &mut created,
+        );
     }
     {
         let state = app.state::<AppState>();
@@ -295,20 +290,21 @@ fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResu
     }
     enqueue_rechecks(app, touched_docs);
     if !created.is_empty() && created.len() <= 3 {
-        let mut paths: Vec<_> = created.iter().filter_map(|path|
-            path.strip_prefix(root).ok().map(|rel|
-                rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
-        ).collect();
+        let mut paths: Vec<_> = created.iter().filter_map(|path| crate::paths::rel_slash(root, path)).collect();
         paths.sort();
         let _ = app.emit_to("main", "workspace://new-documents", serde_json::json!({ "rootGen": root_gen, "paths": paths }));
     }
     if !changed_paths.is_empty() {
-        let updated = app
-            .state::<crate::search::SearchState>()
-            .on_fs_paths(root, root_gen, show_hidden, &changed_paths);
-        if updated {
-            let _ = app.emit_to("main", "workspace://links-updated", serde_json::json!({}));
-        }
+        let app2 = app.clone();
+        let root2 = root.to_path_buf();
+        tauri::async_runtime::spawn_blocking(move || {
+            let updated = app2
+                .state::<crate::search::SearchState>()
+                .on_fs_paths(&root2, root_gen, show_hidden, &changed_paths);
+            if updated {
+                let _ = app2.emit_to("main", "workspace://links-updated", serde_json::json!({}));
+            }
+        });
     }
     if tree_touched {
         schedule_tree(app, root, root_gen);
@@ -434,12 +430,13 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant) ->
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && attempt < 3 => continue,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let mut inner = state.0.lock().unwrap();
-                if let Some(sess) = inner.docs.get_mut(&doc_id) {
-                    if sess.missing {
-                        return RecheckOutcome::Ignored;
-                    }
-                    sess.missing = true;
+                let Some(sess) = inner.docs.get_mut(&doc_id) else {
+                    return RecheckOutcome::Ignored;
+                };
+                if sess.missing {
+                    return RecheckOutcome::Ignored;
                 }
+                sess.missing = true;
                 return RecheckOutcome::Missing { doc_id };
             }
             Err(e) => {
@@ -461,7 +458,7 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant) ->
         && !(d.info.encoding == TextEncoding::Cp949 && stable_cp949);
     if still_suspicious {
         let dirty = state.0.lock().unwrap().docs.get(&doc_id)
-            .is_some_and(|doc| doc.edited_rev > doc.saved_rev);
+            .is_some_and(|doc| doc.is_dirty() || doc.must_write || doc.saves.lock().unwrap().is_running());
         if !dirty {
             return RecheckOutcome::WritingInProgress {
                 doc_id,
@@ -470,6 +467,7 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant) ->
         }
     }
 
+    let shared_text: std::sync::Arc<str> = std::sync::Arc::from(d.text.as_str());
     let (old_text, dirty, version, timeline, writing_started, writing_active) = {
         let mut inner = state.0.lock().unwrap();
         let active = inner.active_doc == Some(doc_id);
@@ -478,15 +476,18 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant) ->
         let old = active.then(|| sess.text.clone());
         // 편집 중이면 충돌: 저장 형식(info)은 편집본 기준 유지, 디스크 기준 해시·텍스트만 갱신
         let policy = if dirty { InfoPolicy::KeepSession } else { InfoPolicy::AdoptDisk };
-        sess.observe_disk(bytes_hash.clone(), d.text.clone(), d.info.clone(), policy);
+        sess.observe_disk(bytes_hash.clone(), shared_text.clone(), d.info.clone(), policy);
         let started = sess.writing.record(now);
         (old, dirty, sess.version, sess.timeline.clone(), started, sess.writing.active)
     };
     let timeline_event = timeline.lock().unwrap().record(
-        doc_id, crate::timeline::Source::External, &bytes_hash, &d.text, byte_len, now, writing_active,
+        doc_id, crate::timeline::Source::External, &bytes_hash, shared_text, byte_len, now, writing_active,
     );
     let line_map = old_text.as_deref().map(|old| crate::anchor::line_map(old, &d.text));
-    let rendered = old_text.map(|_| crate::render::render(&d.text));
+    let (html, frontmatter) = old_text.map_or((None, None), |_| {
+        let result = crate::render::render(&d.text);
+        (Some(result.html), result.frontmatter)
+    });
     let modified_at = crate::commands::file_mtime_secs(path);
     RecheckOutcome::Changed {
         conflict: dirty,
@@ -495,8 +496,8 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant) ->
             disk_hash: bytes_hash,
             text: d.text,
             version,
-            html: rendered.as_ref().map(|result| result.html.clone()),
-            frontmatter: rendered.and_then(|result| result.frontmatter),
+            html,
+            frontmatter,
             changed_ranges: line_map.as_ref().map(|map| map.changed_ranges.clone()),
             line_map,
             text_info: d.info,
@@ -682,9 +683,9 @@ mod tests {
                 let mut inner = state.0.lock().unwrap();
                 let doc = inner.docs.get_mut(&doc_id).unwrap();
                 doc.save_gen += 1;
-                doc.disk_hash = h.clone();
-                doc.text = body;
-                doc.last_save = Some((Instant::now(), h));
+                doc.disk_hash = h;
+                doc.text = std::sync::Arc::from(body);
+                doc.last_change_by_self = true;
             }
             let (outcome, started) = process_doc_event(&state, t0 + Duration::from_millis(i * 100));
             assert!(matches!(outcome, RecheckOutcome::Ignored), "자기 저장은 무시되어야 함");
@@ -898,29 +899,38 @@ mod tests {
         let modify = EventKind::Modify(notify::event::ModifyKind::Data(notify::event::DataChange::Content));
         let create = EventKind::Create(notify::event::CreateKind::File);
 
-        // 1. 숨김 폴더(.secret/) 안 열린 문서: show_hidden=false여도 열린 문서 감시는 동작해야 함
+        let classify = |show_hidden: bool, path: &PathBuf, kind: &EventKind| {
+            let mut changed = Vec::new();
+            let mut created = HashSet::new();
+            let tree_hit = collect_event_paths(root, show_hidden, std::slice::from_ref(path), kind, &mut changed, &mut created);
+            (changed.contains(path), tree_hit, created.contains(path))
+        };
+
+        // 1. 숨김 폴더(.secret/) 안 열린 문서: show_hidden=false여도 관심 경로로 수집되어 열린 문서 감시가 동작해야 함
         let secret_doc = PathBuf::from("/ws/.secret/plan.md");
-        let (doc_hit, tree_hit) = classify_event_paths(root, Some(&secret_doc), false, &[secret_doc.clone()], &modify);
+        let (doc_hit, tree_hit, _) = classify(false, &secret_doc, &modify);
         assert!(doc_hit, "숨김 폴더 안 열린 문서는 제외 규칙보다 먼저 일치 검사되어 감시되어야 함");
         assert!(!tree_hit);
 
-        // 2. .claude/·.github/·.cursor/ 문서: 열린 문서 감시 + 트리 갱신 모두 동작
+        // 2. .claude/·.github/·.cursor/ 문서: 열린 문서 감시 + 트리 갱신 + 자동 열기 후보 모두 동작
         let claude_doc = PathBuf::from("/ws/.claude/plans/p.md");
-        let (doc_hit, tree_hit) = classify_event_paths(root, Some(&claude_doc), false, &[claude_doc.clone()], &create);
+        let (doc_hit, tree_hit, created_hit) = classify(false, &claude_doc, &create);
         assert!(doc_hit);
         assert!(tree_hit, ".claude 폴더는 기본 표시 대상이므로 트리 갱신도 동작해야 함");
+        assert!(created_hit);
 
         // 3. .secret/ 새 파일 생성: show_hidden=false면 트리 미갱신, show_hidden=true면 트리 갱신
-        let (_, tree_off) = classify_event_paths(root, None, false, &[secret_doc.clone()], &create);
-        let (_, tree_on) = classify_event_paths(root, None, true, &[secret_doc], &create);
-        assert!(!tree_off);
-        assert!(tree_on);
+        let (_, tree_off, created_off) = classify(false, &secret_doc, &create);
+        let (_, tree_on, created_on) = classify(true, &secret_doc, &create);
+        assert!(!tree_off && !created_off);
+        assert!(tree_on && created_on);
 
         // 4. .git/ 내부는 열린 문서라도, show_hidden=true여도 항상 제외
         let git_file = PathBuf::from("/ws/.git/hooks/note.md");
-        let (doc_hit, tree_hit) = classify_event_paths(root, Some(&git_file), true, &[git_file.clone()], &create);
+        let (doc_hit, tree_hit, created_hit) = classify(true, &git_file, &create);
         assert!(!doc_hit, ".git/은 열린 문서라도 항상 제외");
         assert!(!tree_hit, ".git/은 show_hidden=true여도 항상 제외");
+        assert!(!created_hit);
     }
 
     #[test]

@@ -4,7 +4,9 @@
 const Diagram = (() => {
   const CONFIG_VERSION = 'v1-strict';
   const MAX_CACHE = 150;
-  const cache = new Map(); // key -> { svgText, box: { x, y, width, height } }
+  const MAX_CACHE_BYTES = 16 * 1024 * 1024;
+  const cache = new Map(); // key -> { svgText, box: { x, y, width, height }, model, bytes }
+  let cacheBytes = 0;
 
   let renderGen = 0;
   let lastInitKey = '';
@@ -279,11 +281,20 @@ const Diagram = (() => {
   }
 
   function cacheSet(key, val) {
-    if (cache.has(key)) cache.delete(key);
-    cache.set(key, val);
-    if (cache.size > MAX_CACHE) {
-      const oldest = cache.keys().next().value;
-      cache.delete(oldest);
+    const prev = cache.get(key);
+    if (prev) {
+      cacheBytes -= prev.bytes || 0;
+      cache.delete(key);
+    }
+    const bytes = (val.svgText?.length || 0) * 2;
+    const entry = { ...val, bytes };
+    cache.set(key, entry);
+    cacheBytes += bytes;
+    while (cache.size > MAX_CACHE || (cacheBytes > MAX_CACHE_BYTES && cache.size > 1)) {
+      const oldestKey = cache.keys().next().value;
+      const oldest = cache.get(oldestKey);
+      cacheBytes -= oldest?.bytes || 0;
+      cache.delete(oldestKey);
     }
   }
 
@@ -587,6 +598,8 @@ const Diagram = (() => {
     }
     dialog.showModal();
     requestAnimationFrame(() => {
+      if (!dialog.open) return;
+      if (dialog._pz) { try { dialog._pz.destroy(); } catch {} dialog._pz = null; }
       const svgEl = stage.querySelector('svg');
       if (svgEl && typeof window.svgPanZoom === 'function') {
         try {
@@ -835,6 +848,8 @@ const Diagram = (() => {
   function mountWriting(card, label = '작성 중') {
     clearFlowTools(card);
     destroyPanZoom(card);
+    card._origSvg = null;
+    card._origBox = null;
     card.classList.remove('mermaid-ok', 'mermaid-error');
     card.classList.add('mermaid-writing');
     const badge = card.querySelector('.mermaid-badge');
@@ -850,6 +865,8 @@ const Diagram = (() => {
   function mountError(card, message) {
     clearFlowTools(card);
     destroyPanZoom(card);
+    card._origSvg = null;
+    card._origBox = null;
     card.classList.remove('mermaid-ok', 'mermaid-writing');
     card.classList.add('mermaid-error');
     const src = card.dataset.src || '';
@@ -922,9 +939,12 @@ const Diagram = (() => {
     }, 1000);
   }
 
-  function cleanupCards() {
+  function cleanupCards(forceAll = false) {
     for (const c of activeCards) {
-      if (!c.isConnected) {
+      if (forceAll || !c.isConnected) {
+        panObserver?.unobserve(c);
+        c._erdAbort?.abort();
+        c._erdAbort = null;
         destroyPanZoom(c);
         activeCards.delete(c);
       }
@@ -1129,6 +1149,7 @@ const Diagram = (() => {
 
   return {
     renderAll,
+    cleanup: () => { clearTimeout(errorConfirmTimer); cleanupCards(true); },
     flushDeferred,
     onThemeChange,
     resetAllZoom,

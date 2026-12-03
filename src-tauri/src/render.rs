@@ -104,41 +104,45 @@ fn is_allowed_id(element: &str, value: &str) -> bool {
     }
 }
 
-/// ammonia 허용 목록. 스크립트, 이벤트 핸들러, `javascript:` URL은 어떤 경우에도 남지 않는다.
+/// ammonia 허용 목록을 한 번만 구성해 재사용한다. 스크립트, 이벤트 핸들러, `javascript:` URL은 어떤 경우에도 남지 않는다.
 fn sanitize(html: &str) -> String {
-    let generic: HashSet<&str> = ["data-sourcepos", "title", "align"].into_iter().collect();
-    let mut builder = ammonia::Builder::default();
-    builder
-        .add_tags(["input", "section", "sup", "details", "summary"])
-        .add_tag_attributes("input", ["type", "checked", "disabled"])
-        .add_tag_attributes("span", ["data-math-style"])
-        .add_tag_attributes("div", ["data-math-style", "class"])
-        .add_tag_attributes("p", ["class"])
-        .add_tag_attributes("code", ["class", "data-meta"])
-        .add_tag_attributes("sup", ["class"])
-        .add_tag_attributes("section", ["class"])
-        .add_tag_attributes("a", ["class", "id", "data-footnote-ref", "data-footnote-backref"])
-        .add_tag_attributes("li", ["id"])
-        .generic_attributes(generic)
-        .attribute_filter(|element, attribute, value| match attribute {
-            "id" => is_allowed_id(element, value).then_some(Cow::Borrowed(value)),
-            "class" => {
-                let kept: Vec<&str> = value
-                    .split_ascii_whitespace()
-                    .filter(|cls| is_allowed_class(element, cls))
-                    .collect();
-                (!kept.is_empty()).then(|| Cow::Owned(kept.join(" ")))
-            }
-            "data-math-style" => matches!(value, "inline" | "display").then_some(Cow::Borrowed(value)),
-            _ => Some(Cow::Borrowed(value)),
-        })
-        .url_schemes(["http", "https", "mailto"].into_iter().collect())
-        // 상대 URL은 그대로 둔다. 이미지는 UI가 mdlocal로 바꾸고, 링크는 UI가 가로챈다.
-        .url_relative(ammonia::UrlRelative::PassThrough)
-        .link_rel(Some("noopener noreferrer"));
-    for h in ["h1", "h2", "h3", "h4", "h5", "h6"] {
-        builder.add_tag_attributes(h, ["id"]);
-    }
+    static SANITIZER: std::sync::OnceLock<ammonia::Builder<'static>> = std::sync::OnceLock::new();
+    let builder = SANITIZER.get_or_init(|| {
+        let generic: HashSet<&str> = ["data-sourcepos", "title", "align"].into_iter().collect();
+        let mut builder = ammonia::Builder::default();
+        builder
+            .add_tags(["input", "section", "sup", "details", "summary"])
+            .add_tag_attributes("input", ["type", "checked", "disabled"])
+            .add_tag_attributes("span", ["data-math-style"])
+            .add_tag_attributes("div", ["data-math-style", "class"])
+            .add_tag_attributes("p", ["class"])
+            .add_tag_attributes("code", ["class", "data-meta"])
+            .add_tag_attributes("sup", ["class"])
+            .add_tag_attributes("section", ["class"])
+            .add_tag_attributes("a", ["class", "id", "data-footnote-ref", "data-footnote-backref"])
+            .add_tag_attributes("li", ["id"])
+            .generic_attributes(generic)
+            .attribute_filter(|element, attribute, value| match attribute {
+                "id" => is_allowed_id(element, value).then_some(Cow::Borrowed(value)),
+                "class" => {
+                    let kept: Vec<&str> = value
+                        .split_ascii_whitespace()
+                        .filter(|cls| is_allowed_class(element, cls))
+                        .collect();
+                    (!kept.is_empty()).then(|| Cow::Owned(kept.join(" ")))
+                }
+                "data-math-style" => matches!(value, "inline" | "display").then_some(Cow::Borrowed(value)),
+                _ => Some(Cow::Borrowed(value)),
+            })
+            .url_schemes(["http", "https", "mailto"].into_iter().collect())
+            // 상대 URL은 그대로 둔다. 이미지는 UI가 mdlocal로 바꾸고, 링크는 UI가 가로챈다.
+            .url_relative(ammonia::UrlRelative::PassThrough)
+            .link_rel(Some("noopener noreferrer"));
+        for h in ["h1", "h2", "h3", "h4", "h5", "h6"] {
+            builder.add_tag_attributes(h, ["id"]);
+        }
+        builder
+    });
     builder.clean(html).to_string()
 }
 

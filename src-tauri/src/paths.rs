@@ -81,6 +81,17 @@ pub fn is_markdown(path: &Path) -> bool {
     )
 }
 
+/// `root` 기준 상대 경로를 '/' 구분 문자열로 반환한다.
+pub fn rel_slash(root: &Path, path: &Path) -> Option<String> {
+    let rel = path.strip_prefix(root).ok()?;
+    Some(
+        rel.components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/"),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

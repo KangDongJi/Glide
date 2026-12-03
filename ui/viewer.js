@@ -60,10 +60,12 @@ const Viewer = (() => {
 
   // 복원 세대: 새 렌더링이 오면 이전 렌더링의 지연 보정(rAF·타이머·이미지 load)은 모두 무효
   let generation = 0;
+  let restoreTimer = null;
 
   /** 줄 대응표로 앵커를 옮겨 복원. 이미지 로드 등으로 높이가 바뀌면 한 번 더 보정 */
   function restoreAnchor(anchor, lineMap) {
     const gen = ++generation;
+    clearTimeout(restoreTimer);
     if (!anchor) return;
     const { line, exact } = lineMap ? mapLine(lineMap, anchor.line) : { line: anchor.line, exact: true };
     const el = blockAtOrAfter(line);
@@ -77,7 +79,7 @@ const Viewer = (() => {
     for (const img of body().querySelectorAll('img')) {
       if (!img.complete) img.addEventListener('load', apply, { once: true });
     }
-    setTimeout(apply, 300);
+    restoreTimer = setTimeout(apply, 300);
     return el;
   }
 
@@ -139,7 +141,7 @@ const Viewer = (() => {
   }
 
   /** 새 문서를 열 때: 진행 중인 보정을 모두 무효화 */
-  function resetAnchor() { generation++; }
+  function resetAnchor() { generation++; clearTimeout(restoreTimer); }
 
   return { captureAnchor, restoreAnchor, resetAnchor, mapLine, blocks, startLine, frontmatterNode, scrollToBlock, blockAtOrAfter };
 })();

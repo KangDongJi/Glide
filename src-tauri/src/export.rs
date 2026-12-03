@@ -53,16 +53,8 @@ pub fn encode_base64(input: &[u8]) -> String {
     out
 }
 
-/// 표준 Base64(RFC 4648) 디코더 (외부 크레이트 추가 없이 50MB 상한 적용).
+/// 표준 Base64(RFC 4648) 디코더 (외부 크레이트 추가 없이 스트리밍으로 50MB 상한 적용).
 pub fn decode_base64(input: &str) -> Result<Vec<u8>, CmdError> {
-    let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-    if clean.is_empty() || clean.len() % 4 != 0 {
-        return Err(CmdError::new("InvalidInput", "잘못된 Base64 데이터입니다"));
-    }
-    let estimated = (clean.len() / 4) * 3;
-    if estimated > MAX_EXPORT_BYTES + 3 {
-        return Err(CmdError::new("TooLarge", "데이터가 50MB를 넘습니다"));
-    }
     let val = |b: u8| -> Option<u8> {
         match b {
             b'A'..=b'Z' => Some(b - b'A'),
@@ -73,31 +65,50 @@ pub fn decode_base64(input: &str) -> Result<Vec<u8>, CmdError> {
             _ => None,
         }
     };
-    let mut out = Vec::with_capacity(estimated);
-    for (idx, chunk) in clean.chunks_exact(4).enumerate() {
-        let is_last = (idx + 1) * 4 == clean.len();
-        let a = val(chunk[0]).ok_or_else(|| CmdError::new("InvalidInput", "잘못된 Base64 문자"))?;
-        let b = val(chunk[1]).ok_or_else(|| CmdError::new("InvalidInput", "잘못된 Base64 문자"))?;
-        let pad2 = chunk[2] == b'=';
-        let pad3 = chunk[3] == b'=';
-        if (pad2 || pad3) && !is_last {
+    let est = ((input.len() / 4) * 3).min(MAX_EXPORT_BYTES);
+    let mut out = Vec::with_capacity(est);
+    let mut chunk = [0u8; 4];
+    let mut filled = 0usize;
+    let mut saw_pad = false;
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if saw_pad {
             return Err(CmdError::new("InvalidInput", "잘못된 Base64 패딩"));
         }
+        chunk[filled] = b;
+        filled += 1;
+        if filled < 4 {
+            continue;
+        }
+        filled = 0;
+        let a = val(chunk[0]).ok_or_else(|| CmdError::new("InvalidInput", "잘못된 Base64 문자"))?;
+        let b1 = val(chunk[1]).ok_or_else(|| CmdError::new("InvalidInput", "잘못된 Base64 문자"))?;
+        let pad2 = chunk[2] == b'=';
+        let pad3 = chunk[3] == b'=';
         if pad2 && !pad3 {
             return Err(CmdError::new("InvalidInput", "잘못된 Base64 패딩"));
         }
-        out.push((a << 2) | (b >> 4));
+        if pad2 || pad3 {
+            saw_pad = true;
+        }
+        let next_len = out.len() + 1 + usize::from(!pad2) + usize::from(!pad2 && !pad3);
+        if next_len > MAX_EXPORT_BYTES {
+            return Err(CmdError::new("TooLarge", "데이터가 50MB를 넘습니다"));
+        }
+        out.push((a << 2) | (b1 >> 4));
         if !pad2 {
             let c = val(chunk[2]).ok_or_else(|| CmdError::new("InvalidInput", "잘못된 Base64 문자"))?;
-            out.push((b << 4) | (c >> 2));
+            out.push((b1 << 4) | (c >> 2));
             if !pad3 {
                 let d = val(chunk[3]).ok_or_else(|| CmdError::new("InvalidInput", "잘못된 Base64 문자"))?;
                 out.push((c << 6) | d);
             }
         }
     }
-    if out.len() > MAX_EXPORT_BYTES {
-        return Err(CmdError::new("TooLarge", "데이터가 50MB를 넘습니다"));
+    if filled != 0 || out.is_empty() {
+        return Err(CmdError::new("InvalidInput", "잘못된 Base64 데이터입니다"));
     }
     Ok(out)
 }
@@ -128,10 +139,13 @@ pub fn decode_png_rgba(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>), CmdError
     let out_info = reader
         .next_frame(&mut buf)
         .map_err(|e| CmdError::new("InvalidInput", format!("PNG 프레임 디코드 실패: {e}")))?;
-    let raw = &buf[..out_info.buffer_size()];
     let rgba = match out_info.color_type {
-        png::ColorType::Rgba => raw.to_vec(),
+        png::ColorType::Rgba => {
+            buf.truncate(out_info.buffer_size());
+            buf
+        }
         png::ColorType::Rgb => {
+            let raw = &buf[..out_info.buffer_size()];
             let mut v = Vec::with_capacity((w as usize) * (h as usize) * 4);
             for px in raw.chunks_exact(3) {
                 v.extend_from_slice(&[px[0], px[1], px[2], 255]);
@@ -139,6 +153,7 @@ pub fn decode_png_rgba(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>), CmdError
             v
         }
         png::ColorType::GrayscaleAlpha => {
+            let raw = &buf[..out_info.buffer_size()];
             let mut v = Vec::with_capacity((w as usize) * (h as usize) * 4);
             for px in raw.chunks_exact(2) {
                 v.extend_from_slice(&[px[0], px[0], px[0], px[1]]);
@@ -146,6 +161,7 @@ pub fn decode_png_rgba(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>), CmdError
             v
         }
         png::ColorType::Grayscale => {
+            let raw = &buf[..out_info.buffer_size()];
             let mut v = Vec::with_capacity((w as usize) * (h as usize) * 4);
             for &g in raw {
                 v.extend_from_slice(&[g, g, g, 255]);
@@ -437,6 +453,22 @@ fn is_forbidden_url(val: &str, grant: &str, root_str: &str) -> bool {
     false
 }
 
+/// 대소문자 구분 없이 ASCII 부분 문자열 존재 여부를 추가 할당 없이 검사한다.
+fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
+    let n = needle.as_bytes();
+    if n.is_empty() {
+        return true;
+    }
+    haystack.as_bytes().windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
+}
+
+fn starts_with_ascii_ci(haystack: &str, prefix: &str) -> bool {
+    haystack
+        .as_bytes()
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+}
+
 /// 내보내기용 본문 HTML을 정화하고 `data-mdv-img` 로컬 이미지를 data URI로 인라인한다.
 fn sanitize_and_inline_body(
     body_html: &str,
@@ -444,14 +476,27 @@ fn sanitize_and_inline_body(
     doc_dir: &Path,
     grant: &str,
 ) -> (String, usize, usize) {
-    let mut cleaned = strip_paired_tag(body_html, "script");
-    cleaned = strip_paired_tag(&cleaned, "iframe");
-    cleaned = strip_paired_tag(&cleaned, "object");
-    cleaned = strip_paired_tag(&cleaned, "applet");
-    cleaned = strip_void_tag(&cleaned, "embed");
-    cleaned = strip_void_tag(&cleaned, "base");
-    cleaned = strip_void_tag(&cleaned, "meta");
-    cleaned = strip_void_tag(&cleaned, "link");
+    let mut cleaned = std::borrow::Cow::Borrowed(body_html);
+    for (tag, pat) in [
+        ("script", "<script"),
+        ("iframe", "<iframe"),
+        ("object", "<object"),
+        ("applet", "<applet"),
+    ] {
+        if contains_ascii_ci(&cleaned, pat) {
+            cleaned = std::borrow::Cow::Owned(strip_paired_tag(&cleaned, tag));
+        }
+    }
+    for (tag, pat) in [
+        ("embed", "<embed"),
+        ("base", "<base"),
+        ("meta", "<meta"),
+        ("link", "<link"),
+    ] {
+        if contains_ascii_ci(&cleaned, pat) {
+            cleaned = std::borrow::Cow::Owned(strip_void_tag(&cleaned, tag));
+        }
+    }
 
     let root_str = root.to_string_lossy();
     let mut out = String::with_capacity(cleaned.len() + 1024);
@@ -751,8 +796,10 @@ where
     html.push_str("\n</article>\n</body>\n</html>\n");
 
     // 최종 불변식 검증 (SPEC §10 P5 ④): 스크립트·mdlocal·grant 미포함
-    let lower = html.to_ascii_lowercase();
-    if lower.contains("<script") || lower.contains("mdlocal:") || lower.contains("mdlocal.localhost") {
+    if contains_ascii_ci(&html, "<script")
+        || contains_ascii_ci(&html, "mdlocal:")
+        || contains_ascii_ci(&html, "mdlocal.localhost")
+    {
         return Err(CmdError::new("InvalidInput", "내보내기 HTML 보안 검증에 실패했습니다"));
     }
     if !grant.is_empty() && html.contains(grant) {
@@ -849,11 +896,14 @@ pub async fn export_file(
         }
     } else if ext == "html" {
         let text = std::str::from_utf8(&bytes).map_err(|_| CmdError::new("InvalidInput", "HTML은 UTF-8이어야 합니다"))?;
-        let lower = text.trim_start().to_ascii_lowercase();
-        if !(lower.starts_with("<!doctype html") || lower.starts_with("<html")) {
+        let trimmed = text.trim_start();
+        if !(starts_with_ascii_ci(trimmed, "<!doctype html") || starts_with_ascii_ci(trimmed, "<html")) {
             return Err(CmdError::new("InvalidInput", "HTML 형식이 아닙니다"));
         }
-        if lower.contains("<script") || lower.contains("mdlocal:") || lower.contains("mdlocal.localhost") {
+        if contains_ascii_ci(trimmed, "<script")
+            || contains_ascii_ci(trimmed, "mdlocal:")
+            || contains_ascii_ci(trimmed, "mdlocal.localhost")
+        {
             return Err(CmdError::new("InvalidInput", "허용되지 않는 요소가 포함된 HTML입니다"));
         }
     }

@@ -5,7 +5,7 @@ use crate::{
     state::{AppState, DocSession, InfoPolicy},
 };
 use serde::Serialize;
-use std::{path::PathBuf, time::Instant};
+use std::{path::PathBuf, sync::{Arc, Mutex}, time::Instant};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -25,6 +25,13 @@ pub(crate) fn session(app: &AppHandle, id: u64) -> save::Result<(PathBuf, DocSes
     Ok((root, doc))
 }
 
+/// 문서별 직렬 잠금(`gate`)만 가볍게 가져온다.
+pub(crate) fn doc_gate(app: &AppHandle, id: u64) -> save::Result<Arc<Mutex<()>>> {
+    let state = app.state::<AppState>();
+    let inner = state.0.lock().unwrap();
+    Ok(inner.docs.get(&id).ok_or_else(closed)?.gate.clone())
+}
+
 pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> save::Result<T> + Send + 'static) -> save::Result<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| CmdError::new("IoError", e.to_string()))?
 }
@@ -32,9 +39,11 @@ pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> save::Result
 #[tauri::command]
 pub async fn mark_edited(app: AppHandle, doc_id: u64, rev: u64, editing: Option<bool>) -> save::Result<()> {
     if let Some(editing) = editing {
+        // 읽기/편집 모드 전환 호출에서는 JS rev가 외부 변경·체크박스 토글로 앞서 있을 수 있으므로
+        // edited_rev를 갱신하지 않고 editing 상태만 동기화한다.
         blocking(move || {
-            let (_, initial) = session(&app, doc_id)?;
-            let _guard = initial.gate.lock().unwrap();
+            let gate = doc_gate(&app, doc_id)?;
+            let _guard = gate.lock().unwrap();
             let state = app.state::<AppState>();
             let mut inner = state.0.lock().unwrap();
             let doc = inner.docs.get_mut(&doc_id).ok_or_else(closed)?;
@@ -196,17 +205,13 @@ pub async fn save_doc(
 }
 
 fn save_one(app: &AppHandle, doc_id: u64, job: &SaveJob) -> save::Result<Saved> {
-    let state = app.state::<AppState>();
-    let gate = {
-        let inner = state.0.lock().unwrap();
-        inner.docs.get(&doc_id).ok_or_else(closed)?.gate.clone()
-    };
+    let gate = doc_gate(app, doc_id)?;
     let _guard = gate.lock().unwrap();
     let (root, doc) = session(app, doc_id)?;
     if job.rev < doc.saved_rev {
         return Err(superseded());
     }
-    let base = if job.generation < doc.save_gen && job.matched_base && doc.last_save.is_some() {
+    let base = if job.generation < doc.save_gen && job.matched_base && doc.last_change_by_self {
         &doc.disk_hash
     } else {
         &job.base_hash
@@ -217,7 +222,7 @@ fn save_one(app: &AppHandle, doc_id: u64, job: &SaveJob) -> save::Result<Saved> 
                 if let Ok(bytes) = save::disk_bytes(&root, &doc.path) {
                     let hash = blake3::hash(&bytes).to_hex().to_string();
                     let disk = fileio::decode(&bytes);
-                    record_external(app, doc_id, &doc, &hash, &disk.text, bytes.len());
+                    record_external(app, doc_id, &doc, &hash, Arc::from(disk.text), bytes.len());
                 }
             }
             match e.code {
@@ -226,6 +231,9 @@ fn save_one(app: &AppHandle, doc_id: u64, job: &SaveJob) -> save::Result<Saved> 
             }
         })?;
     let changed = bytes_written.is_some();
+    let saved_text: Arc<str> = Arc::from(job.text.as_str());
+    let modified_at = crate::commands::file_mtime_secs(&doc.path);
+    let state = app.state::<AppState>();
     let (saved, idx_update) = {
         let mut inner = state.0.lock().unwrap();
         let root_gen = inner.root_gen;
@@ -233,17 +241,16 @@ fn save_one(app: &AppHandle, doc_id: u64, job: &SaveJob) -> save::Result<Saved> 
         let doc = inner.docs.get_mut(&doc_id).ok_or_else(closed)?;
         if changed {
             doc.save_gen += 1;
-            doc.last_save = Some((Instant::now(), disk_hash.clone()));
+            doc.last_change_by_self = true;
         }
         doc.version += 1;
-        doc.text.clone_from(&job.text);
+        doc.text = saved_text.clone();
         doc.disk_hash.clone_from(&disk_hash);
         doc.info = info.clone();
         doc.disk_info = info.clone();
         doc.must_write = false;
         doc.saved_rev = job.rev;
         let doc_path = doc.path.clone();
-        let modified_at = crate::commands::file_mtime_secs(&doc_path);
         (
             Saved { doc_id, rev: job.rev, disk_hash, text_info: info, version: doc.version, modified_at },
             changed.then_some((root_gen, show_hidden, doc_path)),
@@ -251,7 +258,7 @@ fn save_one(app: &AppHandle, doc_id: u64, job: &SaveJob) -> save::Result<Saved> 
     };
     if let Some(bytes) = bytes_written {
         let event = doc.timeline.lock().unwrap().record(
-            doc_id, crate::timeline::Source::Saved, &saved.disk_hash, &job.text, bytes, Instant::now(), false,
+            doc_id, crate::timeline::Source::Saved, &saved.disk_hash, saved_text, bytes, Instant::now(), false,
         );
         crate::timeline::emit(app, event);
     }
@@ -267,7 +274,7 @@ pub(crate) fn update_links(app: &AppHandle, root: &std::path::Path, root_gen: u6
     }
 }
 
-fn record_external(app: &AppHandle, doc_id: u64, doc: &DocSession, hash: &str, text: &str, bytes: usize) {
+fn record_external(app: &AppHandle, doc_id: u64, doc: &DocSession, hash: &str, text: Arc<str>, bytes: usize) {
     let event = doc.timeline.lock().unwrap().record(
         doc_id, crate::timeline::Source::External, hash, text, bytes, Instant::now(), doc.writing.active,
     );
@@ -302,7 +309,7 @@ pub async fn save_doc_as(
     let path = blocking(move || {
         // 형식 선택을 먼저 끝내 같은 저장 대화상자가 반복되지 않게 한다.
         let bytes = if !doc.must_write
-            && text == doc.text
+            && text == &*doc.text
             && doc.info == doc.disk_info
             && !options.utf8
             && options.eol.is_none()
@@ -363,21 +370,22 @@ pub async fn resolve_conflict(
     app: AppHandle, doc_id: u64, rev: u64, choice: String, text: String, expected: Option<String>,
 ) -> save::Result<Disk> {
     blocking(move || {
-        let (_, initial) = session(&app,doc_id)?;
-        let _guard = initial.gate.lock().unwrap();
-        let (root, doc) = session(&app,doc_id)?;
-        let bytes = save::disk_bytes(&root,&doc.path)?;
+        let gate = doc_gate(&app, doc_id)?;
+        let _guard = gate.lock().unwrap();
+        let (root, doc) = session(&app, doc_id)?;
+        let bytes = save::disk_bytes(&root, &doc.path)?;
         let hash = blake3::hash(&bytes).to_hex().to_string();
         let disk = fileio::decode(&bytes);
+        let shared_text: Arc<str> = Arc::from(disk.text.as_str());
         if hash != doc.disk_hash {
-            record_external(&app, doc_id, &doc, &hash, &disk.text, bytes.len());
+            record_external(&app, doc_id, &doc, &hash, shared_text.clone(), bytes.len());
         }
         let diff = match choice.as_str() {
             "showDiff" => Some(unified_diff(&disk.text, &text, "디스크본", "편집본")),
             "inspect" => None,
             "takeDisk" | "keepMine" if expected.as_ref() == Some(&hash) => None,
-            "takeDisk" | "keepMine" => return Err(CmdError::new("ConflictDisk","선택하는 동안 파일이 다시 바뀌었습니다")),
-            _ => return Err(CmdError::new("InvalidChoice","알 수 없는 충돌 해결 방법")),
+            "takeDisk" | "keepMine" => return Err(CmdError::new("ConflictDisk", "선택하는 동안 파일이 다시 바뀌었습니다")),
+            _ => return Err(CmdError::new("InvalidChoice", "알 수 없는 충돌 해결 방법")),
         };
         let state = app.state::<AppState>();
         let mut inner = state.0.lock().unwrap();
@@ -387,7 +395,7 @@ pub async fn resolve_conflict(
         let mut text_info = disk.info.clone();
         if matches!(choice.as_str(), "takeDisk" | "keepMine") {
             let policy = if choice == "takeDisk" { InfoPolicy::AdoptDisk } else { InfoPolicy::KeepSession };
-            d.observe_disk(hash.clone(), disk.text.clone(), disk.info, policy);
+            d.observe_disk(hash.clone(), shared_text, disk.info, policy);
             if choice == "takeDisk" {
                 d.saved_rev = rev;
                 d.must_write = false;
@@ -396,7 +404,7 @@ pub async fn resolve_conflict(
             }
             text_info = d.info.clone();
         }
-        Ok(Disk {doc_id,disk_hash:hash,text:disk.text,text_info,diff,version:d.version})
+        Ok(Disk { doc_id, disk_hash: hash, text: disk.text, text_info, diff, version: d.version })
     }).await
 }
 

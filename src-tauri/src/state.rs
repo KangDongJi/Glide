@@ -1,25 +1,28 @@
 //! 앱 상태: 워크스페이스 루트, grant 토큰, 문서 세션, 열기 요청 (SPEC §2.4, §2.7, §8.1).
 
 use crate::open_queue::OpenRequest;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+const MAX_OPEN_GRANTS: usize = 128;
 
 #[derive(Clone)]
 pub struct DocSession {
     pub path: PathBuf,
     /// 마지막으로 확인한 디스크 바이트 해시
     pub disk_hash: String,
-    /// LF 정규화한 마지막 정상본 (줄 대응표 계산용)
-    pub text: String,
-    pub gate: std::sync::Arc<Mutex<()>>,
-    pub saves: std::sync::Arc<Mutex<crate::edit::SaveQueue>>,
+    /// LF 정규화한 마지막 정상본 (줄 대응표 계산용, Timeline과 Arc 공유)
+    pub text: Arc<str>,
+    pub gate: Arc<Mutex<()>>,
+    pub saves: Arc<Mutex<crate::edit::SaveQueue>>,
     pub saved_rev: u64,
     pub edited_rev: u64,
     pub version: u64,
     pub save_gen: u64,
-    pub last_save: Option<(std::time::Instant, String)>,
+    /// 직전 디스크 변경이 앱 자체 저장이었는지 (연속 저장 대기열의 baseHash 연결용)
+    pub last_change_by_self: bool,
     pub info: crate::fileio::TextInfo,
     /// 마지막으로 확인한 디스크 원본 파일의 실제 형식 (keepMine 시 형식 차이 판별용, SPEC §2.7, §6.3)
     pub disk_info: crate::fileio::TextInfo,
@@ -30,7 +33,7 @@ pub struct DocSession {
     /// 사용자가 이 문서 세션에서 "원격 이미지 보기"를 눌렀는지 (SPEC §2.4, 새 세션마다 false)
     pub allow_remote: bool,
     pub editing: bool,
-    pub timeline: std::sync::Arc<Mutex<crate::timeline::Timeline>>,
+    pub timeline: Arc<Mutex<crate::timeline::Timeline>>,
     pub writing: crate::watcher::WritingTracker,
 }
 
@@ -51,11 +54,11 @@ impl DocSession {
     /// 디스크의 새 내용을 기준본으로 기록한다. 해시·기준 텍스트·버전은 항상 갱신하지만,
     /// `info`는 정책에 따른다. 외부 파일이 UTF-16·CP949·CRLF 등으로 바뀌어도
     /// 사용자가 편집 중인 문서의 저장 형식이 조용히 바뀌지 않게 하기 위함이다 (SPEC §6.1.3, §6.3).
-    pub fn observe_disk(&mut self, hash: String, text: String, info: crate::fileio::TextInfo, policy: InfoPolicy) {
+    pub fn observe_disk(&mut self, hash: String, text: impl Into<Arc<str>>, info: crate::fileio::TextInfo, policy: InfoPolicy) {
         self.disk_hash = hash;
-        self.text = text;
+        self.text = text.into();
         self.disk_info = info.clone();
-        self.last_save = None;
+        self.last_change_by_self = false;
         self.missing = false;
         self.version += 1;
         if policy == InfoPolicy::AdoptDisk {
@@ -84,8 +87,8 @@ pub struct Inner {
     pub doc_paths: HashMap<PathBuf, u64>,
     pub active_doc: Option<u64>,
     pub next_doc_id: u64,
-    /// OS·대화상자가 승인한 경로. 요청 ID로 한 번만 꺼낼 수 있다.
-    pub open_grants: HashMap<u64, OpenGrant>,
+    /// OS·대화상자가 승인한 경로. 요청 ID로 한 번만 꺼낼 수 있다 (상한 초과 시 가장 오래된 항목 제거).
+    pub open_grants: BTreeMap<u64, OpenGrant>,
     pub next_request_id: u64,
     /// UI가 app_ready를 부르기 전에 들어온 열기 요청
     pub pending_opens: Vec<OpenRequest>,
@@ -104,6 +107,9 @@ impl Inner {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let folder = path.is_dir();
         self.open_grants.insert(id, OpenGrant { path, root });
+        while self.open_grants.len() > MAX_OPEN_GRANTS {
+            self.open_grants.pop_first();
+        }
         OpenRequest { request_id: id, name, folder }
     }
 
@@ -148,13 +154,14 @@ impl Inner {
         }
     }
 
-    pub fn new_doc(&mut self, path: PathBuf, disk_hash: String, text: String, info: crate::fileio::TextInfo, byte_len: usize) -> u64 {
+    pub fn new_doc(&mut self, path: PathBuf, disk_hash: String, text: impl Into<Arc<str>>, info: crate::fileio::TextInfo, byte_len: usize) -> u64 {
         self.next_doc_id += 1;
         let id = self.next_doc_id;
         self.doc_paths.insert(path.clone(), id);
         self.active_doc = Some(id);
         let disk_info = info.clone();
-        let timeline = crate::timeline::Timeline::opened(id, &disk_hash, &text, byte_len);
+        let text: Arc<str> = text.into();
+        let timeline = crate::timeline::Timeline::opened(id, &disk_hash, text.clone(), byte_len);
         self.docs.insert(id, DocSession {
             path, disk_hash, text, info, disk_info,
             gate: Default::default(),
@@ -163,12 +170,12 @@ impl Inner {
             edited_rev: 0,
             save_gen: 0,
             version: 0,
-            last_save: None,
+            last_change_by_self: false,
             missing: false,
             must_write: false,
             allow_remote: false,
             editing: false,
-            timeline: std::sync::Arc::new(Mutex::new(timeline)),
+            timeline: Arc::new(Mutex::new(timeline)),
             writing: Default::default(),
         });
         id
@@ -206,9 +213,9 @@ mod tests {
     fn session(bytes: &[u8]) -> DocSession {
         let d = decode(bytes);
         DocSession {
-            path: PathBuf::from("/w/a.md"), disk_hash: "h0".into(), text: d.text, disk_info: d.info.clone(), info: d.info,
+            path: PathBuf::from("/w/a.md"), disk_hash: "h0".into(), text: Arc::from(d.text), disk_info: d.info.clone(), info: d.info,
             gate: Default::default(), saves: Default::default(),
-            saved_rev: 0, edited_rev: 0, save_gen: 0, version: 0, last_save: None, missing: false, must_write: false, allow_remote: false,
+            saved_rev: 0, edited_rev: 0, save_gen: 0, version: 0, last_change_by_self: false, missing: false, must_write: false, allow_remote: false,
             editing: false, timeline: Default::default(), writing: Default::default(),
         }
     }
@@ -223,9 +230,9 @@ mod tests {
         let disk = decode(&utf16);
         assert!(disk.info.read_only.is_some());
         let policy = if s.is_dirty() { InfoPolicy::KeepSession } else { InfoPolicy::AdoptDisk };
-        s.observe_disk("h1".into(), disk.text.clone(), disk.info, policy);
+        s.observe_disk("h1".into(), Arc::from(disk.text.clone()), disk.info, policy);
         assert_eq!(s.disk_hash, "h1", "충돌 판정용 해시는 디스크 기준으로 갱신");
-        assert_eq!(s.text, disk.text);
+        assert_eq!(&*s.text, disk.text);
         assert_eq!(s.info.encoding, TextEncoding::Utf8, "편집본의 저장 인코딩 유지");
         assert_eq!(s.info.eol, Eol::Lf);
         assert!(s.info.read_only.is_none(), "외부 파일의 읽기 전용 상태가 편집본 저장을 막지 않음");
@@ -237,7 +244,7 @@ mod tests {
         let mut s = session(b"# a\n");
         let (cp, _, _) = encoding_rs::EUC_KR.encode("# 한글\r\n");
         let disk = decode(&cp);
-        s.observe_disk("h1".into(), disk.text, disk.info, InfoPolicy::AdoptDisk);
+        s.observe_disk("h1".into(), Arc::from(disk.text), disk.info, InfoPolicy::AdoptDisk);
         assert_eq!(s.info.encoding, TextEncoding::Cp949, "편집본이 없으면 디스크 형식을 따름");
         assert_eq!(s.info.eol, Eol::Crlf);
     }

@@ -387,7 +387,7 @@ const Editing = (() => {
     if (!d || ch.docId !== d.docId || ch.version <= d.version) return false;
     d.version = ch.version;
     if (dirty(d) || d.saving || d.conflict) {
-      d.conflict = ch;
+      d.conflict = { version: ch.version, diskHash: ch.diskHash };
       setStatus('디스크의 문서가 변경되었습니다');
       refresh();
       return false;
@@ -471,19 +471,6 @@ const Editing = (() => {
     navigating = navigating.then(run, run).catch(e => setStatus(errText(e)));
     return navigating;
   }
-  function transition(action, closing = false) {
-    return exclusive(async () => {
-      const d = state.doc;
-      if (d?.taskToggle) await d.taskToggle;
-      if (d?.saving) await d.saving;
-      if (d && (dirty(d) || d.conflict)) {
-        if (closing && d.conflict) await invoke('recover_doc',{docId:d.docId,text:value(d)});
-        const answer = await ask('변경 내용을 저장할까요?',d.name,[['save','저장'],['discard','저장 안 함'],['','취소']]);
-        if (!answer || (answer === 'save' && (!await save() || dirty(d) || d.conflict))) return false;   // 취소: 호출자(뒤로/앞으로)가 기록을 바꾸지 않게
-      }
-      return await action();
-    });
-  }
   function pasteAtCursor(fallbackText = '') {
     const d = state.doc;
     d.pastes ??= new Set();
@@ -545,11 +532,11 @@ const Editing = (() => {
     });
     initFind();
     document.addEventListener('keydown',e => {
-      if (!mod(e) || modalOpen() || $('#editor').inert || e.isComposing || e.keyCode === 229) return;
+      if (!mod(e) || e.altKey || modalOpen() || $('#editor').inert || e.isComposing || e.keyCode === 229) return;
       const key = e.key.toLowerCase();
-      if (key === 'e' && !e.shiftKey) { e.preventDefault(); changeMode(); }
-      if (key === 's') { e.preventDefault(); if (e.shiftKey) saveAs(); else save(); }
-      if (key === 'y' && e.shiftKey && visible) { e.preventDefault(); sync = !sync; $('#btnSync').setAttribute('aria-pressed', String(sync)); }
+      if (key === 'e' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); changeMode(); }
+      if (key === 's') { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) saveAs(); else save(); }
+      if (key === 'y' && e.shiftKey && visible) { e.preventDefault(); e.stopPropagation(); sync = !sync; $('#btnSync').setAttribute('aria-pressed', String(sync)); }
     },true);
   }
 
@@ -566,17 +553,21 @@ const Editing = (() => {
   function initFind() {
     let inEditor = false, index = -1, matches = [], limited = false;
     let returnFocus = null, fallbackRange = null;
-    let worker = null, deadline = null;
+    let worker = null, deadline = null, searchSeq = 0;
     const options = { caseSensitive: false, wholeWord: false, regexp: false };
     const bar = $('#findBar');
     const input = $('#findText');
     const count = $('#findCount');
     const prev = $('#findPrev');
     const next = $('#findNext');
-    function stopSearch() {
+    function stopSearch(terminate = false) {
       clearTimeout(deadline);
-      worker?.terminate();
-      worker = null;
+      deadline = null;
+      searchSeq++;
+      if (terminate && worker) {
+        worker.terminate();
+        worker = null;
+      }
     }
     function clearFallback() {
       const selection = getSelection();
@@ -600,7 +591,7 @@ const Editing = (() => {
     closeFind = (restore = true) => {
       if (bar.hidden) return;
       bar.hidden = true;
-      stopSearch();
+      stopSearch(true);
       clearMatches();
       if (restore) {
         if (returnFocus?.getClientRects().length && returnFocus !== document.body) returnFocus.focus({ preventScroll: true });
@@ -611,10 +602,16 @@ const Editing = (() => {
     };
     function showFind(target) {
       P4.closeWorkspaceSearch();
+      const targetInBar = bar.contains(target);
+      const nextInEditor = visible && ($('#editor').contains(target) || !$('#content').getClientRects().length);
       if (bar.hidden) {
-        inEditor = visible && ($('#editor').contains(target) || !$('#content').getClientRects().length);
+        inEditor = nextInEditor;
         returnFocus = target instanceof HTMLElement ? target : null;
         bar.hidden = false;
+        search();
+      } else if (!targetInBar && nextInEditor !== inEditor) {
+        inEditor = nextInEditor;
+        returnFocus = target instanceof HTMLElement ? target : returnFocus;
         search();
       }
       input.focus({ preventScroll: true });
@@ -691,13 +688,13 @@ const Editing = (() => {
       if (!query || !state.doc) return;
       const blocks = inEditor ? [] : previewBlocks();
       const request = { ...options, query, texts: inEditor ? [value(state.doc)] : blocks.map(block => block.text) };
-      function failed(message = '정규식 검색을 실행할 수 없습니다.', invalid = false) {
-        stopSearch();
+      function failed(message = '정규식 검색을 실행할 수 없습니다.', invalid = false, terminate = true) {
+        stopSearch(terminate);
         updateCount(message, { error: true, invalid });
       }
       function showResult(result) {
         if (!result.matches) {
-          if (result.invalid) failed('정규식 형식이 올바르지 않습니다.', true);
+          if (result.invalid) failed('정규식 형식이 올바르지 않습니다.', true, false);
           else failed();
           return;
         }
@@ -714,16 +711,18 @@ const Editing = (() => {
       }
       if (!options.regexp) { showResult(FindPattern.search(request)); return; }
       updateCount('검색 중…');
+      const seq = searchSeq;
       try {
-        const job = new Worker('find-pattern.js');
-        worker = job;
+        // 정상 Worker는 찾기 바가 열려 있는 동안 재사용하고, 시간 초과·오류·닫기 시 즉시 종료한다.
+        const job = worker ?? (worker = new Worker('find-pattern.js'));
         job.onmessage = ({ data }) => {
-          if (worker !== job) return;
-          stopSearch();
+          if (seq !== searchSeq) return;
+          clearTimeout(deadline);
+          deadline = null;
           showResult(data);
         };
-        job.onerror = () => { if (worker === job) failed(); };
-        deadline = setTimeout(() => failed('정규식 검색 시간이 초과되었습니다.'), 1000);
+        job.onerror = () => { if (seq === searchSeq) failed(); };
+        deadline = setTimeout(() => { if (seq === searchSeq) failed('정규식 검색 시간이 초과되었습니다.'); }, 1000);
         job.postMessage(request);
       } catch { failed(); }
     }
@@ -756,5 +755,5 @@ const Editing = (() => {
     $('#findClear').onclick = () => { input.value = ''; search(); input.focus(); };
     $('#findClose').onclick = () => closeFind();
   }
-  return {init,adopt,refresh,toggle,changeMode,toggleSplit,isSplitRequested:()=>splitRequested,save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,transition,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,preview,isEditing:()=>visible,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
+  return {init,adopt,refresh,toggle,changeMode,toggleSplit,isSplitRequested:()=>splitRequested,save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,preview,isEditing:()=>visible,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
 })();

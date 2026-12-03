@@ -30,8 +30,8 @@ pub async fn toggle_task(
     app: AppHandle, doc_id: u64, line: usize, col: usize, expected: bool, base_hash: String,
 ) -> save::Result<TaskSaved> {
     edit::blocking(move || {
-        let (_, initial) = edit::session(&app, doc_id)?;
-        let _guard = initial.gate.lock().unwrap();
+        let gate = edit::doc_gate(&app, doc_id)?;
+        let _guard = gate.lock().unwrap();
         let (root, doc) = edit::session(&app, doc_id)?;
         if doc.missing || base_hash != doc.disk_hash {
             return Err(conflict());
@@ -49,6 +49,7 @@ pub async fn toggle_task(
         save::replace(&root, &doc.path, &base_hash, &bytes, edit::checkpoint)?;
         let disk_hash = blake3::hash(&bytes).to_hex().to_string();
         let text = fileio::decode(&bytes).text;
+        let shared_text: std::sync::Arc<str> = std::sync::Arc::from(text.as_str());
         let rendered = render::render(&text);
         let modified_at = crate::commands::file_mtime_secs(&doc.path);
         let state = app.state::<AppState>();
@@ -58,14 +59,14 @@ pub async fn toggle_task(
             let show_hidden = inner.show_hidden;
             let doc = inner.docs.get_mut(&doc_id).ok_or_else(edit::closed)?;
             doc.disk_hash.clone_from(&disk_hash);
-            doc.text.clone_from(&text);
+            doc.text = shared_text.clone();
             // 저장 대기열의 세대는 편집 저장만 올린다. 대기 중인 편집 저장은 이 바이트를 외부 변경처럼 확인한다.
             doc.version += 1;
-            doc.last_save = Some((Instant::now(), disk_hash.clone()));
+            doc.last_change_by_self = true;
             (doc.version, root_gen, show_hidden)
         };
         let event = doc.timeline.lock().unwrap().record(
-            doc_id, timeline::Source::Saved, &disk_hash, &text, bytes.len(), Instant::now(), false,
+            doc_id, timeline::Source::Saved, &disk_hash, shared_text, bytes.len(), Instant::now(), false,
         );
         timeline::emit(&app, event);
         edit::update_links(&app, &root, root_gen, show_hidden, doc.path);

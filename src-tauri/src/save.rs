@@ -15,7 +15,7 @@ impl From<io::Error> for CmdError {
 }
 
 #[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct Options {
     pub utf8: bool,
     pub eol: Option<String>,
@@ -33,7 +33,11 @@ pub fn encode(text: &str, info: &TextInfo, options: &Options) -> Result<Vec<u8>>
         },
         eol => eol == Eol::Crlf,
     };
-    let raw = if crlf { text.replace('\n', "\r\n") } else { text.to_owned() };
+    let raw = if crlf {
+        std::borrow::Cow::Owned(text.replace('\n', "\r\n"))
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    };
     if info.encoding == TextEncoding::Cp949 && !options.utf8 {
         let (bytes, _, errors) = encoding_rs::EUC_KR.encode(&raw);
         if errors {
@@ -45,9 +49,10 @@ pub fn encode(text: &str, info: &TextInfo, options: &Options) -> Result<Vec<u8>>
         }
         return Ok(bytes.into_owned());
     }
-    let mut bytes = Vec::new();
-    if info.bom && info.encoding == TextEncoding::Utf8 { bytes.extend_from_slice(b"\xef\xbb\xbf"); }
-    bytes.extend(raw.bytes());
+    let has_bom = info.bom && info.encoding == TextEncoding::Utf8;
+    let mut bytes = Vec::with_capacity(raw.len() + if has_bom { 3 } else { 0 });
+    if has_bom { bytes.extend_from_slice(b"\xef\xbb\xbf"); }
+    bytes.extend_from_slice(raw.as_bytes());
     Ok(bytes)
 }
 
@@ -82,7 +87,7 @@ pub fn persist(
     options: &Options, checkpoint: impl Fn(u8),
 ) -> Result<(String, TextInfo, Option<usize>)> {
     if !doc.must_write
-        && text == doc.text
+        && text == &*doc.text
         && doc.info == doc.disk_info
         && !options.utf8
         && options.eol.is_none()

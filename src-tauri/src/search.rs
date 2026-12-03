@@ -176,13 +176,8 @@ impl SearchIndex {
     }
 
     pub fn clear(&mut self) {
-        self.root = None;
-        self.root_gen = 0;
-        self.next_id = 0;
-        self.docs.clear();
-        self.rel_to_id.clear();
-        self.postings.clear();
-        self.backlinks.clear();
+        // 큰 워크스페이스를 떠날 때 HashMap 버킷 할당까지 즉시 해제한다.
+        *self = Self::default();
     }
 
     pub fn doc_count(&self) -> usize {
@@ -205,31 +200,7 @@ impl SearchIndex {
     ) -> bool {
         self.clear();
 
-        let walker = ignore::WalkBuilder::new(root)
-            .max_depth(Some(crate::tree::MAX_DEPTH))
-            .follow_links(false)
-            .hidden(false)
-            .git_ignore(true)
-            .git_exclude(true)
-            .require_git(false)
-            .filter_entry(move |e| {
-                if e.depth() == 0 {
-                    return true;
-                }
-                let name = e.file_name().to_string_lossy();
-                if crate::tree::DEFAULT_EXCLUDES.contains(&name.as_ref()) {
-                    return false;
-                }
-                if name.starts_with('.') && name != "." && name != ".." {
-                    if show_hidden {
-                        return true;
-                    }
-                    return e.file_type().is_some_and(|t| t.is_dir())
-                        && crate::tree::VISIBLE_HIDDEN_DIRS.contains(&name.as_ref());
-                }
-                true
-            })
-            .build();
+        let walker = crate::tree::walk_workspace(root, show_hidden);
 
         let mut files: Vec<(String, PathBuf)> = Vec::new();
         let mut count = 0usize;
@@ -307,7 +278,7 @@ impl SearchIndex {
                 return false;
             }
             if let Some(parsed) = slot.into_inner().unwrap() {
-                self.insert_parsed_in_order(parsed);
+                self.insert_parsed_sorted(parsed);
             }
         }
         true
@@ -345,15 +316,11 @@ impl SearchIndex {
                 return false;
             }
             let mut changed = self.prune_missing_in_dir(root, &rel);
-            let walker = ignore::WalkBuilder::new(path)
-                .max_depth(Some(crate::tree::MAX_DEPTH))
-                .follow_links(false)
-                .hidden(false)
-                .git_ignore(true)
-                .git_exclude(true)
-                .require_git(false)
-                .build();
-            for entry in walker.flatten() {
+            let walker = crate::tree::walk_workspace(path, show_hidden);
+            for (scanned, entry) in walker.flatten().enumerate() {
+                if scanned >= crate::tree::MAX_ENTRIES {
+                    break;
+                }
                 let ep = entry.path();
                 if entry.file_type().is_some_and(|t| t.is_file())
                     && crate::paths::is_markdown(ep)
@@ -455,28 +422,7 @@ impl SearchIndex {
         self.insert_parsed_sorted(parsed);
     }
 
-    /// 초기 구축용: `doc_id`가 단조 증가하므로 `postings` Vec 끝에 push만 해도 오름차순 유지.
-    fn insert_parsed_in_order(&mut self, parsed: ParsedDoc) {
-        let doc_id = self.next_id;
-        self.next_id += 1;
-        for &tok in &parsed.tokens {
-            self.postings.entry(tok).or_default().push(doc_id);
-        }
-        self.register_backlinks(doc_id, &parsed.rel, &parsed.outgoing);
-        self.rel_to_id.insert(parsed.rel.clone(), doc_id);
-        self.docs.insert(
-            doc_id,
-            DocEntry {
-                rel: parsed.rel,
-                text: parsed.text,
-                tokens: parsed.tokens,
-                headings: parsed.headings,
-                outgoing: parsed.outgoing,
-            },
-        );
-    }
-
-    /// 증분 갱신용: `doc_id`가 항상 기존 최대값보다 크므로 push로 오름차순 유지.
+    /// 문서를 역색인·백링크 맵에 삽입한다 (`doc_id` 단조 증가 시 O(1) push).
     fn insert_parsed_sorted(&mut self, parsed: ParsedDoc) {
         let doc_id = self.next_id;
         self.next_id += 1;
@@ -722,7 +668,7 @@ impl SearchIndex {
                 };
                 if let Some(byte_pos) = found_byte {
                     let col_chars = line[..byte_pos].chars().count();
-                    let (preview, rel_col) = make_snippet(line, col_chars, q_char_len as usize);
+                    let (preview, rel_col) = make_snippet(line, col_chars);
                     hits.push(SearchHit {
                         rel: doc.rel.clone(),
                         line: (idx + 1) as u32,
@@ -1490,7 +1436,7 @@ fn normalize_rel_key(rel: &str) -> String {
         .replace('\\', "/")
 }
 
-fn make_snippet(line: &str, match_char_start: usize, _match_chars: usize) -> (String, usize) {
+fn make_snippet(line: &str, match_char_start: usize) -> (String, usize) {
     let chars: Vec<char> = line.chars().collect();
     if chars.len() <= MAX_SNIPPET_CHARS {
         return (line.to_string(), match_char_start);
@@ -1506,12 +1452,7 @@ fn make_snippet(line: &str, match_char_start: usize, _match_chars: usize) -> (St
 }
 
 fn rel_string(root: &Path, path: &Path) -> Result<String, ()> {
-    let rel = path.strip_prefix(root).map_err(|_| ())?;
-    Ok(rel
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect::<Vec<_>>()
-        .join("/"))
+    crate::paths::rel_slash(root, path).ok_or(())
 }
 
 #[derive(Default)]

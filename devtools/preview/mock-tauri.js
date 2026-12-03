@@ -28,7 +28,7 @@
       { name: 'README.md', rel: 'README.md', dir: false, title: 'README' },
     ],
   };
-  const handlers = {};
+  const handlers = new Map();
   let docId = 0;
   let nextDocId = 0;
   let activeId = null;
@@ -101,7 +101,11 @@
     }
     return body.innerHTML;
   }
-  const emit = (event, payload) => handlers[event] && handlers[event]({ payload });
+  const emit = (event, payload) => {
+    const set = handlers.get(event);
+    if (!set) return;
+    for (const cb of [...set]) cb({ payload });
+  };
 
   function folderRequest(folder) {
     const requestId = ++requestSeq;
@@ -154,7 +158,7 @@
         return {
           localBase: `${location.origin}/mdlocal`, platform: params.get('platform') || 'macos',
           pending: params.get('empty') ? [] : [{ requestId: 1, name: 'architecture.md', folder: false }],
-          selftest: false, p2Case: null, recoveries: [],
+          selftest: false, p2Case: null, p11Case: null, recoveries: [],
         };
       case 'open_doc':
         if (slowStartup) await new Promise((resolve) => setTimeout(resolve, 4000));
@@ -363,12 +367,29 @@
         openRequests.set(requestId, rel);
         return { requestId, name: rel.split('/').at(-1), folder: false };
       }
+      case 'paste_image':
+        throw { code: 'ClipboardUnavailable', message: '미리보기에서는 클립보드 이미지 붙여넣기를 지원하지 않습니다' };
+      case 'recover_doc':
+        return { id: `preview/${disk?.name || 'doc.md'}`, name: disk?.name || 'doc.md', date: '2026-12-04' };
+      case 'resolve_conflict': {
+        if (!disk) throw { code: 'NotFound', message: '열린 문서가 없습니다' };
+        if (args.choice === 'takeDisk' || args.choice === 'keepMine') {
+          docVersion++;
+          saveVersion();
+        }
+        return {
+          docId: disk.docId, diskHash: disk.diskHash, text: disk.text, textInfo: disk.textInfo,
+          diff: args.choice === 'showDiff' ? '--- 디스크본\n+++ 편집본\n' : null,
+          version: docVersion,
+        };
+      }
       case 'allow_remote_images':
         return { base: `${location.origin}/mdlocal/r-preview/${args.docId}/` };
       case 'mark_edited':
       case 'print_doc':
       case 'set_native_menu_state':
       case 'open_external':
+      case 'debug_report':
         return null;
       case 'pick_open':
         openRequests.set(++requestSeq, 'docs/architecture.md');
@@ -382,7 +403,12 @@
         return null;
     }
   }
-  async function listen(event, cb) { handlers[event] = cb; return () => {}; }
+  async function listen(event, cb) {
+    let set = handlers.get(event);
+    if (!set) { set = new Set(); handlers.set(event, set); }
+    set.add(cb);
+    return () => set.delete(cb);
+  }
   let maximized = false;
   const win = {
     show: async () => {},

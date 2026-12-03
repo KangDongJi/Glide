@@ -51,10 +51,10 @@ fn main() {
         .manage(watcher::WatchState::default())
         .manage(search::SearchState::default())
         .on_menu_event(native_menu::on_event)
-        // 원격 이미지 프록시(네트워크)가 화면을 막지 않도록 비동기로 등록하고 별도 스레드에서 처리한다
+        // 원격 이미지 프록시(네트워크)가 화면을 막지 않도록 비동기 블로킹 풀에서 처리한다
         .register_asynchronous_uri_scheme_protocol("mdlocal", |ctx, req, responder| {
             let app = ctx.app_handle().clone();
-            std::thread::spawn(move || responder.respond(protocol::handle(&app, req)));
+            tauri::async_runtime::spawn_blocking(move || responder.respond(protocol::handle(&app, req)));
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_ready,

@@ -207,6 +207,7 @@ const AgentTools = (() => {
   function refresh(forceTimeline = false) {
     if (!list) return;
     const d = state.doc;
+    const dialogOpen = !!$('#timelineDialog')?.open;
     if (d !== loadedDoc) {
       loadedDoc = d;
       loadedVersion = -1;
@@ -215,10 +216,11 @@ const AgentTools = (() => {
       listRequest++;
       diffRequest++;
       hideUndo();
+      diff.textContent = '';
       diff.hidden = true;
       renderEntries();
     }
-    if (d && (forceTimeline || d.version !== loadedVersion)) {
+    if (d && (forceTimeline || (dialogOpen && d.version !== loadedVersion))) {
       loadedVersion = d.version;
       void reload(d);
     }
@@ -268,11 +270,18 @@ const AgentTools = (() => {
     toast.append(message, undoButton);
     document.body.append(toast);
     for (const type of ['click','keydown']) $('#docBody').addEventListener(type, checkboxEvent);
+    $('#timelineDialog')?.addEventListener('close', () => {
+      diffRequest++;
+      diff.textContent = '';
+      diff.hidden = true;
+    });
     renderEntries();
     refresh();
     await listen('doc://timeline', ({payload}) => {
       const d = state.doc;
-      if (d?.docId === payload.docId) void reload(d);
+      if (d?.docId !== payload.docId) return;
+      if ($('#timelineDialog')?.open) void reload(d);
+      else loadedVersion = -1;
     });
   }
 

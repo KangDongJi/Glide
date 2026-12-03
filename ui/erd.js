@@ -271,7 +271,7 @@ const Erd = (() => {
 
     function applyHighlight(tableId) {
       if (!svgEl) return;
-      const m = evaluateMapping();
+      const m = erdState.mapping?.ok ? erdState.mapping : evaluateMapping();
       if (!m.ok || !tableId) {
         clearHighlightClasses(svgEl);
         return;
@@ -484,18 +484,21 @@ const Erd = (() => {
       renderSummary();
     }
 
-    // SVG 엔티티 클릭 시 선택·연관 강조, 빈 공간 클릭 시 해제
+    // SVG 엔티티 클릭 시 선택·연관 강조, 빈 공간 클릭 시 해제 (재렌더 시 이전 리스너 해제)
+    card._erdAbort?.abort();
+    const ac = new AbortController();
+    card._erdAbort = ac;
     if (svgEl) {
       for (const [id, g] of (erdState.mapping?.entityMap?.entries() || [])) {
         g.classList.add('erd-entity-node');
         g.addEventListener('click', (e) => {
           e.stopPropagation();
           selectTable(erdState.selectedId === id ? null : id);
-        });
+        }, { signal: ac.signal });
       }
       stage.addEventListener('click', (e) => {
         if (!e.target.closest('.erd-entity-node')) selectTable(null);
-      });
+      }, { signal: ac.signal });
     }
 
     filterInput.oninput = renderList;
@@ -506,15 +509,19 @@ const Erd = (() => {
 
   /** 오류 발생 시 모델·선택·목록·상세를 모두 초기화한다 (SPEC §4.7) */
   function resetOnError(card) {
+    card._erdAbort?.abort();
+    card._erdAbort = null;
     card._erd = null;
     card._erdModel = null;
     card._erdSelect = null;
     card._erdPanTo = null;
     const side = card.querySelector('.erd-side');
     if (side) {
+      const filter = side.querySelector('.erd-filter');
       const list = side.querySelector('.erd-tables');
       const detail = side.querySelector('.erd-detail');
       const summary = side.querySelector('.erd-summary');
+      if (filter) filter.oninput = null;
       if (list) list.replaceChildren();
       if (detail) detail.replaceChildren();
       if (summary) summary.textContent = '오류';

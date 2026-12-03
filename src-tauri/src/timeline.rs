@@ -51,14 +51,14 @@ pub struct TimelineEvent {
 }
 
 impl Timeline {
-    pub fn opened(doc_id: u64, hash: &str, text: &str, bytes: usize) -> Self {
+    pub fn opened(doc_id: u64, hash: &str, text: impl Into<Arc<str>>, bytes: usize) -> Self {
         let mut timeline = Self::default();
         timeline.record(doc_id, Source::Open, hash, text, bytes, Instant::now(), false);
         timeline
     }
 
     pub fn record(
-        &mut self, doc_id: u64, source: Source, hash: &str, text: &str, bytes: usize,
+        &mut self, doc_id: u64, source: Source, hash: &str, text: impl Into<Arc<str>>, bytes: usize,
         now: Instant, writing: bool,
     ) -> Option<TimelineEvent> {
         if bytes > MAX_DOCUMENT_BYTES {
@@ -70,6 +70,7 @@ impl Timeline {
         if last.is_some_and(|last| last.entry.disk_hash == hash) {
             return None;
         }
+        let text: Arc<str> = text.into();
         let replaced = source == Source::External
             && last.is_some_and(|last| last.entry.source == Source::External)
             && (writing || self.last_external.is_some_and(|last| now.saturating_duration_since(last) <= Duration::from_secs(5)));
@@ -80,14 +81,14 @@ impl Timeline {
             self.next_seq
         };
         let (added, removed) = self.entries.last().map_or((0, 0), |previous| {
-            edit::line_changes(&previous.text, text)
+            edit::line_changes(&previous.text, &text)
         });
         self.last_external = (source == Source::External).then_some(now);
         let entry = Entry {
             seq, at: chrono::Utc::now().timestamp_millis(),
             source, disk_hash: hash.to_owned(), added, removed,
         };
-        self.entries.push(Snapshot { entry: entry.clone(), text: Arc::from(text) });
+        self.entries.push(Snapshot { entry: entry.clone(), text });
         let mut total = self.entries.iter().map(|item| item.text.len()).sum::<usize>();
         while self.entries.len() > 1 && (self.entries.len() > MAX_ENTRIES || total > MAX_BYTES) {
             let oldest = usize::from(self.entries.len() > 2 && self.entries[0].entry.source == Source::Open);
@@ -103,27 +104,36 @@ impl Timeline {
     }
 }
 
-/// 모든 탭의 기록 상한을 적용한다. 가능하면 각 탭의 최신 항목은 유지한다.
+/// 모든 탭의 기록 상한을 적용한다. AppState 락을 잡은 채 개별 타임라인 락을 기다리지 않으며,
+/// 가능하면 각 탭의 최신 항목과 활성 탭의 최신 항목을 우선 유지한다.
 pub fn trim_all(state: &AppState) {
-    let inner = state.0.lock().unwrap();
-    let timelines: Vec<_> = inner.docs.values().map(|doc| &doc.timeline).collect();
+    let timelines: Vec<(bool, Arc<Mutex<Timeline>>)> = {
+        let inner = state.0.lock().unwrap();
+        let active = inner.active_doc;
+        inner.docs.iter().map(|(&id, doc)| (active == Some(id), doc.timeline.clone())).collect()
+    };
+    trim_timelines(&timelines, MAX_TOTAL_BYTES);
+}
+
+fn trim_timelines(timelines: &[(bool, Arc<Mutex<Timeline>>)], limit: usize) {
     let mut entries = Vec::new();
     let mut total = 0;
-    for (index, timeline) in timelines.iter().enumerate() {
+    for (index, (is_active, timeline)) in timelines.iter().enumerate() {
         let timeline = timeline.lock().unwrap();
         let count = timeline.entries.len();
         for (position, snapshot) in timeline.entries.iter().enumerate() {
             total += snapshot.text.len();
-            entries.push((position + 1 == count, snapshot.entry.at, index, snapshot.entry.seq));
+            let is_latest = position + 1 == count;
+            entries.push((is_latest, *is_active && is_latest, snapshot.entry.at, index, snapshot.entry.seq));
         }
     }
-    if total <= MAX_TOTAL_BYTES { return; }
+    if total <= limit { return; }
     entries.sort_unstable();
-    for (_, _, index, seq) in entries {
-        let mut timeline = timelines[index].lock().unwrap();
+    for (_, _, _, index, seq) in entries {
+        let mut timeline = timelines[index].1.lock().unwrap();
         if let Some(position) = timeline.entries.iter().position(|item| item.entry.seq == seq) {
             total = total.saturating_sub(timeline.entries.remove(position).text.len());
-            if total <= MAX_TOTAL_BYTES { break; }
+            if total <= limit { break; }
         }
     }
 }
@@ -222,5 +232,17 @@ mod tests {
         assert_eq!(timeline.entries.last().unwrap().entry.disk_hash, format!("save-{}", MAX_ENTRIES - 1));
         timeline.record(1, Source::External, "large", "", MAX_DOCUMENT_BYTES + 1, now, false);
         assert!(timeline.entries.is_empty());
+    }
+
+    #[test]
+    fn global_trim_preserves_active_tab_latest_entry() {
+        let active = Arc::new(Mutex::new(Timeline::opened(1, "h1", "1234567890", 10)));
+        let background = Arc::new(Mutex::new(Timeline::opened(2, "h2", "abcdefghij", 10)));
+        // 활성 탭이 배경 탭보다 오래된 시각이어도 최신 항목은 배경 탭보다 우선 유지되어야 한다.
+        active.lock().unwrap().entries[0].entry.at = 100;
+        background.lock().unwrap().entries[0].entry.at = 200;
+        trim_timelines(&[(true, active.clone()), (false, background.clone())], 12);
+        assert_eq!(active.lock().unwrap().entries.len(), 1);
+        assert!(background.lock().unwrap().entries.is_empty());
     }
 }

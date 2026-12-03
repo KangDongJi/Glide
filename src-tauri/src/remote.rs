@@ -158,12 +158,15 @@ fn looks_like_svg(bytes: &[u8]) -> bool {
 
 /// 원격 이미지를 받아 (MIME, 바이트)를 돌려준다. 네트워크를 쓰므로 블로킹 스레드에서 호출한다.
 pub fn fetch_image(raw: &str) -> Result<(&'static str, Vec<u8>), RemoteError> {
-    let agent = ureq::AgentBuilder::new()
-        .resolver(checked_resolve)
-        .redirects(0)
-        .timeout(TIMEOUT)
-        .user_agent("md-viewer")
-        .build();
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    let agent = AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .resolver(checked_resolve)
+            .redirects(0)
+            .timeout(TIMEOUT)
+            .user_agent("md-viewer")
+            .build()
+    });
     let mut current = validate_url(raw)?;
     for _ in 0..=MAX_REDIRECTS {
         let result = agent.get(current.as_str()).set("Accept", "image/*").call();

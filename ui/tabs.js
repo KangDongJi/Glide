@@ -16,7 +16,7 @@ const Tabs = (() => {
   const find = id => documents.find(doc => doc.docId === id);
   const unsaved = doc => Editing.dirty(doc) || !!doc.conflict || !!doc.confirmOverwrite;
   const clean = doc => !unsaved(doc) && !doc.saving && !doc.taskToggle && !doc.modeChanging && !doc.pastes?.size;
-  const name = doc => doc.name.replace(/\\.(?:md|markdown)$/i, '');
+  const name = doc => doc.name.replace(/\.(?:md|markdown)$/i, '');
 
   function slot(newTab = false) {
     const active = state.doc;
@@ -51,6 +51,10 @@ const Tabs = (() => {
 
   function remove(doc, rememberClosed = true) {
     documents = documents.filter(item => item !== doc);
+    if (doc.editorState) {
+      Editor.detachIfState(doc.editorState);
+      doc.editorState = null;
+    }
     if (rememberClosed && !doc.missing) {
       closed = [doc.rel, ...closed.filter(rel => rel !== doc.rel)].slice(0, 10);
     }
@@ -202,9 +206,9 @@ const Tabs = (() => {
     doc.externalBadge = true;
     if (conflict || unsaved(doc) || doc.saving) {
       doc.version = ch.version;
-      doc.conflict = ch;
+      doc.conflict = { version: ch.version, diskHash: ch.diskHash };
     } else {
-      doc.pendingExternal = ch;
+      doc.pendingExternal = { version: ch.version, modifiedAt: ch.modifiedAt };
       doc.html = null;
       doc.frontmatter = null;
     }
@@ -226,7 +230,7 @@ const Tabs = (() => {
       ['다른 탭 닫기', () => close(documents.filter(item => item !== doc)), documents.length === 1],
       ['오른쪽 탭 닫기', () => close(documents.slice(index + 1)), index === documents.length - 1],
       ['상대 경로 복사', () => navigator.clipboard.writeText(doc.rel)],
-      [state.platform === 'macos' ? 'Finder에서 보기' : '탐색기에서 보기', () => invoke('reveal_path', {rel:doc.rel}), doc.missing],
+      [state.platform === 'macos' ? 'Finder에서 보기' : '파일 탐색기에서 보기', () => invoke('reveal_path', {rel:doc.rel}), doc.missing],
     ];
     popup.replaceChildren(...items.map(([label, run, disabled]) => {
       const item = document.createElement('button');
@@ -332,7 +336,7 @@ const Tabs = (() => {
   }
 
   function keydown(e) {
-    if (modalOpen() || e.altKey || e.isComposing) return;
+    if (modalOpen() || e.altKey || e.isComposing || e.keyCode === 229) return;
     const key = e.key.toLowerCase();
     let run;
     if (e.ctrlKey && !e.metaKey && key === 'tab' && documents.length > 1) {
@@ -367,7 +371,7 @@ const Tabs = (() => {
   }
 
   return {init, restore, setAutoOpen, openCreated, isAutoOpen:()=>autoOpen, contains, find, slot, opened, reset, render, savedAs, confirmAll, backgroundChange, flag,
-    closeActive, saveSession, getRoot:() => rootGen, setRoot:gen => {rootGen=gen;},
+    closeActive, saveSession, getRoot:() => rootGen,
     all:() => documents.slice(), activate, reopen,
     suspendSession:() => {pauseSession++;}, resumeSession:() => {pauseSession--;}, prepare};
 })();

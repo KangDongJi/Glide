@@ -22,10 +22,17 @@ const Editor = (() => {
   }
   function dispose() {
     view?.destroy();
-    view = area = null;
+    view = area = numbers = null;
+    previous = '';
     fallbackLines = [];
     pending.clear();
     host.replaceChildren();
+  }
+  function detachIfState(saved) {
+    if (view && saved?.state && view.state === saved.state) {
+      view.setState(createState(''));
+      previous = '';
+    }
   }
   function createState(text) {
     const { EditorView, basicSetup } = api;
@@ -56,14 +63,15 @@ const Editor = (() => {
   }
   function setValue(text, saved = null) {
     pending.clear();
-    previous = saved?.text ?? text;
+    const initial = saved?.text ?? text;
     if (api) {
       if (!view) {
         dispose();
         view = new api.EditorView({parent:host});
         view.scrollDOM.addEventListener('scroll', scrolled);
       }
-      const next = saved?.state ?? createState(previous);
+      previous = initial;
+      const next = saved?.state ?? createState(initial);
       view.setState(next);
       view.scrollDOM.scrollTop = saved?.scroll ?? 0;
       view.scrollDOM.scrollLeft = saved?.left ?? 0;
@@ -75,6 +83,7 @@ const Editor = (() => {
       });
     } else {
       dispose();
+      previous = initial;
       numbers = document.createElement('pre');
       numbers.className = 'line-numbers';
       numbers.setAttribute('aria-hidden', 'true');
@@ -82,7 +91,7 @@ const Editor = (() => {
       area.setAttribute('aria-label', 'Markdown 편집기');
       area.wrap = 'off';
       area.spellcheck = false;
-      area.value = previous;
+      area.value = initial;
       host.append(numbers, area);
       const style = getComputedStyle(area);
       fallbackLineHeight = Number.parseFloat(style.lineHeight);
@@ -202,7 +211,7 @@ const Editor = (() => {
     view.dispatch({ effects:api.EditorView.scrollIntoView(pos,{y:'start',yMargin:0}), ...(cursor ? {selection:{anchor:pos}} : {}) });
     if (cursor) view.focus();
   }
-  return {init, load, dispose, setValue, getValue, snapshot,
+  return {init, load, dispose, detachIfState, setValue, getValue, snapshot,
     snapshotText:(saved, fallback) => saved?.state?.doc.toString() ?? saved?.text ?? fallback, insertAtCursor, bookmark, forget:m => pending.delete(m), valid:m => pending.has(m),
     getTopLine, getCursorLine, revealLine, replaceValue, scrollElement, visitSourceLines, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
     select:(a,b) => {

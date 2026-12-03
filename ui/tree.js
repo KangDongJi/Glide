@@ -10,12 +10,52 @@ const DocTree = (() => {
   let onOpen = () => {};
   let onToggleHidden = () => {};
   const collapsed = new Set();
+  const nodeByRel = new Map();
   const INDENT_BASE = 8, INDENT = 16;   // 행 들여쓰기(px)   // 접은 폴더 rel (기본: 모두 펼침)
 
   function init(opts) {
     onOpen = opts.onOpen;
     if (typeof opts.onToggleHidden === 'function') onToggleHidden = opts.onToggleHidden;
-    document.getElementById('tree').addEventListener('keydown', onKey);
+    const treeBox = document.getElementById('tree');
+    treeBox.addEventListener('keydown', (e) => {
+      const row = e.target.closest('.tree-row');
+      if (row && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) {
+        const node = nodeByRel.get(row.dataset.rel);
+        if (node) {
+          e.preventDefault();
+          const bounds = row.getBoundingClientRect();
+          showContextMenu(bounds.left, bounds.bottom, node);
+          return;
+        }
+      }
+      onKey(e);
+    });
+    treeBox.addEventListener('click', (e) => {
+      const row = e.target.closest('.tree-row');
+      if (!row) return;
+      const rel = row.dataset.rel;
+      const dir = !!row.dataset.dir;
+      focusRel = rel;
+      if (!dir && mod(e)) onOpen(rel, { newTab: true });
+      else activate(rel, dir);
+    });
+    treeBox.addEventListener('auxclick', (e) => {
+      if (e.button !== 1) return;
+      const row = e.target.closest('.tree-row');
+      if (!row || row.dataset.dir) return;
+      e.preventDefault();
+      onOpen(row.dataset.rel, { newTab: true });
+    });
+    treeBox.addEventListener('contextmenu', (e) => {
+      const row = e.target.closest('.tree-row');
+      if (!row) return;
+      const node = nodeByRel.get(row.dataset.rel);
+      if (!node) return;
+      e.preventDefault();
+      const bounds = row.getBoundingClientRect();
+      const keyboard = e.clientX === 0 && e.clientY === 0;
+      showContextMenu(keyboard ? bounds.left : e.clientX, keyboard ? bounds.bottom : e.clientY, node);
+    });
     $('#btnNewDoc').onclick = () => createDocument('');
     initWorkspaceMenu();
     const dialog = $('#createDocDialog');
@@ -110,13 +150,18 @@ const DocTree = (() => {
   }
 
   function setData(tree) {
-    if (data?.rootGen !== tree.rootGen && !$('#treeCtxMenu').hidden) closePopupMenu(true);
+    if (data?.rootGen !== tree.rootGen) {
+      collapsed.clear();
+      if (!$('#treeCtxMenu').hidden) closePopupMenu(true);
+    }
     data = tree;
     loadingRoot = null;
     render();
   }
   function setLoading(rootName) {
     if (!$('#treeCtxMenu').hidden) closePopupMenu(true);
+    collapsed.clear();
+    nodeByRel.clear();
     data = null;
     loadingRoot = rootName || '문서';
     render();
@@ -125,8 +170,27 @@ const DocTree = (() => {
     activeRel = rel || '';
     // 현재 문서의 상위 폴더는 자동으로 펼친다
     const parts = activeRel.split('/');
-    for (let i = 1; i < parts.length; i++) collapsed.delete(parts.slice(0, i).join('/'));
-    render();
+    let unfolded = false;
+    for (let i = 1; i < parts.length; i++) {
+      if (collapsed.delete(parts.slice(0, i).join('/'))) unfolded = true;
+    }
+    if (unfolded || !data) {
+      render();
+      return;
+    }
+    // 펼칠 폴더가 없으면 전체 DOM을 다시 만들지 않고 활성 표시만 제자리 갱신한다.
+    const box = document.getElementById('tree');
+    for (const prev of box.querySelectorAll('.tree-row.active')) {
+      prev.classList.remove('active');
+      prev.removeAttribute('aria-current');
+    }
+    if (activeRel) {
+      const next = visibleRows().find((r) => r.dataset.rel === activeRel);
+      if (next) {
+        next.classList.add('active');
+        next.setAttribute('aria-current', 'page');
+      }
+    }
   }
 
   let focusRel = null;   // 키보드 포커스가 있던 항목 (다시 그려도 유지)
@@ -136,6 +200,7 @@ const DocTree = (() => {
     const had = box.contains(document.activeElement);
     const head = document.getElementById('treeRoot');
     $('#btnNewDoc').disabled = !data;
+    nodeByRel.clear();
     box.replaceChildren();
     if (!data) {
       head.textContent = loadingRoot || '문서';
@@ -246,29 +311,8 @@ const DocTree = (() => {
         dot.setAttribute('aria-label', `상태: ${n.status}`);
         row.appendChild(dot);
       }
-      row.addEventListener('click', e => {
-        focusRel = n.rel;
-        if (!n.dir && mod(e)) onOpen(n.rel, {newTab:true});
-        else activate(n.rel, !!n.dir);
-      });
-      if (!n.dir) row.addEventListener('auxclick', e => {
-        if (e.button !== 1) return;
-        e.preventDefault();
-        onOpen(n.rel, {newTab:true});
-      });
+      nodeByRel.set(n.rel, n);
       row.setAttribute('aria-haspopup', 'menu');
-      row.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-        const bounds = row.getBoundingClientRect();
-        const keyboard = e.clientX === 0 && e.clientY === 0;
-        showContextMenu(keyboard ? bounds.left : e.clientX, keyboard ? bounds.bottom : e.clientY, n);
-      });
-      row.addEventListener('keydown', (e) => {
-        if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
-        e.preventDefault();
-        const bounds = row.getBoundingClientRect();
-        showContextMenu(bounds.left, bounds.bottom, n);
-      });
       li.appendChild(row);
       if (n.dir && open) li.appendChild(list(n.children, depth + 1));
       ul.appendChild(li);

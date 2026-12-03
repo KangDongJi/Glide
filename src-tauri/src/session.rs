@@ -66,7 +66,6 @@ struct SessionDisk {
     window: Option<WindowBounds>,
     sidebar_hidden: Option<bool>,
     right_hidden: Option<bool>,
-    right_tab: Option<String>,
     right_width: Option<u16>,
     side_width: Option<String>,
     doc_width: Option<String>,
@@ -100,7 +99,6 @@ pub struct SessionView {
     pub has_last_root: bool,
     pub sidebar_hidden: Option<bool>,
     pub right_hidden: Option<bool>,
-    pub right_tab: Option<String>,
     pub right_width: Option<u16>,
     pub side_width: Option<String>,
     pub doc_width: Option<String>,
@@ -117,7 +115,6 @@ pub struct SessionView {
 pub struct SessionPatch {
     pub sidebar_hidden: Option<bool>,
     pub right_hidden: Option<bool>,
-    pub right_tab: Option<String>,
     pub right_width: Option<u16>,
     pub side_width: Option<String>,
     pub doc_width: Option<String>,
@@ -251,7 +248,6 @@ pub fn session_load(app: AppHandle) -> SessionView {
             has_last_root: false,
             sidebar_hidden: None,
             right_hidden: None,
-            right_tab: None,
             right_width: None,
             side_width: None,
             doc_width: None,
@@ -294,8 +290,7 @@ pub fn session_load(app: AppHandle) -> SessionView {
         has_last_root,
         sidebar_hidden: disk.sidebar_hidden,
         right_hidden: disk.right_hidden,
-        right_tab: disk.right_tab,
-        right_width: disk.right_width,
+        right_width: disk.right_width.map(|n| n.clamp(80, 240)),
         side_width: disk.side_width,
         doc_width: disk.doc_width,
         theme: disk.theme,
@@ -344,26 +339,47 @@ fn save_tabs(disk: &mut SessionDisk, root: &Path, mut tabs: WorkspaceTabs) {
     disk.last_root_path = Some(key.clone());
     disk.last_doc_path = tabs.active.as_ref().map(|rel| root.join(rel).to_string_lossy().into_owned());
     if disk.tabs_by_root.len() >= MAX_RECENT_FILES && !disk.tabs_by_root.contains_key(&key) {
-        if let Some(old) = disk.tabs_by_root.keys().next().cloned() { disk.tabs_by_root.remove(&old); }
+        // 최근 작업 폴더 목록에 없거나 가장 오래된 루트의 탭 기록부터 제거한다.
+        let evict = disk
+            .tabs_by_root
+            .keys()
+            .filter(|k| *k != &key)
+            .max_by_key(|k| {
+                let rank = disk.recent.iter().position(|e| e.folder && &e.path == *k).unwrap_or(usize::MAX);
+                (rank, (*k).clone())
+            })
+            .cloned();
+        if let Some(old) = evict {
+            disk.tabs_by_root.remove(&old);
+        }
     }
     disk.tabs_by_root.insert(key, tabs);
+}
+
+fn valid_side_width(raw: &str) -> Option<String> {
+    let px: u16 = raw.trim().strip_suffix("px")?.parse().ok()?;
+    Some(format!("{}px", px.clamp(160, 340)))
 }
 
 fn apply_patch(disk: &mut SessionDisk, patch: SessionPatch) {
     if let Some(v) = patch.sidebar_hidden { disk.sidebar_hidden = Some(v); }
     if let Some(v) = patch.right_hidden { disk.right_hidden = Some(v); }
-    if let Some(v) = patch.right_tab { disk.right_tab = Some(v); }
-    if let Some(v) = patch.right_width.filter(|n| (80..=480).contains(n)) { disk.right_width = Some(v); }
-    if let Some(v) = patch.side_width { disk.side_width = Some(v); }
-    if let Some(v) = patch.doc_width { disk.doc_width = Some(v); }
-    if let Some(v) = patch.theme { disk.theme = Some(v); }
+    if let Some(v) = patch.right_width.filter(|n| (80..=240).contains(n)) { disk.right_width = Some(v); }
+    if let Some(v) = patch.side_width.as_deref().and_then(valid_side_width) { disk.side_width = Some(v); }
+    if let Some(v) = patch.doc_width.filter(|s| matches!(s.as_str(), "narrow" | "normal" | "wide")) {
+        disk.doc_width = Some(v);
+    }
+    if let Some(v) = patch.theme.filter(|s| matches!(s.as_str(), "system" | "light" | "dark")) {
+        disk.theme = Some(v);
+    }
     if let Some(v) = patch.editor { disk.editor = Some(v); }
     if let Some(v) = patch.auto_open_tabs { disk.auto_open_tabs = Some(v); }
     if let Some(v) = patch.show_hidden { disk.show_hidden = Some(v); }
     if let (Some(key), Some(anchor)) = (patch.anchor_key, patch.anchor) {
         if !key.is_empty() && key.len() <= 256 {
             if disk.anchors.len() >= MAX_SAVED_ANCHORS && !disk.anchors.contains_key(&key) {
-                if let Some(first_key) = disk.anchors.keys().next().cloned() {
+                let evict = disk.anchors.keys().min().cloned();
+                if let Some(first_key) = evict {
                     disk.anchors.remove(&first_key);
                 }
             }
@@ -399,9 +415,11 @@ pub fn session_open_recent(app: AppHandle, id: String) -> Result<OpenRequest, Cm
         (p, None)
     };
 
-    let state = app.state::<crate::state::AppState>();
-    let mut inner = state.0.lock().unwrap();
-    let req = inner.grant_open_with_root(target_path, explicit_root);
+    let req = {
+        let state = app.state::<crate::state::AppState>();
+        let mut inner = state.0.lock().unwrap();
+        inner.grant_open_with_root(target_path, explicit_root)
+    };
     let _ = open_queue::focus_main(&app);
     Ok(req)
 }
@@ -451,8 +469,7 @@ mod tests {
         apply_patch(&mut disk, SessionPatch {
             sidebar_hidden: Some(true),
             right_hidden: Some(false),
-            right_tab: Some("minimap".into()),
-            right_width: Some(310),
+            right_width: Some(210),
             side_width: Some("280px".into()),
             doc_width: Some("wide".into()),
             theme: Some("dark".into()),
@@ -465,8 +482,8 @@ mod tests {
         save_disk(&dir, &disk).unwrap();
         let loaded = load_disk(&dir);
         assert_eq!(loaded.sidebar_hidden, Some(true));
-        assert_eq!(loaded.right_tab.as_deref(), Some("minimap"));
-        assert_eq!(loaded.right_width, Some(310));
+        assert_eq!(loaded.right_width, Some(210));
+        assert_eq!(loaded.side_width.as_deref(), Some("280px"));
         assert!(matches!(loaded.editor, Some(crate::external_editor::Editor::Vscode)));
         assert_eq!(loaded.anchors.get("docs/a.md"), Some(&ScrollAnchor { line: 42, ratio: 0.35 }));
         let _ = fs::remove_dir_all(&dir);
