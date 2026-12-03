@@ -13,20 +13,21 @@ const Enhance = (() => {
   let diffIdx = -1;
   let tailFollow = false;
   let ignoringScroll = false;
-  let rightTab = 'toc'; // 'toc' | 'minimap'
-  // 미니맵 노출 여부: 햄버거 메뉴에서 켜고 끈다. 기기별 저장, 기본은 표시 (SPEC §3.3)
+  // 미니맵 노출 여부는 보기 메뉴에서 전환한다 (SPEC §3.3).
   let minimapEnabled = true;
   try { minimapEnabled = localStorage.getItem('mdv.minimap') !== 'off'; } catch {}
-  let rightManualHidden = false;
-  let rightWidth = 232;
-  const MIN_RIGHT_WIDTH = 180, MAX_RIGHT_WIDTH = 480;
+  let rightWidth = 180;
+  let mapScale = MINIMAP_SCALE;
+  const MIN_RIGHT_WIDTH = 80, MAX_RIGHT_WIDTH = 240;
   let minimapTimer = null;
+  let sourceMinimapRaf = 0;
   let spyRaf = 0;
   let arrivedEl = null;
   let arrivedTimer = null;
   let spyLockUntil = 0;
   let lockedHeading = null;
   let activeHeading = null;
+  let outlineOffsets = [];
 
   async function copyText(text, okMsg) {
     try {
@@ -530,31 +531,40 @@ const Enhance = (() => {
 
   /* ---------- 6. 미니맵 / 목차 우측 패널 (SPEC §3.3, §5.3) ---------- */
   function isRightVisible() {
-    const layout = document.getElementById('layout');
-    if (!layout) return false;
-    return !layout.matches('.no-right, .right-auto-hidden, .editing');
+    return $('#layout').classList.contains('has-minimap');
   }
 
-  function setRightHidden(hidden, isManual = false, persist = true) {
-    if (isManual) rightManualHidden = hidden;
-    syncRightPanel();
-    if (isManual && persist) P4.saveSession({ rightHidden: hidden });
+  function isSourceMinimapMode() {
+    return $('#layout').matches('.editing:not(.split-edit)');
+  }
+
+  function minimapScrollElement() {
+    return isSourceMinimapMode() ? Editor.scrollElement() : $('#content');
+  }
+
+  function scrollFromMinimap(content, top) {
+    if ($('#layout').classList.contains('split-edit')) Editing.claimPreviewScroll();
+    content.scrollTop = top;
+  }
+
+  function minimapAvailableWidth() {
+    const layout = $('#layout');
+    const workWidth = layout.classList.contains('split-edit') ? 780 : 346;
+    return layout.clientWidth - $('#sidebar').offsetWidth - workWidth;
   }
 
   function syncRightPanel() {
     const layout = document.getElementById('layout');
-    const btn = document.getElementById('btnRight');
-    const narrow = window.innerWidth < 900;
-    layout.classList.toggle('right-auto-hidden', narrow);
-    layout.classList.toggle('no-right', rightManualHidden);
-    btn.disabled = narrow || layout.classList.contains('editing');
-    btn.setAttribute('aria-expanded', String(isRightVisible()));
+    const visible = !!state.doc && minimapEnabled && minimapAvailableWidth() >= MIN_RIGHT_WIDTH;
+    layout.classList.toggle('no-right', !minimapEnabled);
+    layout.classList.toggle('has-minimap', visible);
+    if (isSourceMinimapMode() || !state.doc) closeOutline();
     if (isRightVisible()) scheduleRightRefresh();
     else clearMinimap();
   }
 
   function toggleRightPanel() {
-    setRightHidden(!rightManualHidden, true);
+    setMinimapEnabled(!minimapEnabled);
   }
 
   function setRightWidth(width, persist = false) {
@@ -569,27 +579,29 @@ const Enhance = (() => {
     const panel = document.getElementById('rightPanel');
     const layout = document.getElementById('layout');
     const sidebar = document.getElementById('sidebar');
-    const maxWidth = () => Math.min(MAX_RIGHT_WIDTH, layout.clientWidth - sidebar.offsetWidth - 320);
+    const maxWidth = () => Math.min(MAX_RIGHT_WIDTH, minimapAvailableWidth());
     let drag = null;
     handle.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || drag) return;
+      if (e.button !== 0 || layout.hasAttribute('data-resizing-panel')) return;
       e.preventDefault();
       handle.focus({ preventScroll: true });
       handle.setPointerCapture(e.pointerId);
       drag = { id: e.pointerId, x: e.clientX, start: panel.offsetWidth, preferred: rightWidth };
-      layout.classList.add('resizing-right');
+      layout.dataset.resizingPanel = 'right';
     });
+    const widthAt = (x) => Math.min(maxWidth(), drag.start + drag.x - x);
     window.addEventListener('pointermove', (e) => {
       if (drag?.id !== e.pointerId || (!drag.moved && drag.x === e.clientX)) return;
       drag.moved = true;
-      setRightWidth(Math.min(maxWidth(), drag.start + drag.x - e.clientX));
+      setRightWidth(widthAt(e.clientX));
     });
     function finish(e) {
       if (drag?.id !== e.pointerId) return;
-      const { moved, preferred } = drag;
+      if (e.type === 'pointerup') {
+        if (drag.moved || drag.x !== e.clientX) setRightWidth(widthAt(e.clientX), true);
+      } else if (drag.moved) setRightWidth(drag.preferred);
       drag = null;
-      layout.classList.remove('resizing-right');
-      if (moved) setRightWidth(e.type === 'pointerup' ? rightWidth : preferred, e.type === 'pointerup');
+      delete layout.dataset.resizingPanel;
     }
     window.addEventListener('pointerup', finish);
     window.addEventListener('pointercancel', finish);
@@ -602,6 +614,7 @@ const Enhance = (() => {
       if (width !== panel.offsetWidth) setRightWidth(width, true);
     });
     const resizeObserver = new ResizeObserver(() => {
+      syncRightPanel();
       if (!isRightVisible()) return;
       handle.setAttribute('aria-valuenow', String(panel.offsetWidth));
       handle.setAttribute('aria-valuemax', String(maxWidth()));
@@ -614,33 +627,7 @@ const Enhance = (() => {
   function setMinimapEnabled(on) {
     minimapEnabled = !!on;
     try { localStorage.setItem('mdv.minimap', minimapEnabled ? 'on' : 'off'); } catch {}
-    applyMinimapEnabled();
-  }
-  function applyMinimapEnabled() {
-    const tab = document.getElementById('tabMinimap');
-    if (tab) tab.hidden = !minimapEnabled;
-    if (!minimapEnabled && rightTab === 'minimap') setRightTab('toc');
-  }
-
-  function setRightTab(tab, persist = true) {
-    if (tab === 'minimap' && !minimapEnabled) tab = 'toc';   // 숨긴 미니맵은 세션 복원으로도 열지 않음
-    rightTab = tab;
-    document.getElementById('tabToc')?.setAttribute('aria-selected', String(tab === 'toc'));
-    document.getElementById('tabMinimap')?.setAttribute('aria-selected', String(tab === 'minimap'));
-    document.getElementById('tabLinks')?.setAttribute('aria-selected', String(tab === 'links'));
-    for (const button of document.querySelectorAll('.rp-tab')) {
-      button.tabIndex = button.getAttribute('aria-selected') === 'true' ? 0 : -1;
-    }
-    const tocEl = document.getElementById('tocPane');
-    const mmEl = document.getElementById('minimapPane');
-    const lkEl = document.getElementById('linksPane');
-    if (tocEl) tocEl.hidden = tab !== 'toc';
-    if (mmEl) mmEl.hidden = tab !== 'minimap';
-    if (lkEl) lkEl.hidden = tab !== 'links';
-    if (tab === 'minimap') renderMinimap();
-    else clearMinimap();
-    if (tab === 'links' && typeof P5 !== 'undefined') P5.onLinksTabActivated();
-    if (persist && typeof P4 !== 'undefined') P4.saveSession({ rightTab: tab });
+    syncRightPanel();
   }
 
   function setActiveTocHeading(targetHeading) {
@@ -659,7 +646,14 @@ const Enhance = (() => {
         l.removeAttribute('aria-current');
       }
     }
-    if (activeLink && isRightVisible() && rightTab === 'toc') {
+    const marks = [...$('#btnOutline').children];
+    const activeIndex = [...links].indexOf(activeLink);
+    const first = Math.max(0, Math.min(activeIndex - 6, marks.length - 14));
+    marks.forEach((mark, i) => {
+      mark.classList.toggle('active', i === activeIndex);
+      if (!isRightVisible()) mark.hidden = i < first || i >= first + 14;
+    });
+    if (activeLink && !toc.hidden) {
       try { activeLink.scrollIntoView({ block: 'nearest' }); } catch {}
     }
   }
@@ -712,16 +706,23 @@ const Enhance = (() => {
   }
 
   function renderToc() {
-    const toc = document.getElementById('tocPane');
+    const toc = $('#outlineList');
     const body = document.getElementById('docBody');
     if (!toc || !body) return;
+    const focusedId = toc.contains(document.activeElement) ? document.activeElement.dataset.targetId : null;
     toc.replaceChildren();
-    if (!state.doc) {
+    $('#btnOutline').replaceChildren();
+    $('#outlineRail').hidden = true;
+    if (!state.doc || isSourceMinimapMode()) {
+      outlineOffsets = [];
       activeHeading = null;
       return;
     }
     const headings = [...body.querySelectorAll('h1, h2, h3, h4')];
+    const bodyTop = body.getBoundingClientRect().top;
+    outlineOffsets = isRightVisible() ? headings.map((h) => h.getBoundingClientRect().top - bodyTop) : [];
     if (!headings.length) {
+      closeOutline();
       activeHeading = null;
       const p = document.createElement('p');
       p.className = 'muted side-empty';
@@ -729,6 +730,7 @@ const Enhance = (() => {
       toc.appendChild(p);
       return;
     }
+    $('#outlineRail').hidden = false;
     const ul = document.createElement('ul');
     ul.className = 'toc-list';
     for (const h of headings) {
@@ -744,12 +746,43 @@ const Enhance = (() => {
       btn.textContent = (clone.textContent || '').trim();
       btn.dataset.targetId = h.id || '';
       btn._heading = h;
-      btn.onclick = () => navigateToHeading(h);
+      btn.onclick = () => {
+        closeOutline();
+        $('#content').focus({ preventScroll: true });
+        navigateToHeading(h);
+      };
       li.appendChild(btn);
       ul.appendChild(li);
+      const mark = document.createElement('span');
+      mark.className = `outline-mark outline-l${lv}`;
+      mark.setAttribute('aria-hidden', 'true');
+      $('#btnOutline').appendChild(mark);
     }
     toc.appendChild(ul);
     updateTocSpy();
+    if (focusedId && !$('#tocPane').hidden) {
+      [...ul.querySelectorAll('button')].find((item) => item.dataset.targetId === focusedId)?.focus({ preventScroll: true });
+    }
+  }
+
+  let outlineTimer;
+  function closeOutline() {
+    clearTimeout(outlineTimer);
+    $('#tocPane').hidden = true;
+    $('#btnOutline').setAttribute('aria-expanded', 'false');
+  }
+
+  function openOutline(focus = false, pointerY = null) {
+    if ($('#outlineRail').hidden || modalOpen()) return;
+    clearTimeout(outlineTimer);
+    const popup = $('#tocPane');
+    const trigger = $('#btnOutline');
+    const rect = trigger.getBoundingClientRect();
+    popup.hidden = false;
+    popup.style.left = `${Math.max(8, rect.left - popup.offsetWidth)}px`;
+    popup.style.top = `${Math.max(8, Math.min(pointerY ?? rect.top, innerHeight - popup.offsetHeight - 8))}px`;
+    trigger.setAttribute('aria-expanded', 'true');
+    if (focus) (popup.querySelector('.active') || popup.querySelector('button'))?.focus();
   }
 
   function updateTocSpy() {
@@ -789,7 +822,7 @@ const Enhance = (() => {
   }
 
   function computeMinimapMetrics() {
-    const content = document.getElementById('content');
+    const content = minimapScrollElement();
     const surface = document.getElementById('minimapSurface') || document.getElementById('minimapPane');
     const mm = document.getElementById('minimapContent');
     if (!content || !surface || !mm) return null;
@@ -798,9 +831,12 @@ const Enhance = (() => {
     const maxScroll = Math.max(0, docH - viewH);
     const scrollRatio = maxScroll > 0 ? Math.min(1, Math.max(0, content.scrollTop / maxScroll)) : 0;
     const paneH = Math.max(1, surface.clientHeight);
+    const sourceScale = isSourceMinimapMode()
+      ? Math.min(MINIMAP_SCALE, Math.max(1, surface.clientWidth - MINIMAP_PAD * 2) / Math.max(1, content.clientWidth))
+      : null;
     const isDom = mm.classList.contains('minimap-dom');
     const rawH = mm.scrollHeight || 0;
-    const scaledH = isDom ? rawH * MINIMAP_SCALE : rawH;
+    const scaledH = sourceScale ? docH * sourceScale : isDom ? rawH * mapScale : rawH;
     const mapH = Math.max(1, scaledH + MINIMAP_PAD * 2);
     const visibleMapH = Math.min(mapH, paneH);
     const vpH = Math.min(visibleMapH, Math.max(24, Math.round((viewH / docH) * mapH)));
@@ -808,7 +844,59 @@ const Enhance = (() => {
     const mapOffset = scrollRatio * overflow;
     const trackH = Math.max(0, visibleMapH - vpH);
     const vpTop = scrollRatio * trackH;
-    return { docH, viewH, maxScroll, scrollRatio, paneH, mapH, visibleMapH, vpH, overflow, mapOffset, trackH, vpTop };
+    return { docH, viewH, maxScroll, scrollRatio, paneH, mapH, visibleMapH, vpH, overflow, mapOffset, trackH, vpTop, sourceScale };
+  }
+
+  function drawSourceMinimap(frame) {
+    const canvas = $('#minimapContent canvas');
+    if (!canvas) return;
+    const width = canvas.parentElement.clientWidth;
+    const height = Math.max(1, frame.paneH - MINIMAP_PAD * 2);
+    if (width <= 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    const pixelWidth = Math.ceil(width * dpr);
+    const pixelHeight = Math.ceil(height * dpr);
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const style = getComputedStyle(minimapScrollElement());
+    const size = Math.max(1, Number.parseFloat(style.fontSize) * frame.sourceScale);
+    const muted = style.getPropertyValue('--doc-text-secondary').trim();
+    const heading = style.getPropertyValue('--accent').trim();
+    ctx.font = `${size}px ${style.fontFamily}`;
+    ctx.textBaseline = 'top';
+    ctx.globalAlpha = .75;
+    const start = frame.mapOffset / frame.sourceScale;
+    const end = (frame.mapOffset + height) / frame.sourceScale;
+    const maxChars = Math.ceil(width / (size * .5)) + 8;
+    Editor.visitSourceLines(start, end, (text, y, blockHeight, lineHeight) => {
+      if (!text) return;
+      const rows = Math.max(1, Math.round(blockHeight / lineHeight));
+      const chars = Math.max(1, Math.ceil(text.length / rows));
+      ctx.fillStyle = /^ {0,3}#{1,6}\s/.test(text) ? heading : muted;
+      const first = Math.max(0, Math.floor((start - y) / lineHeight));
+      const last = Math.min(rows, Math.ceil((end - y) / lineHeight));
+      for (let row = first; row < last; row++) {
+        const textStart = row * chars;
+        const snippet = text.slice(textStart, textStart + Math.min(chars, maxChars)).replace(/\t/g, '    ');
+        ctx.fillText(snippet, 0, (y + row * lineHeight) * frame.sourceScale - frame.mapOffset);
+      }
+    });
+  }
+
+  function refreshSourceMinimap() {
+    if (sourceMinimapRaf || !isSourceMinimapMode() || !isRightVisible()) return;
+    sourceMinimapRaf = requestAnimationFrame(() => {
+      sourceMinimapRaf = 0;
+      if (isSourceMinimapMode()) updateMinimapViewport();
+    });
   }
 
   /** SPEC §3.3: 패널이 접혀 있거나 미니맵 탭이 아니면 아예 만들지 않는다. 1MB 초과는 간이 윤곽 */
@@ -816,13 +904,25 @@ const Enhance = (() => {
     const mm = document.getElementById('minimapContent');
     const body = document.getElementById('docBody');
     if (!mm || !body) return;
-    if (!state.doc || !isRightVisible() || rightTab !== 'minimap') {
+    if (!state.doc || !isRightVisible()) {
       clearMinimap();
+      return;
+    }
+    if (isSourceMinimapMode()) {
+      if (!mm.classList.contains('minimap-source') || !mm.firstChild) {
+        mm.className = 'minimap-content minimap-source';
+        mm.style.removeProperty('width');
+        mm.style.removeProperty('--map-scale');
+        mm.replaceChildren(document.createElement('canvas'));
+      }
+      updateMinimapViewport();
       return;
     }
     mm.replaceChildren();
     const docBytes = state.doc?.text ? state.doc.text.length : 0;
     if (docBytes > SIMPLE_MINIMAP_BYTES) {
+      mm.style.removeProperty('width');
+      mm.style.removeProperty('--map-scale');
       // 간이 미니맵: 블록 윤곽만 그림
       const frag = document.createDocumentFragment();
       for (const el of body.children) {
@@ -855,7 +955,11 @@ const Enhance = (() => {
     });
     clone.querySelectorAll('.sec-tools, .blk-actions, .table-bar').forEach((n) => n.remove());
 
-    mm.className = 'minimap-content minimap-dom';
+    const width = Math.max(1, body.clientWidth);
+    mapScale = Math.min(MINIMAP_SCALE, Math.max(1, $('#minimapSurface').clientWidth - MINIMAP_PAD * 2) / width);
+    mm.className = 'minimap-content minimap-dom doc';
+    mm.style.width = `${width}px`;
+    mm.style.setProperty('--map-scale', mapScale);
     mm.appendChild(clone);
     updateMinimapViewport();
   }
@@ -864,12 +968,24 @@ const Enhance = (() => {
   function updateMinimapViewport() {
     const vp = document.getElementById('minimapViewport');
     const track = document.getElementById('minimapTrack');
-    if (!vp || !state.doc || !isRightVisible() || rightTab !== 'minimap') return null;
+    if (!vp || !state.doc || !isRightVisible()) return null;
     const m = computeMinimapMetrics();
     if (!m) return null;
     vp.style.top = `${Math.round(m.vpTop)}px`;
     vp.style.height = `${Math.round(m.vpH)}px`;
-    if (track) track.style.transform = `translateY(${-Math.round(m.mapOffset)}px)`;
+    if (track) track.style.transform = m.sourceScale ? '' : `translateY(${-Math.round(m.mapOffset)}px)`;
+    if (m.sourceScale) {
+      drawSourceMinimap(m);
+      return m;
+    }
+    const rail = $('#outlineRail');
+    rail.style.setProperty('--rail-height', `${m.paneH}px`);
+    const scale = $('#minimapContent').classList.contains('minimap-dom') ? mapScale : m.mapH / m.docH;
+    [...$('#btnOutline').children].forEach((mark, i) => {
+      const y = MINIMAP_PAD + outlineOffsets[i] * scale - m.mapOffset;
+      mark.hidden = !Number.isFinite(y) || y < 3 || y > m.paneH - 3;
+      if (!mark.hidden) mark.style.top = `${Math.round(y)}px`;
+    });
     return m;
   }
 
@@ -877,9 +993,9 @@ const Enhance = (() => {
     clearTimeout(minimapTimer);
     // SPEC §5.3: 스크롤 앵커 복원 후 갱신 (레이아웃 점프 방지)
     minimapTimer = setTimeout(() => {
-      if (!isRightVisible()) { clearMinimap(); return; }
       renderToc();
-      if (rightTab === 'minimap') renderMinimap();
+      if (isRightVisible()) renderMinimap();
+      else clearMinimap();
     }, 60);
   }
 
@@ -939,25 +1055,37 @@ const Enhance = (() => {
   }
 
   function init() {
-    const btnRight = document.getElementById('btnRight');
-    if (btnRight) btnRight.onclick = toggleRightPanel;
-    const tabToc = document.getElementById('tabToc');
-    const tabMm = document.getElementById('tabMinimap');
-    const tabLinks = document.getElementById('tabLinks');
-    if (tabToc) tabToc.onclick = () => setRightTab('toc');
-    if (tabMm) tabMm.onclick = () => setRightTab('minimap');
-    applyMinimapEnabled();
-    if (tabLinks) tabLinks.onclick = () => setRightTab('links');
-    document.querySelector('#rightPanel [role="tablist"]').addEventListener('keydown', (e) => {
-      if (e.altKey || e.metaKey || e.ctrlKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-      const tabs = [...e.currentTarget.querySelectorAll('[role="tab"]:not([hidden])')];
-      const index = tabs.indexOf(e.target);
-      if (index < 0) return;
-      e.preventDefault();
-      const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 :
-        (index + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-      tabs[next].click();
-      tabs[next].focus();
+    const outline = $('#tocPane');
+    const outlineTrigger = $('#btnOutline');
+    const deferOutlineClose = (event) => {
+      if (event.pointerType !== 'mouse') return;
+      clearTimeout(outlineTimer);
+      outlineTimer = setTimeout(() => { if (!outline.contains(document.activeElement)) closeOutline(); }, 175);
+    };
+    outlineTrigger.addEventListener('pointerenter', (event) => {
+      if (event.pointerType === 'mouse') openOutline(false, event.clientY - 8);
+    });
+    outlineTrigger.addEventListener('pointerleave', deferOutlineClose);
+    outlineTrigger.onclick = (event) => openOutline(true, event.detail ? event.clientY - 8 : null);
+    outline.addEventListener('pointerenter', () => clearTimeout(outlineTimer));
+    outline.addEventListener('pointerleave', deferOutlineClose);
+    outline.addEventListener('focusout', (event) => {
+      if (!outline.contains(event.relatedTarget) && !outline.matches(':hover')) closeOutline();
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (!outline.contains(event.target) && !outlineTrigger.contains(event.target)) closeOutline();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (outline.hidden) return;
+      if (event.key === 'Escape' && (outline.contains(event.target) || event.target === outlineTrigger)) {
+        event.preventDefault(); closeOutline(); outlineTrigger.focus(); return;
+      }
+      if (!outline.contains(event.target) || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      const items = [...outline.querySelectorAll('.toc-link')];
+      const index = items.indexOf(event.target);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 :
+        (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      event.preventDefault(); items[next]?.focus();
     });
     initRightResize();
 
@@ -976,17 +1104,19 @@ const Enhance = (() => {
     if (mmSurface) {
       let dragging = false;
       let dragPointerId = null;
+      let dragTarget = null;
       let grabOffset = 0;
 
       const applyDrag = (clientY) => {
-        const content = document.getElementById('content');
+        const content = minimapScrollElement();
+        if (content !== dragTarget || !isRightVisible()) { endDrag(); return; }
         const m = computeMinimapMetrics();
         if (!content || !m || m.maxScroll <= 0) return;
         const rect = mmSurface.getBoundingClientRect();
         const curY = clientY - rect.top;
         const desiredVpTop = Math.min(m.trackH, Math.max(0, curY - grabOffset));
         const ratio = m.trackH > 0 ? desiredVpTop / m.trackH : 0;
-        content.scrollTop = ratio * m.maxScroll;
+        scrollFromMinimap(content, ratio * m.maxScroll);
         updateMinimapViewport();
       };
 
@@ -997,13 +1127,14 @@ const Enhance = (() => {
           try { if (mmSurface.hasPointerCapture?.(dragPointerId)) mmSurface.releasePointerCapture(dragPointerId); } catch {}
         }
         dragPointerId = null;
+        dragTarget = null;
         mmSurface.classList.remove('dragging');
         document.body.classList.remove('mm-dragging');
       };
 
       mmSurface.addEventListener('pointerdown', (e) => {
-        if (e.button !== undefined && e.button !== 0) return;
-        const content = document.getElementById('content');
+        if (dragging || (e.button !== undefined && e.button !== 0)) return;
+        const content = minimapScrollElement();
         const m = computeMinimapMetrics();
         if (!content || !m) return;
         e.preventDefault();
@@ -1017,8 +1148,8 @@ const Enhance = (() => {
         } else if (m.maxScroll > 0) {
           // 상자 밖 클릭: 누른 지점이 본문 뷰포트 가운데에 오도록 이동 후, 그 위치부터 연속 끌기
           const mapY = Math.min(m.mapH, Math.max(0, y + m.mapOffset));
-          const docY = (mapY / m.mapH) * m.docH;
-          content.scrollTop = Math.min(m.maxScroll, Math.max(0, docY - m.viewH / 2));
+          const docY = m.sourceScale ? (mapY - MINIMAP_PAD) / m.sourceScale : (mapY / m.mapH) * m.docH;
+          scrollFromMinimap(content, Math.min(m.maxScroll, Math.max(0, docY - m.viewH / 2)));
           const m2 = updateMinimapViewport() || computeMinimapMetrics();
           grabOffset = m2 ? Math.min(m2.vpH, Math.max(0, y - m2.vpTop)) : 0;
         } else {
@@ -1027,6 +1158,7 @@ const Enhance = (() => {
 
         dragging = true;
         dragPointerId = e.pointerId ?? null;
+        dragTarget = content;
         mmSurface.classList.add('dragging');
         document.body.classList.add('mm-dragging');
         if (dragPointerId !== null) {
@@ -1045,14 +1177,14 @@ const Enhance = (() => {
 
       // 휠·트랙패드: 미니맵 위에서 굴리면 본문이 같은 감각(관성 스크롤 포함)으로 스크롤
       mmSurface.addEventListener('wheel', (e) => {
-        const content = document.getElementById('content');
+        const content = minimapScrollElement();
         if (!content) return;
         e.preventDefault();
         let dy = e.deltaY;
         if (e.deltaMode === 1) dy *= 16;
         else if (e.deltaMode === 2) dy *= content.clientHeight;
         const maxScroll = Math.max(0, content.scrollHeight - content.clientHeight);
-        content.scrollTop = Math.min(maxScroll, Math.max(0, content.scrollTop + dy));
+        scrollFromMinimap(content, Math.min(maxScroll, Math.max(0, content.scrollTop + dy)));
         updateMinimapViewport();
       }, { passive: false });
     }
@@ -1079,6 +1211,7 @@ const Enhance = (() => {
 
     // 전역 단축키(F7, Cmd/Ctrl+Shift+\, Cmd/Ctrl+Shift+B)는 app.js의 캡처 단계 핸들러에서 일원화해 처리한다 (SPEC §7).
     window.addEventListener('resize', syncRightPanel);
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshSourceMinimap);
     syncRightPanel();
   }
 
@@ -1093,9 +1226,10 @@ const Enhance = (() => {
     setTailFollow,
     isTailFollow: () => tailFollow,
     toggleRightPanel,
-    setRightHidden,
-    setRightTab,
+    openOutline,
     setRightWidth,
+    refreshNavigation: scheduleRightRefresh,
+    refreshSourceMinimap,
     syncRightPanel,
     isRightVisible,
     navigateToHeading,

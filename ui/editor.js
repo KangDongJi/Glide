@@ -7,6 +7,9 @@ const Editor = (() => {
     return bundle;
   }
   let api, view, area, numbers, host, changed, scrolled;
+  let fallbackLineHeight;
+  let fallbackPaddingTop;
+  let fallbackLines = [];
   let pending = new Set();
   let previous = '';
 
@@ -19,6 +22,7 @@ const Editor = (() => {
   function dispose() {
     view?.destroy();
     view = area = null;
+    fallbackLines = [];
     pending.clear();
     host.replaceChildren();
   }
@@ -58,6 +62,9 @@ const Editor = (() => {
       area.spellcheck = false;
       area.value = text;
       host.append(numbers, area);
+      const style = getComputedStyle(area);
+      fallbackLineHeight = Number.parseFloat(style.lineHeight);
+      fallbackPaddingTop = Number.parseFloat(style.paddingTop);
       updateNumbers();
       area.addEventListener('input', fallbackChange);
       area.addEventListener('keydown', e => {
@@ -67,7 +74,8 @@ const Editor = (() => {
     }
   }
   function updateNumbers() {
-    numbers.textContent = Array.from({length:area.value.split('\n').length}, (_,i) => i + 1).join('\n');
+    fallbackLines = area.value.split('\n');
+    numbers.textContent = fallbackLines.map((_, i) => i + 1).join('\n');
   }
   function fallbackChange() {
     const value = area.value;
@@ -96,13 +104,39 @@ const Editor = (() => {
     return m;
   }
   function getTopLine() {
-    if (!view) return 1 + Math.floor(area.scrollTop / 22);
+    if (!view) return 1 + Math.floor(area.scrollTop / fallbackLineHeight);
     const block = view.lineBlockAtHeight(Math.max(0, view.scrollDOM.getBoundingClientRect().top - view.documentTop));
     return view.state.doc.lineAt(block.from).number;
   }
+  function scrollElement() { return view?.scrollDOM || area; }
+
+  // 미니맵에 들어오는 줄만 편집기 스크롤 좌표로 전달한다.
+  function visitSourceLines(top, bottom, visit) {
+    if (view) {
+      const doc = view.state.doc;
+      const origin = view.documentTop - view.scrollDOM.getBoundingClientRect().top + view.scrollDOM.scrollTop;
+      const lineHeight = Math.max(1, view.defaultLineHeight);
+      let block = view.lineBlockAtHeight(Math.max(0, top - origin));
+      while (origin + block.top < bottom) {
+        const line = doc.lineAt(block.from);
+        visit(line.text, origin + block.top, block.height, lineHeight);
+        if (block.to >= doc.length) break;
+        const next = view.lineBlockAt(block.to + 1);
+        if (next.to <= block.to) break;
+        block = next;
+      }
+    } else if (area) {
+      const first = Math.max(0, Math.floor((top - fallbackPaddingTop) / fallbackLineHeight));
+      const end = Math.min(fallbackLines.length, Math.ceil((bottom - fallbackPaddingTop) / fallbackLineHeight));
+      for (let i = first; i < end; i++) {
+        visit(fallbackLines[i], fallbackPaddingTop + i * fallbackLineHeight, fallbackLineHeight, fallbackLineHeight);
+      }
+    }
+  }
+
   function revealLine(line, cursor = false) {
     if (!view) {
-      area.scrollTop = (line - 1) * 22;
+      area.scrollTop = (line - 1) * fallbackLineHeight;
       if (cursor) {
         const offset = area.value.split('\n').slice(0,line-1).reduce((n,s) => n+s.length+1,0);
         area.setSelectionRange(offset,offset); area.focus();
@@ -114,6 +148,13 @@ const Editor = (() => {
     if (cursor) view.focus();
   }
   return {init, load, dispose, setValue, getValue, insertAtCursor, bookmark, forget:m => pending.delete(m), valid:m => pending.has(m),
-    getTopLine, revealLine, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
-    select:(a,b) => { area.focus(); area.setSelectionRange(a,b); }};
+    getTopLine, revealLine, scrollElement, visitSourceLines, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
+    select:(a,b) => {
+      if (view) {
+        view.dispatch({ selection:{anchor:a,head:b}, effects:api.EditorView.scrollIntoView(a,{y:'nearest'}) });
+      } else if (area) {
+        area.setSelectionRange(a,b);
+        revealLine(area.value.slice(0,a).split('\n').length);
+      }
+    }};
 })();

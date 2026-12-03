@@ -1,4 +1,4 @@
-//! 세션 저장·복원: 최근 파일 20개, 창 위치·크기, 패널 상태, 문서별 스크롤 앵커, 테마 (SPEC §8.2).
+//! 세션 저장·복원: 최근 파일과 작업 폴더, 창 위치·크기, 패널 상태, 문서별 스크롤 앵커, 테마 (SPEC §8.2).
 //!
 //! - 전체 파일 경로는 Rust의 `session.json`에만 보관하고, WebView에는 표시 이름과 불투명 ID만 전달한다.
 //! - 명시적 열기 요청(CLI·Finder·드롭)이 있으면 문서를 자동 복원하지 않고 패널·창 상태만 복원한다 (§8.1).
@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
 const MAX_RECENT_FILES: usize = 20;
+const MAX_RECENT_FOLDERS: usize = 8;
 const MAX_SAVED_ANCHORS: usize = 100;
 // 창 이벤트와 IPC가 같은 세션 파일을 부분 갱신할 때 서로의 필드를 덮어쓰지 않게 한다.
 static SESSION_WRITE: Mutex<()> = Mutex::new(());
@@ -70,12 +71,14 @@ pub struct RecentItem {
     pub id: String,
     pub name: String,
     pub folder: bool,
+    pub parent_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionView {
     pub recent: Vec<RecentItem>,
+    pub active_folder_id: Option<String>,
     pub has_last_doc: bool,
     pub has_last_root: bool,
     pub sidebar_hidden: Option<bool>,
@@ -163,7 +166,7 @@ pub fn save_window_bounds(app: &AppHandle, bounds: WindowBounds) {
     let _ = save_disk(&dir, &disk);
 }
 
-/// 문서 또는 폴더가 열렸을 때 최근 목록(최대 20개)과 마지막 세션을 기록한다.
+/// 문서 또는 폴더가 열렸을 때 최근 목록과 마지막 세션을 기록한다.
 pub fn record_opened(app: &AppHandle, path: &Path, root: Option<&Path>, folder: bool) {
     let Some(dir) = data_dir(app) else { return };
     let _guard = SESSION_WRITE.lock().unwrap();
@@ -174,11 +177,6 @@ pub fn record_opened(app: &AppHandle, path: &Path, root: Option<&Path>, folder: 
 
 fn record_opened_in(disk: &mut SessionDisk, path: &Path, root: Option<&Path>, folder: bool) {
     let path_str = path.to_string_lossy().into_owned();
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path_str.clone());
-    let id = id_for_path(path);
-    disk.recent.retain(|e| e.path != path_str);
-    disk.recent.insert(0, RecentEntry { id, path: path_str.clone(), name, folder });
-    disk.recent.truncate(MAX_RECENT_FILES);
     if folder {
         disk.last_root_path = Some(path_str);
         disk.last_doc_path = None;
@@ -186,16 +184,39 @@ fn record_opened_in(disk: &mut SessionDisk, path: &Path, root: Option<&Path>, fo
         disk.last_doc_path = Some(path_str);
         if let Some(r) = root {
             disk.last_root_path = Some(r.to_string_lossy().into_owned());
+            remember_recent(&mut disk.recent, r, true);
         }
     }
+    remember_recent(&mut disk.recent, path, folder);
+}
+
+fn remember_recent(recent: &mut Vec<RecentEntry>, path: &Path, folder: bool) {
+    let id = id_for_path(path);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| if folder { "최상위 폴더".into() } else { "문서".into() });
+    let path = path.to_string_lossy().into_owned();
+    recent.retain(|entry| entry.path != path);
+    recent.insert(0, RecentEntry { id, path, name, folder });
+    let limit = if folder { MAX_RECENT_FOLDERS } else { MAX_RECENT_FILES };
+    let mut count = 0;
+    recent.retain(|entry| {
+        if entry.folder != folder {
+            return true;
+        }
+        count += 1;
+        count <= limit
+    });
 }
 
 /// 세션 상태 조회 (JS → Rust). 전체 경로는 반환하지 않는다.
 #[tauri::command]
 pub fn session_load(app: AppHandle) -> SessionView {
+    let active_folder_id = app.state::<crate::state::AppState>().0.lock().unwrap()
+        .root.as_deref().map(id_for_path);
     let Some(dir) = data_dir(&app) else {
         return SessionView {
             recent: Vec::new(),
+            active_folder_id,
             has_last_doc: false,
             has_last_root: false,
             sidebar_hidden: None,
@@ -215,11 +236,23 @@ pub fn session_load(app: AppHandle) -> SessionView {
     let recent = disk
         .recent
         .into_iter()
-        .filter(|e| Path::new(&e.path).exists())
-        .map(|e| RecentItem { id: e.id, name: e.name, folder: e.folder })
+        .filter(|e| recent_path_available(Path::new(&e.path), e.folder))
+        .map(|e| {
+            let path = Path::new(&e.path);
+            let (name, parent_name) = if e.folder {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "최상위 폴더".into());
+                let parent_name = path.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned());
+                (name, parent_name)
+            } else {
+                (e.name, None)
+            };
+            RecentItem { id: e.id, name, folder: e.folder, parent_name }
+        })
         .collect();
     SessionView {
         recent,
+        active_folder_id,
         has_last_doc,
         has_last_root,
         sidebar_hidden: disk.sidebar_hidden,
@@ -232,6 +265,10 @@ pub fn session_load(app: AppHandle) -> SessionView {
         show_hidden: disk.show_hidden,
         anchors: disk.anchors,
     }
+}
+
+fn recent_path_available(path: &Path, folder: bool) -> bool {
+    if folder { path.is_dir() } else { path.is_file() }
 }
 
 /// UI 패널·테마·스크롤 앵커를 세션 파일에 반영한다 (SPEC §2.5, §8.2).
@@ -248,7 +285,7 @@ fn apply_patch(disk: &mut SessionDisk, patch: SessionPatch) {
     if let Some(v) = patch.sidebar_hidden { disk.sidebar_hidden = Some(v); }
     if let Some(v) = patch.right_hidden { disk.right_hidden = Some(v); }
     if let Some(v) = patch.right_tab { disk.right_tab = Some(v); }
-    if let Some(v) = patch.right_width.filter(|n| (180..=480).contains(n)) { disk.right_width = Some(v); }
+    if let Some(v) = patch.right_width.filter(|n| (80..=480).contains(n)) { disk.right_width = Some(v); }
     if let Some(v) = patch.side_width { disk.side_width = Some(v); }
     if let Some(v) = patch.doc_width { disk.doc_width = Some(v); }
     if let Some(v) = patch.theme { disk.theme = Some(v); }
@@ -286,8 +323,8 @@ pub fn session_open_recent(app: AppHandle, id: String) -> Result<OpenRequest, Cm
             .find(|e| e.id == id)
             .ok_or_else(|| CmdError::new("NotFound", "최근 목록에서 항목을 찾을 수 없습니다"))?;
         let p = PathBuf::from(&entry.path);
-        if !p.exists() {
-            return Err(CmdError::new("NotFound", "파일이 삭제되었거나 이동되었습니다"));
+        if !recent_path_available(&p, entry.folder) {
+            return Err(CmdError::new("NotFound", "파일이나 폴더가 삭제되었거나 이동되었습니다"));
         }
         (p, None)
     };
@@ -304,18 +341,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn recent_list_deduplicates_and_caps_at_20() {
+    fn recent_files_deduplicate_without_evicting_folders() {
         let mut disk = SessionDisk::default();
         for i in 0..25 {
             let p = PathBuf::from(format!("/ws/doc_{i}.md"));
             record_opened_in(&mut disk, &p, Some(Path::new("/ws")), false);
         }
-        assert_eq!(disk.recent.len(), 20);
+        assert_eq!(disk.recent.iter().filter(|e| !e.folder).count(), MAX_RECENT_FILES);
+        assert_eq!(disk.recent.iter().filter(|e| e.folder).count(), 1);
+        assert_eq!(disk.recent.iter().find(|e| e.folder).unwrap().name, "ws");
         assert_eq!(disk.recent[0].name, "doc_24.md");
         // 이미 있는 문서를 다시 열면 맨 앞으로 이동
         record_opened_in(&mut disk, Path::new("/ws/doc_10.md"), Some(Path::new("/ws")), false);
-        assert_eq!(disk.recent.len(), 20);
+        assert_eq!(disk.recent.iter().filter(|e| !e.folder).count(), MAX_RECENT_FILES);
         assert_eq!(disk.recent[0].name, "doc_10.md");
+    }
+
+    #[test]
+    fn recent_folders_keep_order_and_separate_limit() {
+        let mut disk = SessionDisk::default();
+        record_opened_in(&mut disk, Path::new("/ws/doc.md"), Some(Path::new("/ws")), false);
+        for i in 0..10 {
+            record_opened_in(&mut disk, Path::new(&format!("/root_{i}")), None, true);
+        }
+        assert_eq!(disk.recent.iter().filter(|e| e.folder).count(), MAX_RECENT_FOLDERS);
+        assert_eq!(disk.recent.iter().filter(|e| !e.folder).count(), 1);
+        assert_eq!(disk.recent[0].name, "root_9");
+        record_opened_in(&mut disk, Path::new("/root_4"), None, true);
+        assert_eq!(disk.recent[0].name, "root_4");
+        assert_eq!(disk.recent.iter().filter(|e| e.name == "root_4").count(), 1);
+        assert_eq!(disk.last_root_path.as_deref(), Some("/root_4"));
+        assert!(disk.last_doc_path.is_none());
     }
 
     #[test]

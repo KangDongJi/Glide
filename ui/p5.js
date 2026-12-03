@@ -488,7 +488,7 @@ const P5 = (() => {
 
   function onLinksUpdated() {
     if (state.doc?.rel) refreshBacklinks();
-    if (brokenState.checked || $('#tabLinks')?.getAttribute('aria-selected') === 'true') {
+    if (brokenState.checked || !$('#linksPane').hidden) {
       runBrokenLinksCheck();
     }
   }

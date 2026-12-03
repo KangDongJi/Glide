@@ -15,8 +15,9 @@ const DocTree = (() => {
   function init(opts) {
     onOpen = opts.onOpen;
     if (typeof opts.onToggleHidden === 'function') onToggleHidden = opts.onToggleHidden;
-    document.getElementById('treeFilter').addEventListener('input', render);
     document.getElementById('tree').addEventListener('keydown', onKey);
+    $('#btnNewDoc').onclick = () => createDocument('');
+    initWorkspaceMenu();
     const dialog = $('#createDocDialog');
     const input = $('#createDocName');
     $('#createDocCancel').onclick = () => dialog.close();
@@ -40,26 +41,66 @@ const DocTree = (() => {
       });
     });
     input.addEventListener('input', () => input.setCustomValidity(''));
-    const btnHidden = document.getElementById('btnHiddenDirs');
-    if (btnHidden) btnHidden.onclick = () => toggleShowHidden();
     let savedHidden = false;
     try { savedHidden = localStorage.getItem('mdv.showHidden') === '1'; } catch {}
     setShowHidden(savedHidden, savedHidden);
     initResize();
   }
 
+  function initWorkspaceMenu() {
+    const trigger = $('#btnWorkspaceMenu');
+    const menu = $('#workspaceMenu');
+    const pickFolder = $('#workspacePickFolder');
+    const toggleHidden = $('#workspaceToggleHidden');
+    function open(last = false) {
+      const { activeFolderId, recent } = P4.getSessionView();
+      pickFolder.querySelector('span').textContent = activeFolderId ? '폴더 바꾸기…' : '폴더 열기…';
+      pickFolder.querySelector('kbd').textContent = shortcutLabel('⇧O');
+      toggleHidden.querySelector('span').textContent = showHidden ? '숨김 폴더 숨기기' : '숨김 폴더 표시';
+      toggleHidden.querySelector('kbd').textContent = shortcutLabel('⇧.');
+      const folders = recent.filter((entry) => entry.folder);
+      const others = folders.filter((entry) => entry.id !== activeFolderId);
+      $('#workspaceRecentGroup').hidden = others.length === 0;
+      $('#workspaceRecentList').replaceChildren(...others.map((entry) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'app-menu-item workspace-recent-item';
+        button.setAttribute('role', 'menuitem');
+        button.tabIndex = -1;
+        const name = document.createElement('span');
+        name.textContent = entry.name;
+        button.append(name);
+        button.title = entry.name;
+        if (entry.parentName && folders.some((other) => other.id !== entry.id && other.name === entry.name)) {
+          const parent = document.createElement('span');
+          parent.className = 'workspace-recent-parent';
+          parent.textContent = entry.parentName;
+          button.append(parent);
+          button.title = `${entry.parentName} / ${entry.name}`;
+        }
+        button.onclick = () => { closePopupMenu(true); P4.openRecent(entry.id); };
+        return button;
+      }));
+      showPopupMenu(menu, trigger, { last });
+    }
+    trigger.onclick = () => { if (menu.hidden) open(); else closePopupMenu(true); };
+    trigger.onkeydown = (e) => {
+      if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+      e.preventDefault();
+      open(e.key === 'ArrowUp');
+    };
+    pickFolder.onclick = () => {
+      closePopupMenu(true);
+      invoke('pick_folder').catch((e) => setStatus(errText(e)));
+    };
+    toggleHidden.onclick = () => {
+      closePopupMenu(true);
+      toggleShowHidden();
+    };
+  }
+
   function setShowHidden(on, notify = true) {
     showHidden = !!on;
-    const btn = document.getElementById('btnHiddenDirs');
-    if (btn) {
-      btn.setAttribute('aria-pressed', String(showHidden));
-      btn.querySelector('use')?.setAttribute('href', showHidden ? '#i-eye' : '#i-eye-off');
-      const base = showHidden ? '숨김 폴더 숨기기' : '숨김 폴더 표시';
-      btn.setAttribute('aria-label', base);
-      btn.title = btn.dataset.shortcut && typeof shortcutLabel === 'function'
-        ? `${base} (${shortcutLabel(btn.dataset.shortcut)})`
-        : base;
-    }
     try { localStorage.setItem('mdv.showHidden', showHidden ? '1' : '0'); } catch {}
     if (notify) onToggleHidden(showHidden);
   }
@@ -88,18 +129,13 @@ const DocTree = (() => {
     render();
   }
 
-  function matches(node, q) {
-    if (!q) return true;
-    if (!node.dir) return node.name.toLowerCase().includes(q) || (node.title || '').toLowerCase().includes(q);
-    return node.children.some((c) => matches(c, q));
-  }
-
   let focusRel = null;   // 키보드 포커스가 있던 항목 (다시 그려도 유지)
 
   function render() {
     const box = document.getElementById('tree');
     const had = box.contains(document.activeElement);
     const head = document.getElementById('treeRoot');
+    $('#btnNewDoc').disabled = !data;
     box.replaceChildren();
     if (!data) {
       head.textContent = loadingRoot || '문서';
@@ -107,16 +143,16 @@ const DocTree = (() => {
       p.className = 'muted side-empty';
       p.textContent = loadingRoot ? '불러오는 중…' : '문서나 폴더를 열면 목록이 표시됩니다.';
       box.appendChild(p);
-      if (had) $('#treeFilter').focus();
+      if (had) $('#btnWorkspaceMenu').focus();
       return;
     }
     head.textContent = data.rootName || '문서';
-    const q = document.getElementById('treeFilter').value.trim().toLowerCase();
-    const ul = list(data.nodes, q, 0);
+    head.title = head.textContent;
+    const ul = list(data.nodes, 0);
     if (ul.childElementCount === 0) {
       const p = document.createElement('p');
       p.className = 'muted';
-      p.textContent = q ? '일치하는 문서가 없습니다' : 'Markdown 문서가 없습니다';
+      p.textContent = 'Markdown 문서가 없습니다';
       box.appendChild(p);
     } else box.appendChild(ul);
     if (data.truncated) {
@@ -131,7 +167,7 @@ const DocTree = (() => {
     if (target) {
       target.tabIndex = 0;
       if (had) target.focus();
-    } else if (had) $('#treeFilter').focus();
+    } else if (had) $('#btnWorkspaceMenu').focus();
   }
 
   function visibleRows() { return [...document.querySelectorAll('#tree .tree-row')]; }
@@ -171,14 +207,12 @@ const DocTree = (() => {
     e.preventDefault();
   }
 
-  function list(nodes, q, depth) {
+  function list(nodes, depth) {
     const ul = document.createElement('ul');
     ul.className = 'tree-list' + (depth > 0 ? ' nested' : '');
     ul.setAttribute('role', depth > 0 ? 'group' : 'tree');
     // 들여쓰기 안내선: 부모 폴더의 펼침 화살표 아래에 세로선
-    if (depth > 0) ul.style.setProperty('--guide', `${INDENT_BASE + (depth - 1) * INDENT + 6}px`);
     for (const n of nodes) {
-      if (!matches(n, q)) continue;
       const li = document.createElement('li');
       const row = document.createElement('div');
       row.className = 'tree-row' + (n.dir ? ' dir' : ' file') + (n.rel === activeRel ? ' active' : '');
@@ -187,7 +221,7 @@ const DocTree = (() => {
       row.dataset.rel = n.rel;
       row.dataset.dir = n.dir ? '1' : '';
       row.tabIndex = -1;
-      const open = n.dir && (q || !collapsed.has(n.rel));
+      const open = n.dir && !collapsed.has(n.rel);
       if (n.dir) row.setAttribute('aria-expanded', String(!!open));
       if (n.rel === activeRel) row.setAttribute('aria-current', 'page');
       const twisty = document.createElement('span');
@@ -195,7 +229,7 @@ const DocTree = (() => {
       if (n.dir) twisty.appendChild(icon('i-chevron', 'chev'));
       const label = document.createElement('span');
       label.className = 'label';
-      label.textContent = n.dir ? n.name : (n.title || n.name);
+      label.textContent = n.name;
       row.title = n.dir ? n.rel : `${n.title ? `${n.title}\n` : ''}${n.rel}${n.status ? `\n상태: ${n.status}` : ''}`;
       row.append(twisty, icon(n.dir ? (open ? 'i-folder-open' : 'i-folder') : 'i-file'), label);
       if (n.dir) {
@@ -227,7 +261,7 @@ const DocTree = (() => {
         showContextMenu(bounds.left, bounds.bottom, n);
       });
       li.appendChild(row);
-      if (n.dir && open) li.appendChild(list(n.children, q, depth + 1));
+      if (n.dir && open) li.appendChild(list(n.children, depth + 1));
       ul.appendChild(li);
     }
     return ul;
@@ -250,7 +284,6 @@ const DocTree = (() => {
   function showContextMenu(x, y, node) {
     const m = document.getElementById('treeCtxMenu');
     closePopupMenu();
-    const tree = data;
     focusRel = node.rel;
     const dirRel = node.dir ? node.rel : (node.rel.includes('/') ? node.rel.slice(0, node.rel.lastIndexOf('/')) : '');
     const revealLabel = state.platform === 'macos' ? 'Finder에서 보기' :
@@ -258,15 +291,7 @@ const DocTree = (() => {
     const items = [
       { label: revealLabel, action: () => invoke('reveal_path', { rel: node.rel }).catch((e) => setStatus(errText(e))) },
       { label: '상대 경로 복사', action: () => navigator.clipboard?.writeText(node.rel).then(() => setStatus(`상대 경로 복사: ${node.rel}`)).catch(() => {}) },
-      { label: '여기에 새 문서 만들기', action: () => {
-        createTarget = { dirRel, tree };
-        const input = $('#createDocName');
-        input.setCustomValidity('');
-        input.value = 'untitled.md';
-        $('#createDocDialog').showModal();
-        input.focus();
-        input.setSelectionRange(0, input.value.length - 3);
-      } },
+      { label: '여기에 새 문서 만들기', action: () => createDocument(dirRel) },
     ];
     m.replaceChildren();
     for (const it of items) {
@@ -283,11 +308,22 @@ const DocTree = (() => {
       const rows = visibleRows();
       const target = rows.find((r) => r.dataset.rel === node.rel);
       if (target) rows.forEach((r) => { r.tabIndex = r === target ? 0 : -1; });
-      (target || $('#treeFilter')).focus();
+      (target || $('#btnWorkspaceMenu')).focus();
     };
     m.style.left = `${Math.max(4, Math.min(x, window.innerWidth - 210))}px`;
     m.style.top = `${Math.max(4, Math.min(y, window.innerHeight - 130))}px`;
     showPopupMenu(m, null, { restore });
+  }
+
+  function createDocument(dirRel) {
+    if (!data) return;
+    createTarget = { dirRel, tree: data };
+    const input = $('#createDocName');
+    input.setCustomValidity('');
+    input.value = 'untitled.md';
+    $('#createDocDialog').showModal();
+    input.focus();
+    input.setSelectionRange(0, input.value.length - 3);
   }
 
   function allFiles() {
@@ -305,20 +341,50 @@ const DocTree = (() => {
   function initResize() {
     const handle = document.getElementById('sideResize');
     const layout = document.getElementById('layout');
+    const sidebar = $('#sidebar');
+    const sideMax = parseFloat(getComputedStyle(layout).getPropertyValue('--side-max'));
+    const maxWidth = () => Math.max(160, Math.min(sideMax, layout.clientWidth - 346));
+    const setWidth = (width, persist) => {
+      const css = `${Math.round(Math.min(maxWidth(), Math.max(160, width)))}px`;
+      layout.style.setProperty('--side-w', css);
+      if (!persist) return;
+      try { localStorage.setItem('mdv.sideWidth', css); } catch {}
+      P4.saveSession({ sideWidth: css });
+    };
+    handle.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      setWidth(sidebar.offsetWidth + (e.key === 'ArrowRight' ? 16 : -16), true);
+    });
+    const resizeObserver = new ResizeObserver(() => {
+      handle.setAttribute('aria-valuenow', String(sidebar.offsetWidth));
+      handle.setAttribute('aria-valuemax', String(maxWidth()));
+    });
+    resizeObserver.observe(sidebar);
+    resizeObserver.observe(layout);
     handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || layout.hasAttribute('data-resizing-panel')) return;
+      e.preventDefault();
+      handle.focus({ preventScroll: true });
       handle.setPointerCapture(e.pointerId);
-      const move = (ev) => {
-        const w = Math.min(480, Math.max(160, ev.clientX));
-        layout.style.setProperty('--side-w', `${w}px`);
-      };
-      const up = () => {
+      layout.dataset.resizingPanel = 'left';
+      const start = sidebar.offsetWidth - e.clientX;
+      const previous = layout.style.getPropertyValue('--side-w');
+      const move = (ev) => { if (ev.pointerId === e.pointerId) setWidth(ev.clientX + start, false); };
+      const end = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
         handle.removeEventListener('pointermove', move);
-        const w = layout.style.getPropertyValue('--side-w');
-        try { localStorage.setItem('mdv.sideWidth', w); } catch {}
-        if (typeof P4 !== 'undefined') P4.saveSession({ sideWidth: w });
+        handle.removeEventListener('pointerup', end);
+        handle.removeEventListener('pointercancel', end);
+        handle.removeEventListener('lostpointercapture', end);
+        delete layout.dataset.resizingPanel;
+        if (ev.type === 'pointerup' && ev.clientX !== e.clientX) setWidth(ev.clientX + start, true);
+        else layout.style.setProperty('--side-w', previous);
       };
       handle.addEventListener('pointermove', move);
-      handle.addEventListener('pointerup', up, { once: true });
+      handle.addEventListener('pointerup', end);
+      handle.addEventListener('pointercancel', end);
+      handle.addEventListener('lostpointercapture', end);
     });
     try {
       const w = localStorage.getItem('mdv.sideWidth');

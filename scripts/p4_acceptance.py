@@ -7,10 +7,10 @@
   ④ 문서 이동 히스토리(뒤로/앞으로) + 편집기 포커스 안 Cmd+[ 비충돌(CM6 들여쓰기 보존)
   ⑤ 복수 파일 열기 대기 목록: 다중 파일 CLI 전달 시 첫 파일 열림 + 나머지 사이드바 상단 대기 목록 표시
   ⑥ 세션 복원 및 우선순위: 인수 없이 재실행 시 마지막 문서·패널 상태 복원, 명시적 파일 인수 시 명시적 파일 우선 + 패널 상태 복원
-  ⑦ 상태 바 보강: 인코딩·개행·단어 수·읽기 시간·수정 시각·감시 상태 표시
+  ⑦ 상태 바: 인코딩·개행·단어 수·읽기 시간·수정 시각, 평상시 감시 문구와 문서 경로 숨김
   ⑧ 배포 설정 정합성(tauri.conf.json, docs/RELEASE.md) 및 CSS 하드코딩 색 0건
   ⑨ 대기 목록 항목은 미저장 확인 취소 시 유지, 열기 성공·실패 시 제거
-  ⑩ 네이티브 찾기 이벤트 및 우측 패널의 방향키 너비 조절·세션 복원
+  ⑩ 네이티브 찾기·정규식 및 우측 패널의 방향키 너비 조절·세션 복원
 """
 import atexit
 import json
@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 APP_BIN = ROOT / (
     "src-tauri/target/debug/md-viewer.exe"
     if os.name == "nt"
-    else "src-tauri/target/debug/bundle/macos/md-viewer.app/Contents/MacOS/md-viewer"
+    else "src-tauri/target/debug/bundle/macos/MarkGlide.app/Contents/MacOS/md-viewer"
 )
 REPORT = Path(tempfile.gettempdir()) / f"mdv-p4-report-{os.getpid()}.json"
 
@@ -249,9 +249,9 @@ graph LR
 
         sb = r1.get("statusbarText") or ""
         check(
-            "⑦ 상태 바 보강(인코딩·개행·단어 수·읽기 시간·수정 시각·감시 상태·상대 경로)",
+            "⑦ 상태 바 정보와 평상시 감시 문구·문서 경로 숨김",
             "UTF-8" in sb and "LF" in sb and "CRLF" not in sb and "단어" in sb
-            and "분" in sb and "수정 " in sb and "감시 중" in sb and "p4-main.md" in sb,
+            and "분" in sb and "수정 " in sb and "감시 중" not in sb and "p4-main.md" not in sb,
             repr(sb),
         )
 
@@ -282,9 +282,12 @@ graph LR
         native = r1.get("nativeUi") or {}
         native_width = native.get("chosenRightWidth", 0)
         check(
-            "⑩ 네이티브 찾기 이벤트·우측 패널 방향키 너비 조절·재시작 복원",
+            "⑩ 네이티브 찾기·정규식·우측 패널 방향키 너비 조절·재시작 복원",
             native.get("menuOpenedFind") is True
             and native.get("menuOpenedEditorFind") is True
+            and native.get("findRegexWorks") is True
+            and native.get("invalidRegexShown") is True
+            and native.get("editorRegexWorks") is True
             and native_width > native.get("widthBefore", 0) > 0
             and r2.get("rightWidth") == native_width,
             f"native={native} restoredWidth={r2.get('rightWidth')}",

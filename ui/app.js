@@ -1,10 +1,11 @@
-// md-viewer 뷰어와 편집 UI. npm 없이 window.__TAURI__ 사용 (withGlobalTauri).
+// MarkGlide 뷰어와 편집 UI. npm 없이 window.__TAURI__ 사용 (withGlobalTauri).
 'use strict';
 
 const T = window.__TAURI__;
 const invoke = T.core.invoke;
 const listen = T.event.listen;
 const $ = (s) => document.querySelector(s);
+const APP_NAME = document.title;
 
 const state = {
   localBase: '',
@@ -16,7 +17,7 @@ const state = {
   remoteImagesAllowed: false,
   cspViolations: [],
 };
-function modalOpen() { return !!$('dialog[open]'); }
+function modalOpen() { return !!$('dialog:modal'); }
 
 document.addEventListener('securitypolicyviolation', (e) => {
   state.cspViolations.push({
@@ -70,6 +71,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (k === 'k' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); if (typeof P4 !== 'undefined') P4.openQuickOpen(); }
+  else if (k === 'w' && !e.shiftKey && state.platform === 'windows') { e.preventDefault(); e.stopPropagation(); closeAppWindow(); }
   else if (k === 'f' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); if (typeof P4 !== 'undefined') P4.openWorkspaceSearch(); }
   else if (k === 'o' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); invoke('pick_folder'); }
   else if (k === 'o' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); invoke('pick_open'); }
@@ -82,8 +84,13 @@ document.addEventListener('keydown', (e) => {
   else if ((e.key === '.' || e.key === '>') && e.shiftKey) { e.preventDefault(); e.stopPropagation(); DocTree.toggleShowHidden(); }
 }, true);
 function setSidebarHidden(hidden, persist = true) {
+  if (hidden && !$('#workspaceMenu').hidden) {
+    closePopupMenu();
+    $('#btnSidebar').focus({ preventScroll: true });
+  }
   $('#layout').classList.toggle('no-side', !!hidden);
   $('#btnSidebar').setAttribute('aria-expanded', String(!hidden));
+  $('#btnSidebar use').setAttribute('href', hidden ? '#i-sidebar-closed' : '#i-sidebar');
   if (persist && typeof P4 !== 'undefined') P4.saveSession({ sidebarHidden: !!hidden });
 }
 function toggleSidebar() {
@@ -155,6 +162,7 @@ function applyTheme(t, persist = true) {
     if (typeof P4 !== 'undefined') P4.saveSession({ theme: t });
   }
   if (typeof Diagram !== 'undefined') Diagram.onThemeChange();
+  Enhance.refreshSourceMinimap();
 }
 function cycleTheme() {
   const cur = document.documentElement.dataset.theme || 'system';
@@ -180,7 +188,7 @@ function showPopupMenu(menu, trigger, { last = false, restore = () => trigger?.f
   openMenu = { menu, trigger, restore };
   menu.hidden = false;
   trigger?.setAttribute('aria-expanded', 'true');
-  menuItems(menu).at(last ? -1 : 0)?.focus();
+  menuItems(menu.querySelector('.menu-categories') || menu).at(last ? -1 : 0)?.focus();
 }
 
 document.addEventListener('pointerdown', (e) => {
@@ -196,9 +204,18 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') e.preventDefault();
     return;
   }
+  const categories = openMenu.menu.querySelector('.menu-categories');
+  const actions = openMenu.menu.querySelector('.menu-actions');
+  if (categories && e.key === 'ArrowRight' && categories.contains(e.target)) {
+    e.preventDefault(); menuItems(actions)[0]?.focus(); return;
+  }
+  if (categories && e.key === 'ArrowLeft' && actions.contains(e.target)) {
+    e.preventDefault(); categories.querySelector('[aria-expanded="true"]')?.focus(); return;
+  }
   if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
   e.preventDefault();
-  const items = menuItems(openMenu.menu);
+  const list = categories ? (categories.contains(e.target) ? categories : actions) : openMenu.menu;
+  const items = menuItems(list);
   const index = items.indexOf(document.activeElement);
   const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 :
     (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
@@ -211,58 +228,92 @@ function renderAppMenu() {
   const hasSec = hasDoc && !!Enhance.currentSectionHeading();
   const curWidth = document.documentElement.dataset.docWidth || 'normal';
   const curTheme = document.documentElement.dataset.theme || 'system';
-  const items = [
-    { label: '빠른 열기', kbd: shortcutLabel('K'), action: () => P4.openQuickOpen() },
-    { label: '워크스페이스 전체 검색', kbd: shortcutLabel('⇧F'), action: () => P4.openWorkspaceSearch() },
-    { label: '뒤로', kbd: state.platform === 'macos' ? '⌘[' : 'Alt+←', action: () => P4.goBack(), disabled: !P4.canGoBack() },
-    { label: '앞으로', kbd: state.platform === 'macos' ? '⌘]' : 'Alt+→', action: () => P4.goForward(), disabled: !P4.canGoForward() },
-    { sep: true },
-    { label: '파일 열기', kbd: shortcutLabel('O'), action: () => invoke('pick_open') },
-    { label: '폴더 열기', kbd: shortcutLabel('⇧O'), action: () => invoke('pick_folder') },
-    { label: '인쇄 / PDF 저장', kbd: shortcutLabel('P'), action: printDoc, disabled: !hasDoc },
-    { label: '단일 HTML로 내보내기', kbd: '', action: () => { if (typeof P5 !== 'undefined') P5.exportSingleHtml(); }, disabled: !hasDoc },
-    { sep: true },
-    { label: '사이드바 표시/숨기기', kbd: shortcutLabel('\\'), action: toggleSidebar },
-    { label: '우측 패널 (목차·미니맵)', kbd: shortcutLabel('⇧\\'), action: () => Enhance.toggleRightPanel(), disabled: $('#btnRight').disabled },
-    { label: Enhance.isMinimapEnabled() ? '미니맵 숨기기' : '미니맵 표시', kbd: '', action: () => Enhance.setMinimapEnabled(!Enhance.isMinimapEnabled()) },
-    { label: DocTree.isShowHidden() ? '숨김 폴더 숨기기' : '숨김 폴더 표시', kbd: shortcutLabel('⇧.'), action: () => DocTree.toggleShowHidden() },
-    { sep: true },
-    { label: `본문 폭 전환 (${DOC_WIDTH_LABEL[curWidth].replace('본문 폭: ', '')})`, kbd: shortcutLabel('⇧L'), action: cycleDocWidth },
-    { label: `테마 전환 (${THEME_LABEL[curTheme].replace('테마: ', '')})`, kbd: shortcutLabel('⇧D'), action: cycleTheme },
-    { label: Enhance.isTailFollow() ? '새 내용 따라가기 끄기' : '새 내용 따라가기', kbd: shortcutLabel('⇧B'), action: () => Enhance.setTailFollow(!Enhance.isTailFollow()), disabled: !hasDoc },
-    { label: Editing.isSync() ? '스크롤 연동 끄기' : '스크롤 연동 켜기', kbd: shortcutLabel('⇧Y'), action: () => Editing.toggleSync(), disabled: !Editing.isEditing() },
-    { sep: true },
-    { label: '현재 섹션 접기/펼치기', kbd: '', action: () => Enhance.toggleCurrentSectionFold(), disabled: !hasSec },
-    { label: '현재 섹션 원문 복사', kbd: '', action: () => Enhance.copyCurrentSection(), disabled: !hasSec },
-    { label: '현재 섹션 앵커 복사', kbd: '', action: () => Enhance.copyCurrentSectionAnchor(), disabled: !hasSec },
+  const groups = [
+    ['파일', [
+      ['파일 열기', () => invoke('pick_open'), 'O'],
+      ['폴더 열기', () => invoke('pick_folder'), '⇧O'],
+      ['저장', () => Editing.save(), 'S', !hasDoc],
+      ['다른 이름으로 저장', () => Editing.saveAs(), '⇧S', !hasDoc],
+      ['인쇄 / PDF 저장', printDoc, 'P', !hasDoc],
+      ['단일 HTML로 내보내기', () => P5.exportSingleHtml(), '', !hasDoc],
+      ['창 닫기', closeAppWindow, 'W'],
+    ]],
+    ['편집', [
+      ['읽기·편집 전환', () => Editing.changeMode(), 'E', !hasDoc],
+      ['문서에서 찾기', () => Editing.findInDocument(), 'F', !hasDoc],
+      ['빠른 열기', () => P4.openQuickOpen(), 'K'],
+      ['폴더 내용 검색', () => P4.openWorkspaceSearch(), '⇧F'],
+    ]],
+    ['보기', [
+      ['파일 트리 표시/숨기기', toggleSidebar, '\\'],
+      [Enhance.isMinimapEnabled() ? '미니맵 숨기기' : '미니맵 표시', () => Enhance.toggleRightPanel(), '⇧\\'],
+      [Editing.isSplitRequested() ? '원문만 보기' : '원문·미리보기 나란히 보기', () => Editing.toggleSplit(), '', !hasDoc],
+      [DocTree.isShowHidden() ? '숨김 폴더 숨기기' : '숨김 폴더 표시', () => DocTree.toggleShowHidden(), '⇧.'],
+      [`본문 폭 · ${DOC_WIDTH_LABEL[curWidth].replace('본문 폭: ', '')}`, cycleDocWidth, '⇧L'],
+      [`테마 · ${THEME_LABEL[curTheme].replace('테마: ', '')}`, cycleTheme, '⇧D'],
+      [Enhance.isTailFollow() ? '새 내용 따라가기 끄기' : '새 내용 따라가기', () => Enhance.setTailFollow(!Enhance.isTailFollow()), '⇧B', !hasDoc],
+      [Editing.isSync() ? '스크롤 연동 끄기' : '스크롤 연동 켜기', () => Editing.toggleSync(), '⇧Y', !Editing.isEditing()],
+    ]],
+    ['이동', [
+      ['뒤로', () => P4.goBack(), '', !P4.canGoBack()],
+      ['앞으로', () => P4.goForward(), '', !P4.canGoForward()],
+      ['현재 섹션 접기/펼치기', () => Enhance.toggleCurrentSectionFold(), '', !hasSec],
+      ['현재 섹션 원문 복사', () => Enhance.copyCurrentSection(), '', !hasSec],
+      ['현재 섹션 앵커 복사', () => Enhance.copyCurrentSectionAnchor(), '', !hasSec],
+    ]],
   ];
-  menu.replaceChildren();
-  for (const it of items) {
-    if (it.sep) {
-      const hr = document.createElement('div');
-      hr.className = 'app-menu-sep';
-      hr.setAttribute('role', 'separator');
-      menu.appendChild(hr);
-      continue;
+  const categories = document.createElement('div');
+  categories.className = 'menu-categories';
+  categories.setAttribute('role', 'group');
+  categories.setAttribute('aria-label', '메뉴 분류');
+  const actions = document.createElement('div');
+  actions.className = 'menu-actions';
+  actions.id = 'appMenuActions';
+  actions.setAttribute('role', 'group');
+  menu.replaceChildren(categories, actions);
+
+  function renderActions(category, label, commands) {
+    categories.querySelector('[aria-expanded="true"]')?.setAttribute('aria-expanded', 'false');
+    category.setAttribute('aria-expanded', 'true');
+    actions.setAttribute('aria-label', label);
+    actions.replaceChildren();
+    for (const [command, run, key, disabled] of commands) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'app-menu-item';
+      item.setAttribute('role', 'menuitem');
+      item.tabIndex = -1;
+      item.disabled = !!disabled;
+      const text = document.createElement('span');
+      text.textContent = command;
+      item.appendChild(text);
+      if (key) {
+        const shortcut = document.createElement('kbd');
+        shortcut.className = 'app-menu-kbd';
+        shortcut.textContent = shortcutLabel(key);
+        item.appendChild(shortcut);
+      }
+      item.onclick = () => { closePopupMenu(true); run(); };
+      actions.appendChild(item);
     }
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'app-menu-item';
-    b.setAttribute('role', 'menuitem');
-    b.tabIndex = -1;
-    b.disabled = !!it.disabled;
-    const lbl = document.createElement('span');
-    lbl.textContent = it.label;
-    b.appendChild(lbl);
-    if (it.kbd) {
-      const k = document.createElement('span');
-      k.className = 'app-menu-kbd';
-      k.textContent = it.kbd;
-      b.appendChild(k);
-    }
-    b.onclick = () => { closePopupMenu(true); it.action(); };
-    menu.appendChild(b);
   }
+
+  for (const [label, commands] of groups) {
+    const category = document.createElement('button');
+    category.type = 'button';
+    category.className = 'app-menu-item';
+    category.setAttribute('role', 'menuitem');
+    category.setAttribute('aria-controls', actions.id);
+    category.setAttribute('aria-expanded', 'false');
+    category.tabIndex = -1;
+    category.textContent = label;
+    const select = () => renderActions(category, label, commands);
+    category.addEventListener('pointerenter', select);
+    category.addEventListener('focus', select);
+    category.onclick = () => { select(); menuItems(actions)[0]?.focus(); };
+    categories.appendChild(category);
+  }
+
 }
 function toggleAppMenu(last = false) {
   const menu = $('#appMenu');
@@ -276,11 +327,56 @@ function toggleAppMenu(last = false) {
   }
 }
 
+function setLinksOpen(open, restore = false) {
+  const toggle = $('#btnLinks');
+  const pane = $('#linksPane');
+  pane.hidden = !open;
+  toggle.setAttribute('aria-expanded', String(open));
+  if (open) {
+    pane.style.right = `${Math.max(8, innerWidth - toggle.getBoundingClientRect().right)}px`;
+    P5.onLinksTabActivated();
+  }
+  if (restore) toggle.focus();
+}
+
+function closeAppWindow() {
+  T.window.getCurrentWindow().close().catch((error) => setStatus(errText(error)));
+}
+
+function initWindowControls() {
+  if (state.platform !== 'windows') return;
+  const window = T.window.getCurrentWindow();
+  const maximize = $('#btnMaximize');
+  const update = async () => {
+    const maximized = await window.isMaximized();
+    const label = maximized ? '창 복원' : '창 최대화';
+    maximize.title = label;
+    maximize.setAttribute('aria-label', label);
+    maximize.querySelector('use').setAttribute('href', maximized ? '#i-window-restore' : '#i-window-max');
+  };
+  const report = (error) => setStatus(errText(error));
+  $('#windowControls').hidden = false;
+  $('#btnMinimize').onclick = () => window.minimize().catch(report);
+  maximize.onclick = () => window.toggleMaximize().then(update).catch(report);
+  $('#btnWindowClose').onclick = closeAppWindow;
+  window.onResized(() => update().catch(report)).catch(report);
+  update().catch(report);
+}
+
 /* ---------- 문서 열기 ---------- */
 // 열기 요청마다 번호를 매기고, 가장 마지막 요청의 응답만 채택한다 (늦게 온 이전 응답 무시).
 let openSeq = 0;
 let workspaceTree = null;
 let folderView = null;
+
+function setStartupStatus(message) {
+  if (!$('#startupLoading').hidden) $('#startupStatus').textContent = message;
+}
+
+function finishStartup() {
+  $('#startupLoading').hidden = true;
+  $('#docBody').removeAttribute('aria-busy');
+}
 
 /** 미저장 확인을 통과해 일회성 요청을 Rust에 전달했는지 반환한다. */
 async function openRequest(req) {
@@ -301,12 +397,15 @@ function openInRoot(rel, opts = {}) { return Editing.transition(() => loadDoc('o
 
 async function openFolder(req) {
   const seq = ++openSeq;
+  setStartupStatus('작업 폴더를 여는 중…');
   try {
     const res = await invoke('open_folder', { requestId: req.requestId });
     if (seq !== openSeq) return;
+    finishStartup();
     Editing.adopt(null);
     $('#writing').hidden = true;
     folderView = res;
+    P4.onTreeRoot(res.rootName, res.rootGen);
     if (workspaceTree?.rootGen !== res.rootGen) DocTree.setLoading(res.rootName);
     showEmpty();
     P4.refreshSessionRecent();
@@ -320,11 +419,15 @@ async function openFolder(req) {
 
 async function loadDoc(cmd, args, label, opts = {}) {
   const seq = ++openSeq;
+  setStartupStatus('문서를 여는 중…');
   setStatus(`여는 중… ${label}`);
   try {
     const d = await invoke(cmd, args);
     if (seq !== openSeq) return;           // 더 최근 열기 요청이 있음
+    finishStartup();
     folderView = null;
+    P4.closeWorkspaceSearch();
+    setLinksOpen(false);
     Editing.adopt(d);
     $('#writing').hidden = true;   // 이전 문서의 '작성 중' 표시가 남지 않게
     state.writing = false;
@@ -344,6 +447,7 @@ async function loadDoc(cmd, args, label, opts = {}) {
       });
     } else if (opts.jumpLine) {
       const blk = Viewer.blockAtOrAfter(opts.jumpLine);
+      if (Editing.isEditing()) Editor.revealLine(opts.jumpLine);
       if (blk) {
         Viewer.scrollToBlock(blk, 0.15);
         blk.classList.add('heading-arrived');
@@ -400,8 +504,29 @@ function renderDoc(anchorInfo, opts = {}) {
   const remote = rewriteImages(tpl.content, d);
   renderBanners(remote);
 
-  $('#docMeta').replaceChildren(...[Viewer.frontmatterNode(d.frontmatter)].filter(Boolean));
-  $('#docBody').replaceChildren(tpl.content);
+  const body = $('#docBody');
+  const meta = $('#docMeta');
+  const metadata = Viewer.frontmatterNode(d.frontmatter);
+  const previous = meta.querySelector('details');
+  if (metadata && previous?.open && anchorInfo) metadata.open = true;
+  metadata?.addEventListener('toggle', () => {
+    Enhance.refreshNavigation();
+    Editing.refreshFind('preview');
+  });
+  meta.replaceChildren(...[metadata].filter(Boolean));
+  meta.hidden = !metadata;
+  body.replaceChildren(tpl.content);
+  if (body.firstElementChild?.tagName === 'H1') body.firstElementChild.after(meta);
+  else {
+    body.before(meta);
+    const title = d.frontmatter?.entries?.find(([key, value]) => key.toLowerCase() === 'title' && typeof value === 'string')?.[1];
+    if (title && !body.querySelector('h1')) {
+      const heading = document.createElement('h1');
+      heading.textContent = title;
+      body.prepend(heading);
+      heading.after(meta);
+    }
+  }
   if (typeof Enhance !== 'undefined') {
     lastRenderTask = Enhance.apply($('#docBody'), {
       doc: d,
@@ -410,6 +535,7 @@ function renderDoc(anchorInfo, opts = {}) {
       resetDiff: !!opts.resetDiff,
       isExternal: !!opts.isExternal,
       onDiagramsReady: () => {
+        Editing.refreshFind('preview');
         if (anchorInfo && !(typeof Enhance !== 'undefined' && Enhance.isTailFollow())) {
           Viewer.restoreAnchor(anchorInfo.anchor, anchorInfo.lineMap);
         }
@@ -417,6 +543,7 @@ function renderDoc(anchorInfo, opts = {}) {
     });
   }
   if (typeof P5 !== 'undefined') P5.applyGitMarkers();
+  Editing.refreshFind('preview');
   renderStatusbar();
   if (anchorInfo && !(typeof Enhance !== 'undefined' && Enhance.isTailFollow())) {
     return Viewer.restoreAnchor(anchorInfo.anchor, anchorInfo.lineMap);
@@ -427,6 +554,7 @@ function renderDoc(anchorInfo, opts = {}) {
 function updateEmptyMessage() {
   const message = $('#emptyMessage');
   if (!message) return;
+  $('#emptyProductDescription').hidden = !!folderView;
   if (!folderView) {
     message.textContent = 'Markdown 파일이나 폴더를 열거나 창으로 끌어다 놓으세요.';
   } else if (workspaceTree?.rootGen !== folderView.rootGen) {
@@ -437,11 +565,20 @@ function updateEmptyMessage() {
 }
 
 function showEmpty() {
-  $('#docTitle').textContent = 'md-viewer';
+  finishStartup();
+  P4.closeWorkspaceSearch();
+  setLinksOpen(false);
+  $('#outlineRail').hidden = true;
+  $('#docTitle').textContent = APP_NAME;
+  $('#docTitle').removeAttribute('title');
   $('#docCrumb').textContent = '';
-  document.title = 'md-viewer';
+  $('#docCrumb').hidden = true;
+  document.title = APP_NAME;
   $('#docBanners').replaceChildren();
-  $('#docMeta').replaceChildren();
+  const meta = $('#docMeta');
+  meta.replaceChildren();
+  meta.hidden = true;
+  $('#docBody').before(meta);
   $('#docBody').replaceChildren($('#emptyTemplate').content.cloneNode(true));
   $('#emptyOpen').onclick = () => invoke('pick_open');
   $('#emptyFolder').onclick = () => invoke('pick_folder');
@@ -469,9 +606,8 @@ function renderStatusbar() {
     add(P4.formatReadTime(words));
     if (d.modifiedAt) add(P4.formatModifiedAt(d.modifiedAt));
   }
-  const watchLabel = state.missing ? '파일 없음' : state.writing ? '작성 중' : '감시 중';
-  add(watchLabel, state.missing || state.writing ? 'warn' : 'sb-watch');
-  add(d.rel);
+  if (state.missing) add('파일 없음', 'warn');
+  else if (state.writing) add('작성 중', 'warn');
 }
 
 /** 상대 이미지 → mdlocal URL, 원격 이미지는 기본 차단 (SPEC §2.4). 차단한 원격 이미지 수를 반환 */
@@ -755,8 +891,7 @@ const SelfTest = (() => {
     const body = $('#docBody');
 
     // 1. 목차 클릭 → 도착 제목 강조 & 현재 제목 목차 표시 (한글 포함)
-    Enhance.setRightTab('toc');
-    if (!Enhance.isRightVisible()) Enhance.toggleRightPanel();
+    Enhance.openOutline();
     await new Promise((r) => setTimeout(r, 100));
     const tocBtns = [...document.querySelectorAll('#tocPane .toc-link')];
     const targetTocBtn = tocBtns.find((b) => b.textContent.includes('끝 한국어 제목'));
@@ -975,11 +1110,11 @@ const SelfTest = (() => {
 
     // 5. 네이티브 메뉴 이벤트로 빠른 열기 → 방향키 → 필터 → Enter로 p4-second.md 열기
     await T.event.emitTo('main', 'menu://action', 'quick');
-    const qoInput = $('#quickOpenInput');
-    for (let i = 0; i < 30 && !$('#quickOpenDialog').open; i++) {
+    const qoInput = $('#wsSearchInput');
+    for (let i = 0; i < 30 && !$('#workspaceSearchDialog').open; i++) {
       await new Promise((r) => setTimeout(r, 25));
     }
-    const menuOpenedQuick = $('#quickOpenDialog').open && document.activeElement === qoInput;
+    const menuOpenedQuick = $('#workspaceSearchDialog').open && document.activeElement === qoInput;
     const firstOption = qoInput.getAttribute('aria-activedescendant');
     qoInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     const nextOption = document.getElementById(qoInput.getAttribute('aria-activedescendant'));
@@ -1000,6 +1135,20 @@ const SelfTest = (() => {
       await new Promise((r) => setTimeout(r, 25));
     }
     const menuOpenedFind = !$('#findBar').hidden && document.activeElement === $('#findText');
+    const findText = $('#findText');
+    const findRegex = $('[data-find-option="regexp"]');
+    async function checkFind(query, expected) {
+      findText.value = query;
+      findText.dispatchEvent(new Event('input'));
+      for (let i = 0; i < 45 && $('#findCount').textContent === '검색 중…'; i++) {
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      return $('#findCount').textContent === expected;
+    }
+    findRegex.click();
+    const findRegexWorks = await checkFind('^P4.+문서$', '1 / 1');
+    const invalidRegexShown = await checkFind('[', '정규식 형식이 올바르지 않습니다.') && findText.getAttribute('aria-invalid') === 'true';
+    await checkFind('', '');
     $('#findClose').click();
 
     // 6. CM6 로드 + 편집기 포커스 중 Cmd+[ 비충돌(뒤로 가지 않음) + Alt+←/→ 히스토리 이동
@@ -1007,11 +1156,14 @@ const SelfTest = (() => {
     await new Promise((r) => setTimeout(r, 180));
     const cmLoaded = Editor.isCM();
     await T.event.emitTo('main', 'menu://action', 'find');
-    for (let i = 0; i < 30 && !$('#editor .cm-search'); i++) {
+    for (let i = 0; i < 30 && $('#findBar').hidden; i++) {
       await new Promise((r) => setTimeout(r, 25));
     }
-    const menuOpenedEditorFind = !!$('#editor .cm-search') && $('#findBar').hidden;
-    $('#editor .cm-search button[name=close]')?.click();
+    const menuOpenedEditorFind = !$('#findBar').hidden && document.activeElement === $('#findText');
+    const editorRegexWorks = await checkFind('^# P4.+문서$', '1 / 1');
+    await checkFind('', '');
+    findRegex.click();
+    $('#findClose').click();
     Editor.focus();
     const cmContent = $('#editor .cm-content') || $('#editor');
     cmContent.dispatchEvent(new KeyboardEvent('keydown', {
@@ -1055,7 +1207,7 @@ const SelfTest = (() => {
     cancelButton?.click();
     await cancelledOpen;
     const keptOnCancel = prompted && !!queueItem(queuedDocName) && state.doc?.docId === dirtyDocId
-      && document.body.classList.contains('has-unsaved') && Editing.value(state.doc) === unsavedText;
+      && $('#saveState').textContent === '미저장' && Editing.value(state.doc) === unsavedText;
 
     const retriedOpen = queueItem(queuedDocName)?.onclick();
     for (let i = 0; i < 40 && !$('#choiceDialog').open; i++) {
@@ -1096,7 +1248,7 @@ const SelfTest = (() => {
           cancelHitCount: searchAfterCancel.hits.length,
         },
         quickOpen: { quickOpenedDoc, menuOpenedQuick, quickMovedSelection },
-        nativeUi: { menuOpenedFind, menuOpenedEditorFind, widthBefore, chosenRightWidth },
+        nativeUi: { menuOpenedFind, menuOpenedEditorFind, findRegexWorks, invalidRegexShown, editorRegexWorks, widthBefore, chosenRightWidth },
         history: { stayedInSecondOnCmdBracket, afterBackDoc, afterForwardDoc },
         cspViolations: state.cspViolations,
       },
@@ -1202,8 +1354,7 @@ const SelfTest = (() => {
   async function p5LinksReport() {
     window.__p5LinksDone = true;
     await lastRenderTask;
-    if (!Enhance.isRightVisible()) Enhance.toggleRightPanel();
-    Enhance.setRightTab('links');
+    $('#btnLinks').click();
 
     const blInit = await P5.refreshBacklinks();
     const brokenInit = await P5.runBrokenLinksCheck();
@@ -1504,8 +1655,7 @@ const SelfTest = (() => {
   async function p3aMinimapReport() {
     await lastRenderTask;
     // 우측 패널을 열고 미니맵 탭으로 전환
-    if (!Enhance.isRightVisible()) Enhance.toggleRightPanel();
-    Enhance.setRightTab('minimap');
+    Enhance.setMinimapEnabled(true);
     await new Promise((r) => setTimeout(r, 150));
 
     const content = $('#content');
@@ -1671,10 +1821,10 @@ const SelfTest = (() => {
     secFoldBtn?.click();
 
     // 6. 우측 패널 목차·미니맵
-    Enhance.setRightTab('toc');
+    Enhance.openOutline();
     await new Promise((r) => setTimeout(r, 80));
     const tocItems = document.querySelectorAll('#tocPane .toc-link').length;
-    Enhance.setRightTab('minimap');
+    Enhance.setMinimapEnabled(true);
     await new Promise((r) => setTimeout(r, 120));
     const mmClone = $('#minimapContent').firstElementChild;
     const mmDupIds = mmClone ? mmClone.querySelectorAll('[id]').length : -1;
@@ -1856,11 +2006,43 @@ const SelfTest = (() => {
 (async function init() {
   $('#btnSidebar').onclick = toggleSidebar;
   $('#btnMenu').onclick = () => toggleAppMenu();
+  let printDisclosure = null;
+  window.addEventListener('beforeprint', () => {
+    const details = $('#docMeta details:not([open])');
+    if (details) { printDisclosure = details; details.open = true; }
+  });
+  window.addEventListener('afterprint', () => {
+    if (printDisclosure) printDisclosure.open = false;
+    printDisclosure = null;
+  });
   $('#btnMenu').addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
     if ($('#appMenu').hidden) toggleAppMenu(e.key === 'ArrowUp');
   });
+  $('#btnLinks').onclick = () => setLinksOpen($('#linksPane').hidden);
+  $('#btnLinks').onkeydown = (event) => {
+    if (event.key !== 'Escape' || $('#linksPane').hidden) return;
+    event.preventDefault();
+    setLinksOpen(false, true);
+  };
+  $('#linksPane').onkeydown = (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    setLinksOpen(false, true);
+  };
+  document.addEventListener('pointerdown', (event) => {
+    if (!$('#linksPane').hidden && !event.target.closest('#linksPane, #btnLinks')) setLinksOpen(false);
+  });
+  const toolbarObserver = new ResizeObserver(() => {
+    const width = $('#sidebar').offsetWidth;
+    const half = Math.min(520, innerWidth - 16) / 2;
+    const center = Math.min(innerWidth - half - 8, Math.max(half + 8, (width + innerWidth) / 2));
+    $('.toolbar').style.setProperty('--nav-width', `${width}px`);
+    $('#workspaceSearchDialog').style.setProperty('--search-center', `${center}px`);
+  });
+  toolbarObserver.observe($('#sidebar'));
+  toolbarObserver.observe($('#layout'));
   let savedTheme = 'system';
   try { savedTheme = localStorage.getItem('mdv.theme') || 'system'; } catch {}
   applyTheme(THEMES.includes(savedTheme) ? savedTheme : 'system');
@@ -1900,7 +2082,7 @@ const SelfTest = (() => {
     if (tree.rootGen < Math.max(workspaceTree?.rootGen ?? 0, folderView?.rootGen ?? 0)) return;
     workspaceTree = tree;
     DocTree.setData(tree);
-    P4.onTreeRoot(tree.rootName);
+    P4.onTreeRoot(tree.rootName, tree.rootGen);
     updateEmptyMessage();
   });
   await listen('workspace://status', (ev) => setStatus(ev.payload));
@@ -1928,6 +2110,7 @@ const SelfTest = (() => {
   const info = await invoke('app_ready');
   state.localBase = info.localBase;
   state.platform = info.platform;
+  initWindowControls();
   state.selftest = info.selftest;
   state.p2Case = info.p2Case;
   if (info.recoveries.length) {
@@ -1937,8 +2120,8 @@ const SelfTest = (() => {
     });
   }
   applyTooltips();
-  if (!state.doc && !folderView) showEmpty();
   const hasExplicit = info.pending.length > 0;
+  if (!hasExplicit && typeof P4 !== 'undefined' && !state.p2Case) setStartupStatus('최근 세션을 불러오는 중…');
   if (typeof P4 !== 'undefined' && !state.p2Case) {
     await P4.initSession(hasExplicit);
   }
@@ -1946,6 +2129,13 @@ const SelfTest = (() => {
     if (info.pending.length > 1 && typeof P4 !== 'undefined') {
       P4.enqueuePending(info.pending.slice(1));
     }
-    openRequest(info.pending[0]);
+    await openRequest(info.pending[0]);
   }
-})();
+  if (!state.doc && !folderView) showEmpty();
+})().catch((error) => {
+  $('#startupLoading').hidden = false;
+  $('#startupProgress').hidden = true;
+  $('#docBody').removeAttribute('aria-busy');
+  setStartupStatus('MarkGlide를 시작하지 못했습니다. 앱을 닫고 다시 열어 주세요.');
+  console.error(error);
+});

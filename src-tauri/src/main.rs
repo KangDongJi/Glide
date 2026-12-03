@@ -33,7 +33,11 @@ fn main() {
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
         open_queue::push_args(app, argv, Some(std::path::Path::new(&cwd)));
-        open_queue::focus_main(app);
+        // 시작 화면 준비 전에는 뒤이어 실행된 프로세스가 창을 먼저 띄우지 않는다.
+        let ready = app.state::<AppState>().0.lock().unwrap().ui_ready;
+        if ready {
+            open_queue::focus_main(app);
+        }
     }));
 
     let app = builder
@@ -93,7 +97,7 @@ fn main() {
             let dev_url = app.config().build.dev_url.clone();
             let saved_bounds = session::load_window_bounds(app.handle());
             let mut wb = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("md-viewer")
+                .title(app.package_info().name.as_str())
                 .inner_size(
                     saved_bounds.as_ref().map_or(1200.0, |b| b.width as f64),
                     saved_bounds.as_ref().map_or(800.0, |b| b.height as f64),
@@ -105,6 +109,22 @@ fn main() {
             if let Some(ref b) = saved_bounds {
                 wb = wb.position(b.x as f64, b.y as f64);
             }
+            #[cfg(windows)]
+            let window = wb
+                .decorations(false)
+                .visible(false)
+                .on_page_load(|window, payload| {
+                    // 초기 표시 스크립트 실패 시에도 앱 창을 열 수 있게 한다.
+                    if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+                        && matches!(window.is_visible(), Ok(false))
+                    {
+                        let _ = window.show();
+                    }
+                })
+                .build()?;
+            #[cfg(windows)]
+            window.hide_menu()?;
+            #[cfg(not(windows))]
             wb.build()?;
             open_queue::push_args(app.handle(), std::env::args(), None);
             Ok(())

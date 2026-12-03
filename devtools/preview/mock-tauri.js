@@ -6,6 +6,8 @@
   xhr.open('GET', '/devtools/preview/sample-docs.json', false);
   xhr.send();
   const samples = JSON.parse(xhr.responseText);
+  const params = new URLSearchParams(location.search);
+  const slowStartup = params.has('slowStartup');
   const byRel = {
     'docs/architecture.md': samples[0],
     'docs/adr/007-idempotency.md': samples[1],
@@ -31,16 +33,40 @@
   let docVersion = 0;
   let current = 'docs/architecture.md';
   let workspace = tree;
+  let activeFolderId = null;
   let requestSeq = 1;
   const openRequests = new Map([[1, current]]);
+  const paymentsFolder = { id: 'preview-payments-folder', name: tree.rootName, folder: true };
+  const supportFolder = { id: 'preview-support-folder', name: params.get('folder') === 'empty' ? '빈 폴더' : 'support-docs', folder: true };
+  const supportNodes = [];
   const recent = [
     { id: 'preview-architecture', name: 'architecture.md', folder: false },
     { id: 'preview-adr', name: '007-idempotency.md', folder: false },
+    paymentsFolder,
+    supportFolder,
   ];
   const recentRel = new Map([[recent[0].id, current], [recent[1].id, 'docs/adr/007-idempotency.md']]);
   let sessionPatch = {};
   try { sessionPatch = JSON.parse(localStorage.getItem('mdv.previewSession')) || {}; } catch {}
   const emit = (event, payload) => handlers[event] && handlers[event]({ payload });
+
+  function folderRequest(folder) {
+    const requestId = ++requestSeq;
+    openRequests.set(requestId, folder);
+    return { requestId, name: folder.name, folder: true };
+  }
+
+  function useFolder(folder) {
+    if (activeFolderId !== folder.id) {
+      workspace = { ...tree, rootName: folder.name, rootGen: workspace.rootGen + 1,
+        nodes: folder.id === paymentsFolder.id ? tree.nodes : supportNodes };
+      activeFolderId = folder.id;
+    }
+    const index = recent.findIndex((entry) => entry.id === folder.id);
+    if (index >= 0) recent.splice(index, 1);
+    recent.unshift(folder);
+    return workspace;
+  }
 
   function loaded(rel) {
     const s = byRel[rel] || byRel['docs/architecture.md'];
@@ -55,26 +81,30 @@
     };
   }
 
-  const params = new URLSearchParams(location.search);
   async function invoke(cmd, args = {}) {
     switch (cmd) {
       case 'app_ready':
+        if (slowStartup) await new Promise((resolve) => setTimeout(resolve, 1600));
+        if (params.has('startupError')) throw new Error('시작 실패 시험');
         return {
           localBase: `${location.origin}/mdlocal`, platform: params.get('platform') || 'macos',
           pending: params.get('empty') ? [] : [{ requestId: 1, name: 'architecture.md', folder: false }],
           selftest: false, p2Case: null, recoveries: [],
         };
       case 'open_doc':
+        if (slowStartup) await new Promise((resolve) => setTimeout(resolve, 4000));
+        if (params.has('openError')) throw new Error('문서 열기 실패 시험');
         if (!openRequests.has(args.requestId)) throw { message: '이미 사용한 열기 요청입니다' };
         current = openRequests.get(args.requestId);
         openRequests.delete(args.requestId);
-        workspace = { ...tree, rootGen: workspace.rootGen + 1 };
-        setTimeout(() => emit('workspace://tree', workspace), 0);
+        const opened = useFolder(paymentsFolder);
+        setTimeout(() => emit('workspace://tree', opened), 0);
         return loaded(current);
       case 'open_folder': {
-        const empty = params.get('folder') === 'empty';
-        workspace = { ...tree, rootName: empty ? '빈 폴더' : tree.rootName, rootGen: workspace.rootGen + 1, nodes: empty ? [] : tree.nodes };
-        const snapshot = workspace;
+        const folder = openRequests.get(args.requestId);
+        if (!folder?.folder) throw { message: '이미 사용한 폴더 열기 요청입니다' };
+        openRequests.delete(args.requestId);
+        const snapshot = useFolder(folder);
         setTimeout(() => emit('workspace://tree', snapshot), 240);
         return { rootName: snapshot.rootName, rootGen: snapshot.rootGen };
       }
@@ -122,7 +152,7 @@
           mermaid: 'erDiagram\n  users {\n    BIGINT id PK\n  }\n  orders {\n    BIGINT id PK\n    BIGINT user_id FK\n  }\n  users ||..o{ orders : "user_id"',
         };
       case 'set_show_hidden':
-        setTimeout(() => emit('workspace://tree', workspace), 0);
+        if (activeFolderId) setTimeout(() => emit('workspace://tree', workspace), 0);
         return null;
       case 'search_workspace': {
         const q = String(args.query || '').trim().toLowerCase();
@@ -158,7 +188,7 @@
         return { available: false, status: 'unavailable', added: [], modified: [], deleted: [] };
       case 'prepare_export_html':
         return {
-          html: `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${String(args.title || 'md-viewer')}</title></head><body><article class="doc">${String(args.bodyHtml || '')}</article></body></html>`,
+          html: `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${String(args.title || 'MarkGlide')}</title></head><body><article class="doc">${String(args.bodyHtml || '')}</article></body></html>`,
           embeddedImages: 0,
           skippedImages: 0,
         };
@@ -183,8 +213,10 @@
         return loaded(rel);
       }
       case 'session_load':
-        return { ...sessionPatch, recent, hasLastDoc: false, hasLastRoot: false, anchors: {} };
+        return { ...sessionPatch, recent: recent.slice(), activeFolderId, hasLastDoc: false, hasLastRoot: false, anchors: {} };
       case 'session_open_recent': {
+        const folder = recent.find((entry) => entry.folder && entry.id === args.id);
+        if (folder) return folderRequest(folder);
         const rel = recentRel.get(args.id);
         if (!rel) throw { message: '최근 문서를 찾을 수 없습니다' };
         const requestId = ++requestSeq;
@@ -203,7 +235,7 @@
         emit('open://request', { requestId: requestSeq, name: 'architecture.md', folder: false });
         return null;
       case 'pick_folder':
-        emit('open://request', { requestId: ++requestSeq, name: tree.rootName, folder: true });
+        emit('open://request', folderRequest(params.get('folder') === 'empty' || activeFolderId === paymentsFolder.id ? supportFolder : paymentsFolder));
         return null;
       default:
         console.warn('[mock] 처리하지 않은 명령', cmd, args);
@@ -211,7 +243,17 @@
     }
   }
   async function listen(event, cb) { handlers[event] = cb; return () => {}; }
-  const win = { onCloseRequested: async () => () => {}, destroy: async () => {} };
+  let maximized = false;
+  const win = {
+    show: async () => {},
+    onCloseRequested: async () => () => {},
+    onResized: async () => () => {},
+    destroy: async () => {},
+    close: async () => {},
+    minimize: async () => {},
+    isMaximized: async () => maximized,
+    toggleMaximize: async () => { maximized = !maximized; },
+  };
   window.__TAURI__ = { core: { invoke }, event: { listen }, window: { getCurrentWindow: () => win } };
   window.__MOCK__ = { emit, tree };
 })();
