@@ -3,7 +3,10 @@
 const Editor = (() => {
   let bundle;
   function load() {
-    bundle ??= import('./vendor/codemirror.bundle.js').then(module => { api = module; }).catch(() => {});
+    bundle ??= import('./vendor/codemirror.bundle.js').then(module => {
+      api = module;
+      if (api.StateField && api.Compartment) viewerConfig = new api.Compartment();
+    }).catch(() => {});
     return bundle;
   }
   let api, view, area, numbers, host, changed, scrolled;
@@ -13,6 +16,68 @@ const Editor = (() => {
   let pending = new Set();
   let previous = '';
   let silentChange = false;
+  let inlinePresentation, viewerConfig, viewerHost;
+  const sourcePresentation = [];
+
+  function format(kind, url) {
+    if (!view || view.compositionStarted) return false;
+    const {doc, selection} = view.state;
+    const edit = Writing.edit(doc, selection.main, kind, url);
+    if (!edit) return false;
+    const {from, to, insert, anchor, head} = edit;
+    view.dispatch({changes:{from, to, insert}, selection:{anchor, head},
+      annotations:api.isolateHistory?.of('full'), userEvent:'input.format', scrollIntoView:true});
+    view.focus();
+    return true;
+  }
+
+  function lineRange(first, last = first) {
+    const doc = view?.state.doc;
+    if (!doc || !Number.isInteger(first) || !Number.isInteger(last) || first < 1 || first > last || last > doc.lines) return null;
+    const from = doc.line(first).from, to = doc.line(last).to;
+    return {from, to, text:doc.sliceString(from, to)};
+  }
+
+  function refreshViewer(previews, hideProperties) {
+    if (!viewerHost) return;
+    view.dispatch({effects:inlinePresentation.setRenderedBlocks.of({previews, hideProperties})});
+  }
+
+  function placeInViewer(parent, previews = [], hideProperties = false) {
+    if (!view || !viewerConfig) return false;
+    if (parent) inlinePresentation ??= Writing.presentation(api, view.state.constructor);
+    viewerHost = parent;
+    (parent ?? host).append(view.dom);
+    const extensions = parent ? inlinePresentation.extensions : sourcePresentation;
+    view.dispatch({effects:viewerConfig.reconfigure(extensions)});
+    if (parent) refreshViewer(previews, hideProperties);
+    view.requestMeasure();
+    return true;
+  }
+
+  function applyProperty(item, insert) {
+    if (!view || view.state.doc.sliceString(item.from, item.to) !== item.source) return false;
+    view.dispatch({changes:{from:item.from, to:item.to, insert}, annotations:api.isolateHistory.of('full'),
+      userEvent:'input.structure.property'});
+    return true;
+  }
+
+  function applyBody(start, expected, text) {
+    if (!view || view.state.doc.sliceString(start) !== expected) return false;
+    let from = 0, to = expected.length, end = text.length;
+    while (from < to && from < end && expected[from] === text[from]) from++;
+    while (to > from && end > from && expected[to - 1] === text[end - 1]) { to--; end--; }
+    view.dispatch({changes:{from:start + from, to:start + to, insert:text.slice(from, end)}, userEvent:'input.rich'});
+    return true;
+  }
+
+  function selectBody() {
+    if (!view || !viewerHost) return false;
+    const start = inlinePresentation.bodyStart(view.state);
+    if (!start) return false;
+    view.dispatch({selection:{anchor:start, head:view.state.doc.length}, userEvent:'select'});
+    return true;
+  }
 
   function init(parent, onChange, onScroll) {
     host = parent;
@@ -22,6 +87,7 @@ const Editor = (() => {
   }
   function dispose() {
     view?.destroy();
+    viewerHost = null;
     view = area = numbers = null;
     previous = '';
     fallbackLines = [];
@@ -49,10 +115,12 @@ const Editor = (() => {
       return State.create({
         doc:text,
         extensions: [State.phrases.of(phrases), basicSetup, EditorView.lineWrapping, EditorView.contentAttributes.of({'aria-label':'Markdown 편집기'}),
+          viewerConfig?.of(sourcePresentation) ?? sourcePresentation,
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
             for (const mark of pending) mark.pos = u.changes.mapPos(mark.pos, 1);
-            if (!silentChange) changed();
+            if (!silentChange) changed(u.transactions.some(tr => tr.isUserEvent('input.structure') ||
+              tr.isUserEvent('undo') || tr.isUserEvent('redo')));
           })],
       });
   }
@@ -169,16 +237,18 @@ const Editor = (() => {
   }
   function getTopLine() {
     if (!view) return 1 + Math.floor(area.scrollTop / fallbackLineHeight);
-    const block = view.lineBlockAtHeight(Math.max(0, view.scrollDOM.getBoundingClientRect().top - view.documentTop));
+    const scroller = viewerHost?.closest('#content') ?? view.scrollDOM;
+    const block = view.lineBlockAtHeight(Math.max(0, scroller.getBoundingClientRect().top - view.documentTop));
     return view.state.doc.lineAt(block.from).number;
   }
-  function scrollElement() { return view?.scrollDOM || area; }
+  function scrollElement() { return viewerHost?.closest('#content') ?? (view?.scrollDOM || area); }
 
   // 미니맵에 들어오는 줄만 편집기 스크롤 좌표로 전달한다.
   function visitSourceLines(top, bottom, visit) {
     if (view) {
       const doc = view.state.doc;
-      const origin = view.documentTop - view.scrollDOM.getBoundingClientRect().top + view.scrollDOM.scrollTop;
+      const scroller = scrollElement();
+      const origin = view.documentTop - scroller.getBoundingClientRect().top + scroller.scrollTop;
       const lineHeight = Math.max(1, view.defaultLineHeight);
       let block = view.lineBlockAtHeight(Math.max(0, top - origin));
       while (origin + block.top < bottom) {
@@ -207,16 +277,20 @@ const Editor = (() => {
       }
       return;
     }
-    const pos = view.state.doc.line(Math.max(1, Math.min(view.state.doc.lines,line))).from;
+    const lineStart = view.state.doc.line(Math.max(1, Math.min(view.state.doc.lines,line))).from;
+    const pos = viewerHost ? Math.max(lineStart, inlinePresentation.bodyStart(view.state)) : lineStart;
     view.dispatch({ effects:api.EditorView.scrollIntoView(pos,{y:'start',yMargin:0}), ...(cursor ? {selection:{anchor:pos}} : {}) });
     if (cursor) view.focus();
   }
-  return {init, load, dispose, detachIfState, setValue, getValue, snapshot,
+  return {init, load, dispose, detachIfState, setValue, getValue, snapshot, format, lineRange,
+    placeInViewer, refreshViewer, applyProperty, applyBody, selectBody,
     snapshotText:(saved, fallback) => saved?.state?.doc.toString() ?? saved?.text ?? fallback, insertAtCursor, bookmark, forget:m => pending.delete(m), valid:m => pending.has(m),
     getTopLine, getCursorLine, revealLine, replaceValue, scrollElement, visitSourceLines, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
     select:(a,b) => {
       if (view) {
-        view.dispatch({ selection:{anchor:a,head:b}, effects:api.EditorView.scrollIntoView(a,{y:'nearest'}) });
+        const start = viewerHost ? inlinePresentation.bodyStart(view.state) : 0;
+        const anchor = Math.max(start, a);
+        view.dispatch({ selection:{anchor,head:Math.max(start, b)}, effects:api.EditorView.scrollIntoView(anchor,{y:'nearest'}) });
       } else if (area) {
         area.setSelectionRange(a,b);
         revealLine(area.value.slice(0,a).split('\n').length);

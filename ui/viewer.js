@@ -16,6 +16,9 @@ const Viewer = (() => {
   /** 화면 최상단 블록의 시작 줄과 블록 안 위치 비율 */
   function captureAnchor() {
     const c = content();
+    if (!document.getElementById('viewerEditor').hidden) {
+      return {line:Editing.inlineAnchorLine(), ratio:0, atTop:c.scrollTop <= 0};
+    }
     const top = c.getBoundingClientRect().top;
     for (const el of blocks()) {
       const r = el.getBoundingClientRect();
@@ -84,10 +87,11 @@ const Viewer = (() => {
   }
 
   /** frontmatter 표: 모든 값은 textContent로만 넣는다 */
-  function frontmatterNode(fm) {
+  function frontmatterNode(fm, edits = null) {
     if (!fm) return null;
     const wrap = document.createElement('details');
     wrap.className = 'frontmatter';
+    wrap.open = true;
     const summary = document.createElement('summary');
     summary.textContent = '문서 정보';
     wrap.appendChild(summary);
@@ -102,14 +106,37 @@ const Viewer = (() => {
       return wrap;
     }
     if (fm.entries.length === 0) return null;
-    // 속성 목록 (dl): 키는 회색, 값은 텍스트·칩. status는 색 칩
+    const items = edits ? StructuredEdit.properties(edits.text, fm.entries) : new Map();
     const dl = document.createElement('dl');
     dl.className = 'props';
     for (const [key, value] of fm.entries) {
       const dt = document.createElement('dt');
       dt.textContent = key;
       const dd = document.createElement('dd');
-      if (key.toLowerCase() === 'status' && typeof value === 'string') {
+      const tokens = items.get(key);
+      if (tokens?.length) {
+        tokens.forEach((item, index) => {
+          const slot = document.createElement('span');
+          slot.className = 'property-value';
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'property-edit';
+          if (Array.isArray(value)) button.classList.add('chip');
+          if (key.toLowerCase() === 'status' && typeof item.value === 'string') {
+            button.classList.add('chip', 'status', `status-${item.value.toLowerCase().replace(/[^a-z0-9-]/g, '')}`);
+          }
+          button.dataset.propertySlot = JSON.stringify([key, index]);
+          button.appendChild(valueNode(item.value));
+          const label = Array.isArray(value) ? `${key} ${index + 1}번째 값 편집` : `${key} 편집`;
+          button.setAttribute('aria-label', label);
+          button.onclick = () => StructuredEdit.openField(slot, {
+            value:item.value === null ? '' : String(item.value), label,
+            commit:next => edits.apply(key, index, item.source, next),
+          });
+          slot.appendChild(button);
+          dd.appendChild(slot);
+        });
+      } else if (key.toLowerCase() === 'status' && typeof value === 'string') {
         const chip = document.createElement('span');
         chip.className = `chip status status-${value.toLowerCase().replace(/[^a-z0-9-]/g, '')}`;
         chip.textContent = value;

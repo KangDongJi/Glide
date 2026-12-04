@@ -64,7 +64,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (!mod(e)) return;
   const k = e.key.toLowerCase();
-  const inEditor = $('#editor')?.contains(e.target);
+  const inEditor = e.target.closest('#editor,#viewerEditor');
   if (state.platform === 'macos' && e.metaKey && !e.shiftKey && !e.altKey && !inEditor && (e.key === '[' || e.key === ']')) {
     e.preventDefault();
     e.stopPropagation();
@@ -119,7 +119,9 @@ function cycleDocWidth() {
 /* 인쇄: WKWebView는 window.print()를 무시하므로 네이티브 명령 사용. 인쇄 전 다이어그램 줌 리셋 (SPEC §4.4) */
 async function printDoc() {
   const doc = state.doc;
-  if (!doc || !await Editing.ensurePreview(doc)) return;
+  if (!doc || !await StructuredEdit.flush() || state.doc !== doc) return;
+  if (!Editing.closeInline(false)) return;
+  if (!await Editing.ensurePreview(doc)) return;
   try { await lastRenderTask; } catch (e) { setStatus(errText(e)); return; }
   if (doc !== state.doc) return;
   if (typeof Diagram !== 'undefined') Diagram.resetAllZoom();
@@ -154,6 +156,7 @@ function applyTheme(t, persist = true) {
     if (typeof P4 !== 'undefined') P4.saveSession({ theme: t });
   }
   if (typeof Diagram !== 'undefined') Diagram.onThemeChange();
+  if (typeof Editing !== 'undefined') Editing.refreshRichTheme();
   Enhance.refreshSourceMinimap();
 }
 function cycleTheme() {
@@ -612,6 +615,7 @@ function renderBanners(remoteCount = lastRemoteBlockedCount) {
 
 function renderDoc(anchorInfo, opts = {}) {
   const d = state.doc;
+  if (!opts.keepInline) Editing.closeInline(false);
   Editing.refresh();
 
   // template에서 먼저 파싱: 이미지가 잘못된 주소로 먼저 요청되지 않도록 src를 바꾼 뒤 삽입
@@ -622,28 +626,30 @@ function renderDoc(anchorInfo, opts = {}) {
 
   const body = $('#docBody');
   const meta = $('#docMeta');
-  const metadata = Viewer.frontmatterNode(d.frontmatter);
+  const propertyEdits = !d.textInfo?.readOnly && !state.missing ? {text:d.previewText ?? d.text,
+    apply:(key, index, expected, next) => Editing.editProperty(d, key, index, expected, next)} : null;
+  const metadata = Viewer.frontmatterNode(d.frontmatter, propertyEdits);
+  const propertyFocus = meta.contains(document.activeElement) ? document.activeElement.dataset.propertySlot : null;
   const previous = meta.querySelector('details');
-  if (metadata && previous?.open && anchorInfo) metadata.open = true;
+  if (metadata && previous && anchorInfo && !d.frontmatter.error) metadata.open = previous.open;
   metadata?.addEventListener('toggle', () => {
     Enhance.refreshNavigation();
     Editing.refreshFind('preview');
   });
   meta.replaceChildren(...[metadata].filter(Boolean));
   meta.hidden = !metadata;
+  if (propertyFocus) {
+    [...meta.querySelectorAll('[data-property-slot]')].find(button => button.dataset.propertySlot === propertyFocus)
+      ?.focus({preventScroll:true});
+  }
   printDisclosure = null;
   if (typeof Diagram !== 'undefined') Diagram.cleanup();
   body.replaceChildren(tpl.content);
-  if (body.firstElementChild?.tagName === 'H1') body.firstElementChild.after(meta);
-  else {
-    body.before(meta);
-    const title = d.frontmatter?.entries?.find(([key, value]) => key.toLowerCase() === 'title' && typeof value === 'string')?.[1];
-    if (title && !body.querySelector('h1')) {
-      const heading = document.createElement('h1');
-      heading.textContent = title;
-      body.prepend(heading);
-      heading.after(meta);
-    }
+  const title = d.frontmatter?.entries?.find(([key, value]) => key.toLowerCase() === 'title' && typeof value === 'string')?.[1];
+  if (title && !body.querySelector('h1')) {
+    const heading = document.createElement('h1');
+    heading.textContent = title;
+    body.prepend(heading);
   }
   if (typeof Enhance !== 'undefined') {
     lastRenderTask = Enhance.apply($('#docBody'), {
@@ -653,18 +659,20 @@ function renderDoc(anchorInfo, opts = {}) {
       resetDiff: !!opts.resetDiff,
       isExternal: !!opts.isExternal,
       onDiagramsReady: () => {
+        if (opts.keepInline) Editing.refreshInline(d);
         Editing.refreshFind('preview');
-        if (anchorInfo && !(typeof Enhance !== 'undefined' && Enhance.isTailFollow())) {
+        if (!opts.keepInline && anchorInfo && !(typeof Enhance !== 'undefined' && Enhance.isTailFollow())) {
           Viewer.restoreAnchor(anchorInfo.anchor, anchorInfo.lineMap);
         }
       },
     });
   }
   if (typeof P5 !== 'undefined') P5.applyGitMarkers();
+  if (opts.keepInline) Editing.refreshInline(d);
   Editing.refreshFind('preview');
   if (typeof AgentTools !== 'undefined') AgentTools.refresh();
   renderStatusbar();
-  if (anchorInfo && !(typeof Enhance !== 'undefined' && Enhance.isTailFollow())) {
+  if (!opts.keepInline && anchorInfo && !(typeof Enhance !== 'undefined' && Enhance.isTailFollow())) {
     return Viewer.restoreAnchor(anchorInfo.anchor, anchorInfo.lineMap);
   }
   return null;
@@ -701,7 +709,7 @@ function showEmpty() {
   const meta = $('#docMeta');
   meta.replaceChildren();
   meta.hidden = true;
-  $('#docBody').before(meta);
+  $('#viewerEditor').before(meta);
   $('#docBody').replaceChildren($('#emptyTemplate').content.cloneNode(true));
   $('#emptyOpen').onclick = () => invoke('pick_open');
   $('#emptyFolder').onclick = () => invoke('pick_folder');
@@ -812,8 +820,13 @@ function onExternalChange(ch, conflict = false) {
     Tabs.backgroundChange(ch, conflict);
     return;
   }
+  if (StructuredEdit.busy()) {
+    void StructuredEdit.flush().then(() => onExternalChange(ch, conflict));
+    return;
+  }
   const doc = state.doc;
-  if (ch.html == null && !Editing.dirty(doc) && !doc.conflict && !doc.confirmOverwrite && !doc.saving) {
+  const synced = Editing.flushRich();
+  if (ch.html == null && synced && !Editing.dirty(doc) && !doc.conflict && !doc.confirmOverwrite && !doc.saving) {
     doc.anchor = Viewer.captureAnchor();
     Tabs.backgroundChange(ch, false);
     void Editing.exclusive(async () => {
@@ -835,7 +848,7 @@ function onExternalChange(ch, conflict = false) {
     state.missing = false;
     renderBanners();
   }
-  if (!Editing.external(ch)) return;
+  if (!Editing.external(ch, synced)) return;
   const receivedAt = Date.now() / 1000;
   const anchor = Viewer.captureAnchor();
   Object.assign(state.doc, { html: ch.html, frontmatter: ch.frontmatter, diskHash: ch.diskHash, textInfo: ch.textInfo, previewText: ch.text, modifiedAt: ch.modifiedAt ?? state.doc.modifiedAt });

@@ -322,6 +322,8 @@ const P5 = (() => {
   async function buildExportHtml() {
     const d = state.doc;
     if (!d) throw new Error('열린 문서가 없습니다');
+    if (!await StructuredEdit.flush() || state.doc !== d) throw new Error('문서 편집을 반영하지 못했습니다');
+    if (!Editing.closeInline(false)) throw new Error('본문 편집을 반영하지 못했습니다');
     if (!await Editing.ensurePreview(d)) throw new Error('최신 미리보기를 준비하지 못했습니다');
     if (typeof lastRenderTask !== 'undefined') {
       try { await lastRenderTask; } catch {}
@@ -331,9 +333,10 @@ const P5 = (() => {
     const metaEl = $('#docMeta');
     const bodyEl = $('#docBody');
     const container = document.createElement('div');
-    // H1 아래로 이동한 #docMeta는 bodyEl 안에 이미 들어 있으므로 중복 복제하지 않는다.
     if (metaEl && metaEl.childElementCount > 0 && !bodyEl.contains(metaEl)) {
-      container.appendChild(metaEl.cloneNode(true));
+      const meta = metaEl.cloneNode(true);
+      for (const control of meta.querySelectorAll('.property-edit')) control.replaceWith(...control.childNodes);
+      container.appendChild(meta);
     }
 
     const bodyClone = bodyEl.cloneNode(true);

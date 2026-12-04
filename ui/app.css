@@ -284,7 +284,7 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .doc pre{background:var(--doc-code-block-bg);border:var(--doc-rule-width) solid var(--doc-border);padding:16px 18px;border-radius:8px;overflow:auto;font-size:13px;line-height:1.65}
 .doc pre code{background:none;border:0;padding:0;font-size:inherit;color:var(--doc-text)}
 .doc table{border-collapse:separate;border-spacing:0;display:block;overflow:auto;width:max-content;max-width:100%;border:var(--doc-rule-width) solid var(--doc-border);border-radius:10px;font-size:14px}
-.doc th,.doc td{padding:9px 14px;border-bottom:var(--doc-rule-width) solid var(--doc-border);text-align:left}
+.doc th,.doc td,.doc .vditor-reset :is(th,td){padding:9px 14px;border-bottom:var(--doc-rule-width) solid var(--doc-border);text-align:left}
 .doc th{background:var(--doc-table-head-bg);color:var(--doc-text);font-weight:600;font-size:13px}
 .doc tr:last-child td{border-bottom:0}
 .doc td code{white-space:nowrap}
@@ -472,17 +472,25 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .markdown-alert-caution{--alert-title-color:color-mix(in srgb,var(--caution) 75%,var(--doc-text));--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 3h8l5 5v8l-5 5H8l-5-5V8z'/%3E%3Cpath d='M12 8v5M12 16v.01'/%3E%3C/svg%3E")}
 
 /* 프런트매터: 속성 목록 */
-.frontmatter{margin:0 0 28px;padding:4px 0 18px;border-bottom:var(--doc-rule-width) solid var(--doc-border);font-size:13px}
-.props{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:0;align-items:center}
-.props dt{color:var(--doc-text-muted);font-size:12.5px}
-.props dd{margin:0;color:var(--doc-text);min-width:0;overflow-wrap:anywhere}
+.frontmatter{margin:0 0 20px;border:var(--doc-rule-width) solid var(--doc-border);border-radius:8px;font-size:13px}
+.props{display:grid;grid-template-columns:minmax(92px,34%) minmax(0,1fr);margin:0;align-items:stretch}
+.props :is(dt,dd){margin:0;padding:5px 12px;border-top:var(--doc-rule-width) solid var(--doc-border);min-width:0;overflow-wrap:anywhere}
+.props dt{display:flex;align-items:center;color:var(--doc-text-muted);font-size:12.5px}
+.props dd{color:var(--doc-text)}
+.property-value{display:inline-block;max-width:100%;vertical-align:middle}
+.property-value:has(.structured-value-input){display:block}
+.property-edit{min-height:24px;max-width:100%;padding:1px 6px;border:0;border-radius:4px;color:inherit;text-align:start;white-space:normal;overflow-wrap:anywhere}
+.property-edit:hover,.property-edit:focus-visible,.viewer-editor-preview :is(th,td):hover{background:var(--accent-soft)}
+.structured-value-input{width:100%;min-width:0;min-height:27px;padding:2px 6px;border:1px solid var(--accent);border-radius:4px;background:var(--doc-bg);color:var(--doc-text);font:inherit}
+.viewer-editor-preview :is(th,td)[tabindex]{cursor:text}
+.viewer-editor-preview :is(th,td)[tabindex]:focus-visible{outline:2px solid var(--accent-line);outline-offset:-2px}
 .chip{display:inline-block;font-size:12px;line-height:20px;padding:0 9px;margin:1px 5px 1px 0;border-radius:999px;background:var(--accent-soft);color:var(--doc-text)}
 .chip.status{font-weight:600}
 .chip.status-draft{background:color-mix(in srgb,var(--warning) 16%,transparent);color:var(--warning)}
 .chip.status-review{background:color-mix(in srgb,var(--note) 16%,transparent);color:var(--note)}
 .chip.status-approved,.chip.status-done{background:color-mix(in srgb,var(--tip) 16%,transparent);color:var(--tip)}
 .props code{font-size:12px}
-.fm-error{color:var(--warning);font-size:12.5px;margin-bottom:6px}
+.fm-error{color:var(--warning);font-size:12.5px;margin:0 12px 6px}
 .frontmatter pre{margin:0;padding:10px 12px;background:var(--doc-code-block-bg);border-radius:8px;font:12.5px/1.5 var(--mono);white-space:pre-wrap}
 
 /* 배너 */
@@ -512,6 +520,8 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
   --source-font:14px/24px ui-monospace,"SF Mono",Menlo,Consolas,"Malgun Gothic","Apple SD Gothic Neo",monospace;
   --source-inset:16px;
   grid-area:editor;
+  display:flex;
+  flex-direction:column;
   min-height:0;
   position:relative;
   overflow:hidden;
@@ -519,6 +529,9 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
   background:var(--doc-bg);
   color:var(--doc-text);
 }
+#editorInput{flex:1;min-height:0;overflow:hidden}
+.format-tools{display:flex;align-items:center;gap:2px;flex:none;padding:0 12px 6px;overflow-x:auto}
+.format-tools .icon-btn{flex:none}
 .layout.split-edit #editor{border-inline-end:var(--doc-rule-width) solid var(--doc-border)}
 #editor .cm-editor{height:100%;background:inherit;color:inherit}
 #editor .cm-editor.cm-focused{outline:none}
@@ -532,9 +545,68 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 #editor .cm-line{padding-inline:var(--source-inset) clamp(18px,4vw,54px)}
 #editor .cm-selectionBackground,#editor .cm-focused .cm-selectionBackground{background:var(--doc-selection)!important}
 #editor textarea,#editor .line-numbers{font:var(--source-font);margin:0;padding:8px var(--source-inset) 40px;border:0;height:100%;resize:none;color:inherit;background:inherit;outline:none}
-#editor:has(textarea){display:flex}
+#editorInput:has(textarea){display:flex}
 #editor textarea{flex:1;min-width:0}
 #editor .line-numbers{padding-inline:8px 10px;text-align:right;overflow:hidden;color:var(--doc-text-muted);border-inline-end:var(--doc-rule-width) solid var(--doc-border)}
+.viewer-editor{min-width:0}
+.viewer-editor .format-tools{position:sticky;top:0;z-index:2;background:var(--doc-bg);padding:2px 0 5px;border-bottom:1px solid var(--doc-border)}
+/* 문서 안에서 편집할 때 읽기 본문의 줄 높이와 왼쪽 기준선을 사용한다. */
+#viewerRichEditorInput .vditor {
+  --border-color:var(--doc-border);--panel-background-color:var(--doc-bg);
+  --toolbar-icon-color:var(--doc-text-secondary);--toolbar-icon-hover-color:var(--accent);
+  --textarea-background-color:var(--doc-bg);--textarea-text-color:var(--doc-text-secondary);
+  border:0;background:transparent;font:inherit;
+}
+#viewerRichEditorInput .vditor-toolbar {
+  top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:2px;
+  padding:2px 0 5px;padding-inline-start:0!important;
+  margin:0 0 12px;background:var(--doc-bg);border-color:var(--doc-border);
+}
+#viewerRichEditorInput .vditor-toolbar__item > .vditor-icon {
+  display:grid;place-items:center;width:28px;height:28px;padding:0;border-radius:6px;
+}
+#viewerRichEditorInput .vditor-toolbar__item > .vditor-icon:focus-visible {
+  outline:2px solid var(--accent-line);outline-offset:-2px;
+}
+#viewerRichEditorInput .vditor-toolbar__divider {
+  height:16px;margin:0 4px;border-color:var(--doc-border);
+}
+#viewerRichEditorInput .vditor-wysiwyg > .vditor-reset {
+  margin:0;padding:0!important;min-height:4em;border:0;border-radius:0;box-shadow:none;
+  background:transparent;color:var(--doc-text-secondary);font:inherit;word-break:inherit;
+  overflow-wrap:inherit;caret-color:var(--accent);
+}
+#viewerRichEditorInput .vditor-reset :is(h1,h2) {padding-bottom:0;border-bottom:0}
+#viewerRichEditorInput .vditor-reset > :is(h1,h2,h3,h4,h5,h6)::before {content:none}
+#viewerRichEditorInput .vditor-reset :is(ul,ol) {margin-block:1em}
+#viewerRichEditorInput .vditor-reset table {display:table;width:100%;margin:1.15em 0;border-collapse:separate}
+#viewerRichEditorInput .vditor-reset table tr {border:0;background:transparent}
+#viewerRichEditorInput .vditor-reset :is(th,td) {
+  border:0;border-bottom:var(--doc-rule-width) solid var(--doc-border);
+  white-space:normal;word-break:inherit;overflow-wrap:anywhere;
+}
+#viewerRichEditorInput .vditor-reset tr:last-child td {border-bottom:0}
+#viewerRichEditorInput .vditor-reset :is(th,td):first-child::after {content:none}
+#viewerRichEditorInput .vditor-reset td:not(:has(code)) {max-width:300px}
+#viewerRichEditorInput .vditor-reset pre > code {padding:0;background:none;font:inherit;font-family:var(--mono)}
+#viewerRichEditorInput .vditor-reset :not(pre) > code {background:var(--doc-code-inline-bg)}
+.viewer-editor .cm-editor.cm-focused{outline:none}
+.viewer-editor .cm-scroller{font:inherit;overflow:visible}
+.viewer-editor .cm-content{min-width:0;padding:4px 0;word-break:keep-all;caret-color:var(--accent)}
+.viewer-editor .cm-gutters{display:none}
+.viewer-editor .cm-line{padding-inline:0}
+.viewer-editor .cm-activeLine{background:transparent}
+.viewer-editor-preview{white-space:normal;cursor:text}
+.viewer-editor :is(.writing-h1,.writing-h2,.writing-h3,.writing-h4,.writing-h5,.writing-h6){line-height:1.3;color:var(--doc-text);font-weight:650;padding-block:.3em}
+.viewer-editor .writing-h1{font-size:2em}
+.viewer-editor .writing-h2{font-size:1.4em}
+.viewer-editor .writing-h3{font-size:1.15em}
+.viewer-editor .writing-bold{font-weight:700}
+.viewer-editor .writing-italic{font-style:italic}
+.viewer-editor .writing-code{background:var(--doc-code-inline-bg);border-radius:4px;padding-inline:.2em;font:.9em var(--mono)}
+.viewer-editor .writing-link{color:var(--doc-link);text-decoration:underline}
+.viewer-editor .writing-bullet{color:var(--doc-text-muted)}
+.viewer-editor .writing-quote{padding-inline-start:.7em;border-inline-start:var(--doc-rule-width) solid var(--doc-quote-border);color:var(--doc-text-secondary)}
 @media(forced-colors:active){#editor .cm-editor.cm-focused{outline:1px solid Highlight;outline-offset:-1px}}
 
 /* ---------- 찾기·대화상자 ---------- */
@@ -561,19 +633,19 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 #timelineTitle{margin:0;font-size:15px}
 .p4-modal::backdrop{background:var(--backdrop);backdrop-filter:blur(2px)}
 .p4-modal[open]{display:flex;flex-direction:column}
-#createDocDialog{width:min(380px,calc(100vw - 32px));overflow:auto}
-#createDocDialog:focus{outline:none}
-#createDocDialog::backdrop{backdrop-filter:none}
+:is(#createDocDialog,#formatLinkDialog){width:min(380px,calc(100vw - 32px));overflow:auto}
+:is(#createDocDialog,#formatLinkDialog):focus{outline:none}
+:is(#createDocDialog,#formatLinkDialog)::backdrop{backdrop-filter:none}
 .create-doc-form{display:grid;gap:16px;padding:20px}
 .create-doc-form h2{margin:0;font-size:17px;line-height:1.4}
 .create-doc-field{display:grid;gap:6px;min-width:0}
 .create-doc-field label{font-size:13px;font-weight:600;color:var(--doc-text-secondary)}
-#createDocName{width:100%;min-width:0;height:36px;padding:0 10px;border:1px solid var(--doc-border-strong);border-radius:6px;background:var(--doc-bg);color:var(--doc-text);font:inherit}
-#createDocName:focus{border-color:var(--accent);outline:none}
+:is(#createDocName,#formatLinkUrl){width:100%;min-width:0;height:36px;padding:0 10px;border:1px solid var(--doc-border-strong);border-radius:6px;background:var(--doc-bg);color:var(--doc-text);font:inherit}
+:is(#createDocName,#formatLinkUrl):focus{border-color:var(--accent);outline:none}
 .create-doc-hint{margin:0;font-size:12px;color:var(--doc-text-muted)}
 .create-doc-actions{display:flex;justify-content:flex-end;gap:8px}
 .create-doc-actions .pill{min-width:64px;min-height:32px}
-@media(forced-colors:active){#createDocName:focus{outline:2px solid Highlight;outline-offset:1px}}
+@media(forced-colors:active){:is(#createDocName,#formatLinkUrl):focus{outline:2px solid Highlight;outline-offset:1px}}
 .p4-modal-status{padding:6px 12px;font-size:12px;border-bottom:1px solid var(--doc-border);background:var(--shell-bg)}
 .p4-modal-list{flex:1;overflow-y:auto;padding:6px}
 .modal-empty{padding:18px 12px;text-align:center;font-size:13px}
@@ -703,8 +775,7 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
   .startup-progress::after{background:Highlight}
 }
 .doc h1{font-size:clamp(27px,3vw,38px);margin:0 0 9px}
-.frontmatter{margin:0 0 12px;padding:0 0 4px}
-.frontmatter summary{width:max-content;padding:3px 0;cursor:pointer;color:var(--doc-text-muted);font-size:12px}
+.frontmatter summary{padding:7px 12px;cursor:pointer;color:var(--doc-text-muted);font-size:12px}
 .content:has(.outline-rail:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) 26px;align-items:start}
 .has-minimap .content{scrollbar-width:none}
 .has-minimap .content::-webkit-scrollbar{display:none}

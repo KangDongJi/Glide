@@ -2,7 +2,8 @@
 'use strict';
 const Editing = (() => {
   let mounted = false, visible = false, sync = true, scrollOwner = null;
-  let previewTimer, navigating = Promise.resolve(), modalQueue = Promise.resolve();
+  let inline = null, inlineRequest = 0, rich = null, richLine = 1;
+  let previewTimer, structureTimer, navigating = Promise.resolve(), modalQueue = Promise.resolve();
 
   function ask(title, detail, choices) {
     const show = () => new Promise(resolve => {
@@ -43,8 +44,12 @@ const Editing = (() => {
 
   function adopt(d, restore = false) {
     const inheritMode = visible;
+    inlineRequest++;
+    StructuredEdit.cancel();
+    closeInline(false);
     suspend();
     clearTimeout(previewTimer);
+    clearTimeout(structureTimer);
     if (!d) Editor.dispose();
     mounted = false;
     scrollOwner = null;
@@ -64,7 +69,7 @@ const Editing = (() => {
     $('#layout').classList.toggle('editing',visible);
     syncSplit();
     closeFind(false);
-    // 읽기 | 편집 세그먼트: 현재 모드를 눌린 상태로 표시. 읽기 전용 문서는 편집 비활성
+    // 읽기·원문 중 현재 모드를 표시한다.
     $('#btnRead').setAttribute('aria-pressed', String(!visible));
     $('#btnEdit').setAttribute('aria-pressed', String(visible));
     $('#btnRead').disabled = !d;
@@ -78,6 +83,7 @@ const Editing = (() => {
       editBtn.title = utf16 ? 'UTF-16 문서: UTF-8로 변환한 뒤 편집합니다' : `읽기 전용 문서라 편집할 수 없습니다: ${d.textInfo.readOnly}`;
     } else if (editBtn.dataset.baseTitle) editBtn.title = editBtn.dataset.baseTitle;
     if (visible && !mounted) { Editor.setValue(d.text, d.editorState); mounted = true; }
+    $('#formatTools').hidden = !visible || !Editor.isCM();
     Enhance.syncRightPanel();
     invoke('set_native_menu_state', { hasDoc: !!d, editEnabled: !editBtn.disabled, editing: visible })
       .catch((err) => console.warn(errText(err)));
@@ -123,6 +129,8 @@ const Editing = (() => {
     if (!d || d.modeChanging) return;
     d.modeChanging = true;
     try {
+      inlineRequest++;
+      closeInline(false);
       if (typeof AgentTools !== 'undefined') AgentTools.refresh();
       if (d.taskToggle) await d.taskToggle;
       if (state.doc !== d) return;
@@ -175,16 +183,227 @@ const Editing = (() => {
     } else splitRequested = !splitRequested;
     syncSplit();
   }
+
+  function closeInline(render = true) {
+    const d = inline;
+    if (!d) return true;
+    if (d === state.doc && !flushRich()) return false;
+    const line = inlineAnchorLine();
+    const scroll = $('#content').scrollTop;
+    const wasRich = !!rich;
+    if (rich) {
+      const closing = rich;
+      rich = null;
+      closing.dispose();
+      $('#viewerRichEditorInput').hidden = true;
+      $('#viewerEditorInput').hidden = false;
+    } else Editor.placeInViewer(null);
+    inline = null;
+    $('#viewerEditor').hidden = true;
+    $('#docBody').hidden = false;
+    $('#viewerEditor').before($('#docMeta'));
+    const tools = $('#formatTools');
+    $('#editorInput').before(tools);
+    tools.hidden = !visible;
+    if (d !== state.doc) return true;
+    const previous = Viewer.blockAtOrAfter(line);
+    if (wasRich) {
+      $('#content').scrollTop = scroll;
+      Enhance.refreshNavigation();
+    }
+    else if (previous) Viewer.scrollToBlock(previous, 0);
+    if (!visible) syncMode(d, false).catch(e => setStatus(errText(e)));
+    Enhance.syncRightPanel();
+    if (render && d.needsPreview) void ensurePreview(d);
+    return true;
+  }
+
+  function inlineAnchorLine() { return rich ? richLine : Editor.getTopLine(); }
+  function flushRich() { return rich?.sync() ?? true; }
+
+  function inlineCaret(block, x, y) {
+    const point = document.caretPositionFromPoint?.(x, y);
+    const fallback = point ? null : document.caretRangeFromPoint?.(x, y);
+    const node = point?.offsetNode ?? fallback?.startContainer;
+    if (!node || !block?.contains(node)) return null;
+    const range = document.createRange();
+    range.selectNodeContents(block);
+    range.setEnd(node, point?.offset ?? fallback.startOffset);
+    return {text:block.textContent, offset:range.toString().length};
+  }
+
+  function viewerPreviews(openCell = null) {
+    const previews = [];
+    for (const element of Viewer.blocks()) {
+      if (!element.matches('.code-card,.table-wrap,.mermaid-card,pre,table,.markdown-alert,p:has(img,[data-math-style])')) continue;
+      const first = Viewer.startLine(element);
+      const end = Number.parseInt(element.dataset.sourcepos.split('-')[1], 10);
+      const r = Editor.lineRange(first, end);
+      if (r && r.to > r.from) previews.push({from:r.from, to:r.to, element,
+        isTable:element.matches('.table-wrap,table'), openCell:openCell?.line === first ? openCell : null});
+    }
+    return previews;
+  }
+
+  function refreshInline(d) {
+    if (inline === d && !rich && !d.needsPreview && !StructuredEdit.busy()) {
+      Editor.refreshViewer(viewerPreviews(), !!d.frontmatter?.entries);
+    }
+  }
+
+  function applyRichBody(d, text, expected) {
+    if (d !== state.doc || inline !== d) return false;
+    const current = value(d);
+    const start = RichEditor.bodyStart(current, !!d.frontmatter && !d.frontmatter.error);
+    const insert = start && current[start - 1] !== '\n' && text ? '\n' + text : text;
+    if (Editor.applyBody(start, expected, insert)) return true;
+    setStatus('문서 원문이 변경되었습니다. 본문 편집 내용을 확인하세요');
+    return false;
+  }
+
+  async function openInline(block, caret = null, openCell = null) {
+    const d = state.doc;
+    if (!d || visible || inline || d.textInfo.readOnly || state.missing || d.modeChanging) return;
+    const first = block ? Viewer.startLine(block) : Viewer.captureAnchor()?.line || 1;
+    const last = block ? Number.parseInt(block.dataset.sourcepos.split('-')[1], 10) : first;
+    const request = ++inlineRequest;
+    const version = d.version, rev = d.rev;
+    const current = () => state.doc === d && request === inlineRequest && !visible && !inline &&
+      !d.textInfo.readOnly && !state.missing && d.version === version && d.rev === rev;
+    try {
+      if (d.taskToggle) await d.taskToggle;
+      await Editor.load();
+      if (!current() || !await ensurePreview(d) || !current()) return;
+      if (!mounted) { Editor.setValue(d.text, d.editorState); mounted = true; }
+      if (!Editor.isCM()) { setStatus('본문 편집기를 불러오지 못했습니다'); return; }
+      const panel = $('#viewerEditor'), top = $('#content').scrollTop;
+      const source = value(d);
+      const body = source.slice(RichEditor.bodyStart(source, !!d.frontmatter && !d.frontmatter.error));
+      if (!d.frontmatter?.error && RichEditor.supports(body, $('#docBody'))) {
+        let next;
+        try {
+          await RichEditor.load();
+          if (!current()) return;
+          next = await RichEditor.mount($('#viewerRichEditorInput'), body, (text, expected) => applyRichBody(d, text, expected));
+        } catch (error) {
+          if (current()) setStatus(errText(error));
+        }
+        if (!current()) { next?.dispose(); return; }
+        if (next) {
+          rich = next;
+          richLine = first;
+          inline = d;
+          panel.hidden = false;
+          $('#viewerEditorInput').hidden = true;
+          $('#viewerRichEditorInput').hidden = false;
+          $('#docBody').hidden = true;
+          $('#content').scrollTop = top;
+          next.focus(block, caret, openCell);
+          syncMode(d, true).catch(e => setStatus(errText(e)));
+          Enhance.syncRightPanel();
+          Enhance.refreshNavigation();
+          return;
+        }
+      }
+      const range = Editor.lineRange(first, last);
+      if (!range) return;
+      const previews = viewerPreviews(openCell);
+      const plainOffset = caret ? range.text.indexOf(caret.text) : -1;
+      const position = plainOffset < 0 ? range.from : Math.min(range.to, range.from + plainOffset + caret.offset);
+      panel.hidden = false;
+      inline = d;
+      if (!Editor.placeInViewer($('#viewerEditorInput'), previews, !!d.frontmatter?.entries)) {
+        closeInline(false);
+        setStatus('본문 편집기를 불러오지 못했습니다');
+        return;
+      }
+      $('#docBody').hidden = true;
+      const tools = $('#formatTools');
+      tools.hidden = false;
+      panel.prepend(tools);
+      tools.after($('#docMeta'));
+      $('#content').scrollTop = top;
+      Editor.select(position, position);
+      Editor.focus();
+      syncMode(d, true).catch(e => setStatus(errText(e)));
+      Enhance.syncRightPanel();
+    } catch(e) {
+      if (state.doc === d) {
+        closeInline(false);
+        $('#viewerEditor').hidden = true;
+        setStatus(errText(e));
+      }
+    }
+  }
+
+  function editViewerClick(e) {
+    if (visible || inline || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
+        e.target.closest('a,button,input,textarea,select,summary,#docMeta,#docBanners') ||
+        document.getSelection()?.isCollapsed === false) return;
+    const block = e.target.closest('#docBody > [data-sourcepos]');
+    const cell = e.target.closest('td,th');
+    if (block && cell && block.matches('.table-wrap,table')) {
+      void openInline(block, null, {line:Viewer.startLine(block), row:cell.parentElement.rowIndex, col:cell.cellIndex});
+    } else void openInline(block, block && inlineCaret(block, e.clientX, e.clientY));
+  }
+
+  async function editProperty(d, key, index, expected, next) {
+    if (d !== state.doc || d.textInfo.readOnly || state.missing) return false;
+    if (d.taskToggle) await d.taskToggle;
+    await Editor.load();
+    if (d !== state.doc || d.textInfo.readOnly || state.missing) return false;
+    if (!mounted) { Editor.setValue(d.text, d.editorState); mounted = true; }
+    const item = StructuredEdit.properties(value(d), d.frontmatter?.entries).get(key)?.[index];
+    if (!item || item.source !== expected) { setStatus('문서 속성이 바뀌었습니다. 해당 값을 다시 선택하세요'); return false; }
+    const insert = StructuredEdit.yamlValue(item, next);
+    if (insert === null) { setStatus('기존 속성과 같은 자료형의 값을 입력하세요'); return false; }
+    if (!Editor.applyProperty(item, insert)) { setStatus('문서 속성을 수정하지 못했습니다'); return false; }
+    return true;
+  }
+
+  function applyFormat(kind) {
+    if ((!visible && !inline) || !mounted) return;
+    const inViewer = !!inline;
+    if (kind === 'link') {
+      const d = state.doc, rev = d.rev;
+      const dialog = $('#formatLinkDialog'), input = $('#formatLinkUrl');
+      if (dialog.open) return;
+      dialog.returnValue = '';
+      input.value = '';
+      dialog.addEventListener('close', () => {
+        if (state.doc !== d || (!visible && !inline) || !!inline !== inViewer) return;
+        if (dialog.returnValue === 'insert' && d.rev === rev && !Editor.format(kind, input.value.trim())) {
+          setStatus('한 줄의 텍스트를 선택하고 링크 주소를 입력하세요');
+        }
+        Editor.focus();
+      }, {once:true});
+      dialog.showModal();
+      input.focus();
+    } else if (!Editor.format(kind)) {
+      setStatus('이 범위에는 서식을 적용할 수 없습니다');
+      Editor.focus();
+    }
+  }
   function saveAs() { return exclusive(() => save(true)); }
-  function changed() {
+  function changed(structured = false) {
     const d = state.doc;
     d.rev++;
     if (d.rev === d.savedRev + 1 || d.saving) invoke('mark_edited',{docId:d.docId,rev:d.rev}).catch(e => setStatus(errText(e)));
     refresh();
     d.needsPreview = true;
     if ($('#layout').classList.contains('split-edit')) schedulePreview(d);
+    else if (structured && !visible) scheduleStructuredPreview(d);
     Enhance.refreshSourceMinimap();
-    refreshFind('editor');
+    if (rich) Enhance.refreshNavigation();
+    refreshFind(rich ? 'preview' : 'editor');
+  }
+
+  function scheduleStructuredPreview(d) {
+    clearTimeout(structureTimer);
+    structureTimer = setTimeout(async () => {
+      if (state.doc !== d || visible || !d.needsPreview) return;
+      if (StructuredEdit.busy() || (!await ensurePreview(d, true) && StructuredEdit.busy())) scheduleStructuredPreview(d);
+    }, 120);
   }
   function schedulePreview(d) {
     clearTimeout(previewTimer);
@@ -193,20 +412,21 @@ const Editing = (() => {
     }, 120);
   }
 
-  async function renderRevision(d) {
+  async function renderRevision(d, preserveInline) {
     const rev = d.rev, version = d.version;
     const text = value(d);
     const result = await invoke('render_preview', {docId:d.docId, rev, text});
     if (state.doc !== d || result.docId !== d.docId || result.rev !== d.rev || version !== d.version) return;
+    if (preserveInline && StructuredEdit.busy()) return false;
     Object.assign(d, {html:result.html, frontmatter:result.frontmatter, previewText:text, needsPreview:false});
-    renderDoc({anchor:Viewer.captureAnchor(), lineMap:null});
+    renderDoc({anchor:Viewer.captureAnchor(), lineMap:null}, {keepInline:preserveInline && inline === d});
   }
 
-  async function ensurePreview(d) {
+  async function ensurePreview(d, preserveInline = false) {
     try {
       while (d === state.doc && d.needsPreview) {
-        d.rendering ??= renderRevision(d).finally(() => { d.rendering = null; });
-        await d.rendering;
+        d.rendering ??= renderRevision(d, preserveInline).finally(() => { d.rendering = null; });
+        if (await d.rendering === false) return false;
       }
       return d === state.doc;
     } catch (e) {
@@ -304,6 +524,12 @@ const Editing = (() => {
   }
   function save(as = false, options = {utf8:false,eol:null}, d = state.doc) {
     if (!d) return Promise.resolve(false);
+    return StructuredEdit.flush().then(ok => ok && saveDraft(as, options, d));
+  }
+
+  function saveDraft(as, options, d) {
+    if (!open(d)) return Promise.resolve(false);
+    if (d === state.doc && !flushRich()) return Promise.resolve(false);
     if (d.taskToggle) return d.taskToggle.then(() => open(d) && save(as, options, d));
     const job = {rev:d.rev,text:value(d),as,options};
     const done = new Promise(resolve => job.finish = resolve);
@@ -340,7 +566,8 @@ const Editing = (() => {
   }
 
   function applyTask(d, saved) {
-    if (d !== state.doc || saved.docId !== d.docId || saved.version <= d.version || dirty(d)) return false;
+    if (d !== state.doc || !flushRich() || saved.docId !== d.docId || saved.version <= d.version || dirty(d)) return false;
+    closeInline(false);
     const anchor = Viewer.captureAnchor();
     d.savedRev = ++d.rev;
     d.savedHere = true;
@@ -391,16 +618,17 @@ const Editing = (() => {
     });
   }
 
-  function external(ch) {
+  function external(ch, synced = true) {
     const d = state.doc;
     if (!d || ch.docId !== d.docId || ch.version <= d.version) return false;
     d.version = ch.version;
-    if (dirty(d) || d.saving || d.conflict || d.confirmOverwrite) {
+    if (!synced || dirty(d) || d.saving || d.conflict || d.confirmOverwrite) {
       d.conflict = { version: ch.version, diskHash: ch.diskHash };
       setStatus('디스크의 문서가 변경되었습니다');
       refresh();
       return false;
     }
+    closeInline(false);
     d.savedRev = ++d.rev;
     d.needsPreview = false;
     d.text = d.baseText = d.previewText = ch.text;
@@ -446,6 +674,7 @@ const Editing = (() => {
         state.missing = false;
         renderBanners();
         if (choice === 'takeDisk') {
+          closeInline(false);
           d.saveError = null;
           d.savedHere = false;
           renderSaveError();
@@ -472,12 +701,15 @@ const Editing = (() => {
   function exclusive(action) {
     const run = async () => {
       const editor = $('#editor');
+      const panel = $('#viewerEditor');
       editor.inert = true;
+      panel.inert = true;
       try {
+        if (!await StructuredEdit.flush() || !flushRich()) return false;
         const pastes = state.doc?.pastes;
         if (pastes?.size) await Promise.allSettled([...pastes]);
         return await action();
-      } finally { editor.inert = false; }
+      } finally { editor.inert = false; panel.inert = false; }
     };
     navigating = navigating.then(run, run).catch(e => setStatus(errText(e)));
     return navigating;
@@ -513,28 +745,60 @@ const Editing = (() => {
     }
   }
   async function init() {
-    Editor.init($('#editor'),changed,() => { Enhance.refreshSourceMinimap(); scroll(true); });
+    Editor.init($('#editorInput'),changed,() => { Enhance.refreshSourceMinimap(); scroll(true); });
     for (const [selector, side] of [['#editor','editor'],['#content','preview']]) {
       for (const event of ['pointerdown','wheel','touchstart','focusin','keydown']) {
         $(selector).addEventListener(event,() => scrollOwner = side,{passive:true});
       }
     }
-    $('#content').addEventListener('scroll',() => scroll(false));
+    $('#content').addEventListener('scroll',() => {
+      if (inline) Enhance.refreshSourceMinimap();
+      else scroll(false);
+    });
+    $('#content').addEventListener('click', editViewerClick);
+    $('#content').addEventListener('keydown', e => {
+      if (e.isComposing || e.keyCode === 229 || modalOpen()) return;
+      if (inline && mod(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a' &&
+          e.target.closest('.cm-content') && Editor.selectBody()) {
+        e.preventDefault();
+        e.stopPropagation();
+      } else if (inline && e.key === 'Escape' && !e.target.closest('.structured-value-input, .vditor-panel')) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (closeInline()) $('#content').focus({preventScroll:true});
+      } else if (!visible && !inline && e.key === 'F2' && e.target === $('#content')) {
+        e.preventDefault();
+        void openInline(Viewer.blockAtOrAfter(Viewer.captureAnchor()?.line || 1));
+      }
+    }, true);
     $('#docBody').addEventListener('dblclick',e => {
       const block = e.target.closest('[data-sourcepos]');
       if (visible && block) Editor.revealLine(Viewer.startLine(block),true);
     });
     $('#btnEdit').onclick = () => { if (!visible) changeMode(); };
-    $('#btnRead').onclick = () => { if (visible) changeMode(); };
+    $('#btnRead').onclick = () => {
+      if (inline) void StructuredEdit.flush().then(ok => { if (ok) closeInline(); });
+      else if (visible) changeMode();
+    };
+    $('#formatTools').addEventListener('mousedown', e => {
+      if (e.button === 0 && e.target.closest('[data-format]')) e.preventDefault();
+    });
+    $('#formatTools').addEventListener('click', e => {
+      const command = e.target.closest('[data-format]')?.dataset.format;
+      if (command) applyFormat(command);
+    });
     new ResizeObserver(syncSplit).observe($('#layout'));
     new ResizeObserver(syncSplit).observe($('#sidebar'));
     $('#btnConflict').onclick = () => exclusive(() => resolve(state.doc));
     $('#btnSync').onclick = () => { sync = !sync; $('#btnSync').setAttribute('aria-pressed',String(sync)); };
-    $('#editor').addEventListener('paste',e => {
-      if (!visible || !Array.from(e.clipboardData?.items || []).some(i => i.type.startsWith('image/'))) return;
+    const onPaste = e => {
+      if ((!visible && !inline) || !Array.from(e.clipboardData?.items || []).some(i => i.type.startsWith('image/'))) return;
       e.preventDefault(); e.stopPropagation();
+      if (rich) { setStatus('이미지는 원문 편집에서 붙여넣을 수 있습니다'); return; }
       pasteAtCursor(e.clipboardData.getData('text/plain'));
-    },true);
+    };
+    $('#editor').addEventListener('paste', onPaste, true);
+    $('#viewerEditor').addEventListener('paste', onPaste, true);
     await T.window.getCurrentWindow().onCloseRequested(e => {
       e.preventDefault();
       exclusive(async () => {
@@ -614,7 +878,7 @@ const Editing = (() => {
     function showFind(target) {
       P4.closeWorkspaceSearch();
       const targetInBar = bar.contains(target);
-      const nextInEditor = visible && ($('#editor').contains(target) || !$('#content').getClientRects().length);
+      const nextInEditor = (!!inline && !rich) || (visible && ($('#editor').contains(target) || !$('#content').getClientRects().length));
       if (bar.hidden) {
         inEditor = nextInEditor;
         returnFocus = target instanceof HTMLElement ? target : null;
@@ -634,7 +898,7 @@ const Editing = (() => {
     };
     function previewBlocks() {
       const blocks = [];
-      for (const block of document.querySelectorAll('#docBody > :not(#docMeta), #docMeta details[open] :is(dt,dd,pre)')) {
+      for (const block of document.querySelectorAll('#docBody > :not(#docMeta), #docMeta details[open] :is(dt,dd,pre), #viewerRichEditorInput .vditor-wysiwyg > .vditor-reset > *')) {
         if (block.closest('[hidden]')) continue;
         const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
         const nodes = [];
@@ -766,5 +1030,5 @@ const Editing = (() => {
     $('#findClear').onclick = () => { input.value = ''; search(); input.focus(); };
     $('#findClose').onclick = () => closeFind();
   }
-  return {init,adopt,refresh,toggle,changeMode,toggleSplit,isSplitRequested:()=>splitRequested,save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,ensurePreview,isEditing:()=>visible,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
+  return {init,adopt,refresh,toggle,changeMode,toggleSplit,isSplitRequested:()=>splitRequested,save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,ensurePreview,closeInline,refreshInline,editProperty,inlineAnchorLine,flushRich,richArea:()=>rich?.area,refreshRichTheme:()=>rich?.updateTheme(),isEditing:()=>visible || !!inline,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
 })();

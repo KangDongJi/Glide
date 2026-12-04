@@ -6,7 +6,7 @@ npm·Node를 쓰지 않고 공식 배포본을 내려받아 `ui/vendor/`에 고�
 
 | 라이브러리 | 파일 | 버전 | 출처 URL | 크기 (bytes) | SHA-256 | 라이선스 |
 |---|---|---|---|---:|---|---|
-| CodeMirror 6 | `codemirror.bundle.js` | `6.0.2` (ES2022) | `https://esm.sh/codemirror@6.0.2/es2022/codemirror.bundle.mjs` | 386,939 | `4ddc0b38ce582b5d4c851c9f8764100403cd7a2e85ce9af35a4dc005381d543c` | MIT (`CodeMirror-LICENSE`) |
+| CodeMirror 6 + Markdown | `codemirror.bundle.js` | `codemirror 6.0.2` · `@codemirror/lang-markdown 6.5.3` (ES2022) | [구성 패키지 목록](codemirror-sources.json) | 616,937 | `bc76ba639ebc635fded5ff967cb4901015b53ed5497834a4fcd325316cc700d6` | MIT (`CodeMirror-LICENSE`) |
 | Mermaid | `mermaid/mermaid.min.js` | `11.17.2` | `https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js` | 3,572,661 | `581ed7d74bd9048d0e3a91363927d72ef22942d7722546b27f7cc29e35390eb8` | MIT (`mermaid/LICENSE`) |
 | svg-pan-zoom | `svg-pan-zoom/svg-pan-zoom.min.js` | `3.6.2` | `https://cdn.jsdelivr.net/npm/svg-pan-zoom@3.6.2/dist/svg-pan-zoom.min.js` | 29,784 | `9c8fc41b3359e699990766dd7a943595d234a80c880a90dfc14b920a273b99d8` | BSD-2-Clause (`svg-pan-zoom/LICENSE`) |
 | highlight.js | `highlight/highlight.min.js` | `11.12.0` (`@highlightjs/cdn-assets`, common 37언어) | `https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js` | 129,254 | `8ab71eb09c51f501e5e25157d9cff100e46cc29bcbfc744d0b746d451fca7f53` | BSD-3-Clause (`highlight/LICENSE`) |
@@ -14,6 +14,24 @@ npm·Node를 쓰지 않고 공식 배포본을 내려받아 `ui/vendor/`에 고�
 | KaTeX (CSS) | `katex/katex.min.css` | `0.19.1` | `https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css` | 24,793 | `00e0b094171b07f58422075f469b4feac2b2f7bce1aeec943c08da4d697f4dcf` | MIT (`katex/LICENSE`) |
 
 크기와 해시는 저장소에 기록한 원본 바이트 기준이다. Git이 텍스트 파일의 LF를 CRLF로 바꾸는 체크아웃에서는 원본 Git 블롭과 비교한다.
+
+## 본문 WYSIWYG 편집 (§3.3)
+
+Vditor 4.0.1 공식 배포본: `https://registry.npmjs.org/vditor/-/vditor-4.0.1.tgz` · SHA-256 `b72767473a6220c0363abda5845a21762574190a247d07f27281caa07f66745b`.
+아래 경로는 `vditor/dist/` 기준이다. 배포본의 MIT 라이선스는 `vditor/LICENSE`, 내장 Lute는 [MulanPSL-2.0](https://github.com/88250/lute/blob/master/LICENSE) (`vditor/LUTE-LICENSE`), Vditor에 묶인 diff-match-patch 1.0.5는 Apache-2.0 (`vditor/DIFF-MATCH-PATCH-LICENSE`)이다.
+
+| 파일 | 크기 (bytes) | SHA-256 |
+|---|---:|---|
+| `index.min.js` | 296,892 | `aac93a3647a200b324dbb40734c173893205fe2ed7330336dd376582d33a04cd` |
+| `index.css` | 48,033 | `c6e693e24d3c0b472b435d48d9baff62bee62d13f5265723265256e73f310dba` |
+| `js/lute/lute.min.js` | 3,743,299 | `53b61b051a3dfd9ee5a5010c873233679e139d8e62c49da08b4c2f2c195587cb` |
+| `js/i18n/ko_KR.js` | 2,777 | `629475a21802e41262d37246285edb3c01594dc659491a0ea21a5eddefb35f85` |
+| `js/icons/ant.js` | 42,983 | `a91e14e09dcd7b99f49b7b8dcc6301fed6774d62547fcf4e971757aa3a802c33` |
+| `css/content-theme/light.css` | 2,755 | `9848c5a4d637f1803859b18ece4aa9df17d03a706f3d6416ba729c357d4ee360` |
+| `css/content-theme/dark.css` | 3,028 | `79529741d2e94b6dd3dd72bc660f91497127188c8d2aa5bffd28fdbb60b9c7c9` |
+
+jsdiff 9.0.0 공식 배포본: `https://registry.npmjs.org/diff/-/diff-9.0.0.tgz` · BSD-3-Clause (`jsdiff/LICENSE`).
+`dist/diff.min.js`를 `jsdiff/diff.min.js`로 내장한다 (37,162 bytes, SHA-256 `b51a9d2885f2c090dc97b981027395f7e7e6558a46c75ae3747db267913a89ab`).
 
 ## KaTeX 폰트 (`katex@0.19.1`, `woff2` 20종)
 

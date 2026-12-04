@@ -555,8 +555,10 @@ const Enhance = (() => {
   }
 
   function isSourceMinimapMode() {
-    return $('#layout').matches('.editing:not(.split-edit)');
+    return $('#layout').matches('.editing:not(.split-edit)') || (!$('#viewerEditor').hidden && !Editing.richArea());
   }
+
+  function navigationBody() { return Editing.richArea() ?? $('#docBody'); }
 
   function minimapScrollElement() {
     return isSourceMinimapMode() ? Editor.scrollElement() : $('#content');
@@ -737,7 +739,7 @@ const Enhance = (() => {
 
   function renderToc() {
     const toc = $('#outlineList');
-    const body = document.getElementById('docBody');
+    const body = navigationBody();
     if (!toc || !body) return;
     const focusedId = toc.contains(document.activeElement) ? document.activeElement.dataset.targetId : null;
     toc.replaceChildren();
@@ -818,7 +820,7 @@ const Enhance = (() => {
 
   function updateTocSpy() {
     const content = document.getElementById('content');
-    const body = document.getElementById('docBody');
+    const body = navigationBody();
     if (!content || !body) return;
     const headings = [...body.querySelectorAll('h1, h2, h3, h4')].filter((h) => !h.classList.contains('sec-hidden'));
     if (!headings.length) {
@@ -858,7 +860,7 @@ const Enhance = (() => {
 
   function rescaleMinimap() {
     const mm = document.getElementById('minimapContent');
-    const body = document.getElementById('docBody');
+    const body = navigationBody();
     if (!mm || !body || !state.doc || !isRightVisible()) return;
     if (isSourceMinimapMode()) {
       if (!mm.classList.contains('minimap-source')) { renderMinimap(); return; }
@@ -959,7 +961,7 @@ const Enhance = (() => {
   /** SPEC §3.3: 패널이 접혀 있거나 미니맵 탭이 아니면 아예 만들지 않는다. 1MB 초과는 간이 윤곽 */
   function renderMinimap() {
     const mm = document.getElementById('minimapContent');
-    const body = document.getElementById('docBody');
+    const body = navigationBody();
     if (!mm || !body) return;
     if (!state.doc || !isRightVisible()) {
       clearMinimap();
@@ -997,6 +999,7 @@ const Enhance = (() => {
     // DOM 축소 복제: id, href="#…", SVG 내부 참조(url(#…), <use href>, marker) 제거
     const clone = body.cloneNode(true);
     clone.removeAttribute('id');
+    clone.removeAttribute('contenteditable');
     clone.setAttribute('aria-hidden', 'true');
     clone.inert = true;
     clone.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
