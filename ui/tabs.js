@@ -18,6 +18,30 @@ const Tabs = (() => {
   const clean = doc => !unsaved(doc) && !doc.saving && !doc.taskToggle && !doc.modeChanging && !doc.pastes?.size;
   const name = doc => doc.name.replace(/\.(?:md|markdown)$/i, '');
 
+  function tabLabel(doc) {
+    const base = name(doc);
+    const duplicate = documents.some(other => other !== doc && name(other) === base);
+    return duplicate ? `${base} · ${doc.dirRel || $('#treeRoot').textContent}` : base;
+  }
+
+  function tabIcon(id) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const use = document.createElementNS(svg.namespaceURI, 'use');
+    use.setAttribute('href', id);
+    svg.setAttribute('aria-hidden', 'true');
+    svg.append(use);
+    return svg;
+  }
+
+  function revealActiveTab(strip = $('#docTabs')) {
+    const selected = strip.querySelector('[aria-selected="true"]')?.closest('.doc-tab');
+    if (!selected || strip.hidden) return;
+    const viewport = strip.getBoundingClientRect();
+    const tab = selected.getBoundingClientRect();
+    if (tab.left < viewport.left) strip.scrollLeft += tab.left - viewport.left - 2;
+    else if (tab.right > viewport.right) strip.scrollLeft += tab.right - viewport.right + 2;
+  }
+
   function slot(newTab = false) {
     const active = state.doc;
     if (!newTab && active && clean(active)) return active.docId;
@@ -139,7 +163,8 @@ const Tabs = (() => {
   }
 
   async function activate(doc, opts = {}) {
-    if (!contains(doc) || doc === state.doc) return;
+    if (!contains(doc)) return;
+    if (doc === state.doc) { revealActiveTab(); return; }
     await prepare(doc);
     if (!contains(doc)) return;
     if (doc.pendingExternal && doc.html == null && !unsaved(doc)) await prepare(doc);
@@ -154,8 +179,8 @@ const Tabs = (() => {
     if (closingWindow && doc.conflict) {
       await invoke('recover_doc', {docId: doc.docId, text: Editing.value(doc)});
     }
-    const answer = await Editing.ask('변경 내용을 저장할까요?', doc.name,
-      [['save','저장'],['discard','저장 안 함'],['','취소']]);
+    const answer = await Editing.ask('변경 내용을 저장할까요?', '',
+      [['','취소'],['discard','저장하지 않고 닫기','danger'],['save','저장 후 닫기','primary']], doc.name);
     if (answer === 'discard') return true;
     if (answer !== 'save') return false;
     if (doc !== state.doc && doc.conflict) await activate(doc, {skipConflict:true});
@@ -168,9 +193,9 @@ const Tabs = (() => {
   }
 
   async function close(list) {
-    for (const doc of list) {
-      if (!contains(doc)) continue;
-      if (!await confirm(doc)) break;
+    const targets = list.filter(contains);
+    for (const doc of targets) if (!await confirm(doc)) return;
+    for (const doc of targets) {
       const active = doc === state.doc;
       const index = documents.indexOf(doc);
       await invoke('close_doc', {docId:doc.docId});
@@ -228,7 +253,9 @@ const Tabs = (() => {
     const items = [
       ['닫기', () => close([doc])],
       ['다른 탭 닫기', () => close(documents.filter(item => item !== doc)), documents.length === 1],
+      ['왼쪽 탭 닫기', () => close(documents.slice(0, index)), index === 0],
       ['오른쪽 탭 닫기', () => close(documents.slice(index + 1)), index === documents.length - 1],
+      ['모든 탭 닫기', () => close([...documents])],
       ['상대 경로 복사', () => navigator.clipboard.writeText(doc.rel)],
       [state.platform === 'macos' ? 'Finder에서 보기' : '파일 탐색기에서 보기', () => invoke('reveal_path', {rel:doc.rel}), doc.missing],
     ];
@@ -251,38 +278,116 @@ const Tabs = (() => {
     showPopupMenu(popup, button);
   }
 
+  function showOpenTabs(last = false) {
+    const popup = $('#openTabsMenu');
+    const trigger = $('#openTabsButton');
+    if (!popup.hidden) { closePopupMenu(true); return; }
+    const rect = trigger.getBoundingClientRect();
+    popup.style.right = `${innerWidth - rect.right}px`;
+    popup.style.top = `${rect.bottom + 6}px`;
+    popup.replaceChildren(...documents.map((doc) => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'app-menu-item';
+      item.setAttribute('role', 'menuitemradio');
+      const selected = doc === state.doc;
+      const dirty = unsaved(doc);
+      item.setAttribute('aria-checked', String(selected));
+      const copy = document.createElement('span');
+      copy.className = 'open-tab-copy';
+      const label = document.createElement('span');
+      label.textContent = doc.name;
+      copy.append(label);
+      const folder = doc.dirRel.split('/').join(' / ');
+      if (folder) {
+        const path = document.createElement('small');
+        path.className = 'open-tab-path';
+        path.textContent = folder;
+        copy.append(path);
+      }
+      if (dirty) item.setAttribute('aria-label', [doc.name, folder, '미저장'].filter(Boolean).join(' · '));
+      const status = document.createElement('span');
+      status.className = 'open-tab-status';
+      status.setAttribute('aria-hidden', 'true');
+      if (dirty) {
+        const dot = document.createElement('span');
+        dot.className = 'tab-dot';
+        status.append(dot);
+      }
+      if (selected) status.append(tabIcon('#i-check'));
+      item.append(copy, status);
+      item.title = doc.rel;
+      item.onclick = () => {
+        closePopupMenu(true);
+        void Editing.exclusive(() => activate(doc));
+      };
+      return item;
+    }));
+    showPopupMenu(popup, trigger, { last });
+    if (!last) popup.querySelector('[aria-checked="true"]')?.focus();
+  }
+
   function render() {
     const strip = $('#docTabs');
     if (!strip) return;
-    strip.hidden = documents.length < 2;
-    const focused = document.activeElement?.dataset.tab;
-    const existing = new Map([...strip.children].map(button => [Number(button.dataset.tab), button]));
-    for (const doc of documents) {
-      let button = existing.get(doc.docId);
-      if (!button) {
-        button = document.createElement('button');
+    strip.hidden = documents.length === 0;
+    $('#tabZone').hidden = strip.hidden;
+    $('#openTabsButton').hidden = documents.length < 2;
+    if (documents.length < 2 && !$('#openTabsMenu').hidden) closePopupMenu();
+    const focused = document.activeElement?.closest('.doc-tab');
+    const existing = new Map([...strip.children].map(tab => [Number(tab.dataset.tab), tab]));
+    for (const [index, doc] of documents.entries()) {
+      let tab = existing.get(doc.docId);
+      if (!tab) {
+        tab = document.createElement('div');
+        tab.className = 'doc-tab';
+        tab.dataset.tab = String(doc.docId);
+        tab.setAttribute('role', 'presentation');
+        const button = document.createElement('button');
         button.type = 'button';
-        button.className = 'doc-tab';
-        button.dataset.tab = String(doc.docId);
-        button.setAttribute('role','tab');
-        button.setAttribute('aria-controls','content');
+        button.className = 'tab-label';
+        button.setAttribute('role', 'tab');
+        button.setAttribute('aria-controls', 'content');
+        button.setAttribute('aria-keyshortcuts', 'Delete');
+        const title = document.createElement('span');
+        title.className = 'tab-title';
+        const dot = document.createElement('span');
+        dot.className = 'tab-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        button.append(title, dot);
         button.onclick = () => void Editing.exclusive(() => activate(doc));
-        button.oncontextmenu = e => menu(e, doc, button);
+        tab.oncontextmenu = e => menu(e, doc, button);
+
+        const closeButton = document.createElement('button');
+        closeButton.type = 'button';
+        closeButton.className = 'icon-btn tab-close';
+        closeButton.tabIndex = -1;
+        closeButton.title = '탭 닫기 (Delete)';
+        closeButton.append(tabIcon('#i-close'));
+        closeButton.onclick = () => void Editing.exclusive(() => close([doc]));
+        tab.append(button, closeButton);
       }
-      const label = documents.some(other => other !== doc && other.name === doc.name)
-        ? name(doc) + ' (' + (doc.dirRel.split('/').at(-1) || '작업 폴더') + ')' : name(doc);
+      const [button, closeButton] = tab.children;
+      const [title, dot] = button.children;
+      const label = tabLabel(doc);
+      const dirty = unsaved(doc);
       const status = doc.conflict ? '충돌' : doc.saveError ? '저장 실패' : doc.saving ? '저장 중'
         : doc.writing ? '작성 중' : doc.externalBadge && doc !== state.doc ? '외부 변경됨' : '';
-      const text = (unsaved(doc) ? '● ' : '') + label + (status ? ' · ' + status : '');
-      if (button.textContent !== text) button.textContent = text;
-      button.title = doc.rel;
+      const text = label + (status ? ' · ' + status : '');
+      if (title.textContent !== text) title.textContent = text;
+      dot.hidden = !dirty;
+      button.setAttribute('aria-label', text + (dirty ? ' · 미저장' : ''));
+      tab.title = doc.rel;
+      button.title = doc.rel + (dirty ? ' · 미저장' : '');
+      closeButton.setAttribute('aria-label', `${label} 탭 닫기`);
       button.classList.toggle('missing', !!doc.missing);
       button.setAttribute('aria-selected', String(doc === state.doc));
       button.tabIndex = doc === state.doc ? 0 : -1;
-      if (strip.children[documents.indexOf(doc)] !== button) strip.insertBefore(button, strip.children[documents.indexOf(doc)] ?? null);
+      if (strip.children[index] !== tab) strip.insertBefore(tab, strip.children[index] ?? null);
       existing.delete(doc.docId);
     }
     for (const button of existing.values()) button.remove();
+    revealActiveTab(strip);
     if (focused && !strip.hidden && !strip.contains(document.activeElement)) {
       strip.querySelector('[aria-selected="true"]')?.focus();
     }
@@ -335,6 +440,117 @@ const Tabs = (() => {
     return rel && loadDoc('open_in_root', {rel}, rel, {newTab:true});
   }
 
+  function moveTab(doc, before) {
+    const index = documents.indexOf(doc);
+    const destination = before ? documents.indexOf(before) : documents.length;
+    if (index < 0 || destination < 0 || index === destination || index + 1 === destination) return;
+    documents.splice(index, 1);
+    documents.splice(destination > index ? destination - 1 : destination, 0, doc);
+    render();
+    return saveSession();
+  }
+
+  function initTabDrag(strip) {
+    let drag = null;
+    let marker = null;
+    let frame = 0;
+    let blockClick = false;
+
+    function inside(x, y, rect) {
+      return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+    }
+
+    function mark(tab, side) {
+      if (marker !== tab) marker?.removeAttribute('data-drop-side');
+      marker = tab;
+      if (tab && tab.dataset.dropSide !== side) tab.dataset.dropSide = side;
+    }
+
+    function place(x) {
+      const siblings = [...strip.children].filter(tab => tab !== drag.tab);
+      const next = siblings.find(tab => {
+        const rect = tab.getBoundingClientRect();
+        return x < rect.left + rect.width / 2;
+      });
+      mark(next ?? siblings.at(-1) ?? null, next ? 'before' : 'after');
+      return next;
+    }
+
+    function update() {
+      frame = 0;
+      const rect = strip.getBoundingClientRect();
+      if (!inside(drag.x, drag.y, rect)) {
+        mark(null);
+        return;
+      }
+      const edge = 24;
+      const left = strip.scrollLeft;
+      if (drag.x < rect.left + edge) strip.scrollLeft -= 10;
+      if (drag.x > rect.right - edge) strip.scrollLeft += 10;
+      place(drag.x);
+      if (strip.scrollLeft !== left) frame = requestAnimationFrame(update);
+    }
+
+    function stop() {
+      const {tab, id} = drag;
+      drag = null;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      mark(null);
+      strip.classList.remove('reordering');
+      tab.classList.remove('dragging');
+      if (strip.hasPointerCapture(id)) strip.releasePointerCapture(id);
+    }
+
+    strip.addEventListener('pointerdown', e => {
+      const tab = e.target.closest('.doc-tab');
+      if (!tab || e.target.closest('.tab-close') || drag || e.button !== 0 || modalOpen()) return;
+      blockClick = false;
+      if (e.pointerType === 'touch') return;
+      drag = {tab, id:e.pointerId, x:e.clientX, y:e.clientY, started:false};
+    });
+    window.addEventListener('pointermove', e => {
+      if (e.pointerId !== drag?.id) return;
+      if (!drag.started) {
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+        if (drag.tab.parentElement !== strip) { stop(); return; }
+        drag.started = true;
+        blockClick = true;
+        strip.setPointerCapture(e.pointerId);
+        strip.classList.add('reordering');
+        drag.tab.classList.add('dragging');
+      }
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      if (!frame) frame = requestAnimationFrame(update);
+    });
+    window.addEventListener('pointerup', e => {
+      if (e.pointerId !== drag?.id) return;
+      const dropped = drag.started && drag.tab.parentElement === strip &&
+        inside(e.clientX, e.clientY, strip.getBoundingClientRect());
+      const doc = dropped && find(Number(drag.tab.dataset.tab));
+      const next = dropped && place(e.clientX);
+      const before = next && find(Number(next.dataset.tab));
+      stop();
+      if (doc) void Editing.exclusive(() => moveTab(doc, before));
+    });
+    const cancel = e => { if (e.pointerId === drag?.id) stop(); };
+    window.addEventListener('pointercancel', cancel);
+    strip.addEventListener('lostpointercapture', cancel);
+    window.addEventListener('blur', () => { if (drag) stop(); });
+    window.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || !drag?.started) return;
+      e.preventDefault();
+      e.stopPropagation();
+      stop();
+    }, true);
+    strip.addEventListener('click', e => {
+      if (!blockClick || !e.detail) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+  }
+
   function keydown(e) {
     if (modalOpen() || e.altKey || e.isComposing || e.keyCode === 229) return;
     const key = e.key.toLowerCase();
@@ -356,15 +572,46 @@ const Tabs = (() => {
   }
 
   function init() {
+    const trigger = $('#openTabsButton');
+    trigger.onclick = () => showOpenTabs();
+    trigger.onkeydown = (event) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      showOpenTabs(event.key === 'ArrowUp');
+    };
     document.addEventListener('keydown', keydown, true);
-    $('#docTabs').addEventListener('keydown', e => {
-      if (e.altKey || mod(e) || !['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
-      const index = documents.findIndex(doc => String(doc.docId) === e.target.dataset.tab);
+    const strip = $('#docTabs');
+    strip.addEventListener('mousedown', e => {
+      if (e.button === 1 && e.target.closest('.doc-tab')) e.preventDefault();
+    });
+    strip.addEventListener('auxclick', e => {
+      const tab = e.target.closest('.doc-tab');
+      if (e.button !== 1 || !tab || modalOpen()) return;
+      e.preventDefault();
+      const doc = find(Number(tab.dataset.tab));
+      if (doc) void Editing.exclusive(() => close([doc]));
+    });
+    initTabDrag(strip);
+    new ResizeObserver(() => revealActiveTab(strip)).observe(strip);
+    strip.addEventListener('keydown', e => {
+      if (e.altKey || mod(e) || e.isComposing || !e.target.matches('.tab-label')) return;
+      const index = documents.findIndex(doc => String(doc.docId) === e.target.parentElement.dataset.tab);
       if (index < 0) return;
+      if (e.key === 'Delete') {
+        e.preventDefault();
+        const doc = documents[index];
+        void Editing.exclusive(() => close([doc]));
+        return;
+      }
+      if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+        menu(e, documents[index], e.target);
+        return;
+      }
+      if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
       e.preventDefault();
       const next = e.key === 'Home' ? 0 : e.key === 'End' ? documents.length - 1
         : (index + (e.key === 'ArrowRight' ? 1 : -1) + documents.length) % documents.length;
-      $('#docTabs').children[next]?.focus();
+      strip.children[next]?.firstElementChild.focus();
       void Editing.exclusive(() => activate(documents[next]));
     });
     ready = true;

@@ -16,9 +16,11 @@ const Enhance = (() => {
   // 미니맵 노출 여부는 보기 메뉴에서 전환한다 (SPEC §3.3).
   let minimapEnabled = true;
   try { minimapEnabled = localStorage.getItem('mdv.minimap') !== 'off'; } catch {}
-  let rightWidth = 180;
+  let rightWidth = 128;
   let mapScale = MINIMAP_SCALE;
-  const MIN_RIGHT_WIDTH = 80, MAX_RIGHT_WIDTH = 240;
+  let mapInset = 0;
+  let mapFragments = [];
+  const MIN_RIGHT_WIDTH = 80, MAX_RIGHT_WIDTH = 160;
   let minimapTimer = null;
   let sourceMinimapRaf = 0;
   let spyRaf = 0;
@@ -215,6 +217,11 @@ const Enhance = (() => {
   /* ---------- 2. KaTeX 수식 (SPEC §4.3, §5.2) ---------- */
   function enhanceMath(root, opts = {}) {
     if (typeof window.katex === 'undefined') return;
+    const labels = { note: '참고', tip: '팁', important: '중요', warning: '주의', caution: '주의' };
+    for (const title of root.querySelectorAll('.markdown-alert-title')) {
+      const kind = title.textContent.trim().toLowerCase();
+      if (Object.hasOwn(labels, kind)) title.textContent = labels[kind];
+    }
     const isWriting = !!opts.isWriting;
     const lastBlock = opts.lastBlock || null;
     for (const el of root.querySelectorAll('[data-math-style]')) {
@@ -451,23 +458,18 @@ const Enhance = (() => {
         toggleSectionFold(h);
       };
 
-      // 글자 버튼 대신 테두리 없는 아이콘 버튼 (SPEC §5.4, §6.5)
-      const iconBtn = (icon, label, run) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'sec-btn';
-        b.title = label;
-        b.setAttribute('aria-label', label);
-        b.appendChild(makeSvg(icon, 'sec-ico'));
-        b.onclick = (e) => { e.stopPropagation(); run(); };
-        return b;
+      const btnCopySec = document.createElement('button');
+      btnCopySec.type = 'button';
+      btnCopySec.className = 'sec-btn';
+      btnCopySec.title = '이 섹션의 Markdown 원문 복사';
+      btnCopySec.setAttribute('aria-label', btnCopySec.title);
+      btnCopySec.appendChild(makeSvg('i-copy', 'sec-ico'));
+      btnCopySec.onclick = (e) => {
+        e.stopPropagation();
+        copySection(h, doc);
       };
-      const btnCopySec = iconBtn('i-copy', '이 섹션의 Markdown 원문 복사', () => copySection(h, state.doc));
-      const btnAnchor = iconBtn('i-link', '이 제목으로 가는 링크 복사', () => copySectionAnchor(h, state.doc));
 
-      const btnEditor = iconBtn('i-pen', '이 섹션을 외부 편집기에서 열기', () => openInEditor(Viewer.startLine(h)));
-      btnEditor.disabled = state.missing;
-      tools.append(btnFold, btnCopySec, btnAnchor, btnEditor);
+      tools.append(btnFold, btnCopySec);
       h.appendChild(tools);
     }
   }
@@ -567,28 +569,58 @@ const Enhance = (() => {
     content.scrollTop = top;
   }
 
+  function readingBudget() {
+    const layout = $('#layout');
+    if (layout.classList.contains('split-edit')) return 780;
+    const gutter = parseFloat(getComputedStyle(layout).getPropertyValue('--doc-gutter'));
+    return 480 + gutter * 2 + 12;
+  }
+
   function minimapAvailableWidth() {
     const layout = $('#layout');
-    const workWidth = layout.classList.contains('split-edit') ? 780 : 346;
-    return layout.clientWidth - $('#sidebar').offsetWidth - workWidth;
+    const side = layout.classList.contains('compact-side') ? 0 : $('#sidebar').offsetWidth;
+    return layout.clientWidth - side - readingBudget();
+  }
+
+  function fitPanels() {
+    const layout = $('#layout');
+    const budget = readingBudget();
+    const room = layout.clientWidth - budget;
+    const wantsMap = !!state.doc && minimapEnabled;
+    const reserve = wantsMap && room >= 160 + MIN_RIGHT_WIDTH ? MIN_RIGHT_WIDTH : 0;
+    const hidden = layout.classList.contains('no-side');
+    const sidePref = parseFloat(getComputedStyle(layout).getPropertyValue('--side-w'));
+    const side = !hidden && room - reserve >= 160 ? Math.min(sidePref, room - reserve) : 0;
+    const visible = wantsMap && room - side >= MIN_RIGHT_WIDTH;
+    const outline = !visible && !isSourceMinimapMode() && $('#outlineList').childElementCount > 1 ? 34 : 0;
+    const limit = room - (visible ? reserve : outline);
+    layout.style.setProperty('--side-limit', Math.max(0, limit) + 'px');
+    layout.style.setProperty('--reading-budget', budget + 'px');
+    const compact = limit < 160;
+    layout.classList.toggle('compact-side', compact);
+    if (!compact) layout.classList.remove('side-overlay');
+    const overlay = layout.classList.contains('side-overlay');
+    $('#sideBackdrop').hidden = !overlay;
+    const expanded = compact ? overlay : !hidden;
+    $('#btnSidebar').setAttribute('aria-expanded', String(expanded));
+    $('#btnSidebar use').setAttribute('href', expanded ? '#i-sidebar' : '#i-sidebar-closed');
+    return visible;
   }
 
   function syncRightPanel() {
     const layout = document.getElementById('layout');
     const wasVisible = layout.classList.contains('has-minimap');
-    const visible = !!state.doc && minimapEnabled && minimapAvailableWidth() >= MIN_RIGHT_WIDTH;
+    const visible = fitPanels();
     layout.classList.toggle('no-right', !minimapEnabled);
     layout.classList.toggle('has-minimap', visible);
+    const rail = $('#outlineRail');
+    const container = visible ? $('#rightPanel') : $('#content');
+    if (rail.parentNode !== container) container.append(rail);
     if (wasVisible !== visible) tocDirty = true;
-    if (isSourceMinimapMode() || !state.doc) closeOutline();
-    if (isRightVisible()) {
-      const mm = document.getElementById('minimapContent');
-      // 이미 미니맵이 그려져 있으면 리사이즈 시 전체 DOM 복제 없이 배율·뷰포트만 갱신한다.
-      if (mm?.childElementCount) rescaleMinimap();
-      else scheduleRightRefresh();
-    } else {
-      clearMinimap();
-    }
+    updateOutlineLayout();
+    // 문서와 패널 크기가 함께 바뀌면 레이아웃 갱신 후 한 번만 다시 측정한다.
+    if (visible) scheduleRightRefresh();
+    else clearMinimap();
   }
 
   function toggleRightPanel() {
@@ -648,6 +680,9 @@ const Enhance = (() => {
       handle.setAttribute('aria-valuemax', String(maxWidth()));
     });
     for (const element of [layout, sidebar, panel]) resizeObserver.observe(element);
+    new ResizeObserver(() => {
+      if (isRightVisible() && !isSourceMinimapMode()) scheduleRightRefresh();
+    }).observe($('#doc'));
   }
 
   function isMinimapEnabled() { return minimapEnabled; }
@@ -666,21 +701,25 @@ const Enhance = (() => {
     if (!toc) return;
     const links = toc.querySelectorAll('.toc-link');
     let activeLink = null;
-    for (const l of links) {
+    for (const l of [...links, ...$('#inlineTocList').querySelectorAll('.toc-link')]) {
       const on = !!next && l._heading === next;
       l.classList.toggle('active', on);
       if (on) {
         l.setAttribute('aria-current', 'location');
-        activeLink = l;
+        if (toc.contains(l)) activeLink = l;
       } else {
         l.removeAttribute('aria-current');
       }
     }
     const marks = [...$('#btnOutline').children];
     const activeIndex = [...links].indexOf(activeLink);
+    let majorIndex = activeIndex;
+    if (isRightVisible()) {
+      while (majorIndex >= 0 && Number(marks[majorIndex]?.dataset.depth) > 1) majorIndex--;
+    }
     const first = Math.max(0, Math.min(activeIndex - 6, marks.length - 14));
     marks.forEach((mark, i) => {
-      mark.classList.toggle('active', i === activeIndex);
+      mark.classList.toggle('active', i === majorIndex);
       if (!isRightVisible()) mark.hidden = i < first || i >= first + 14;
     });
     if (activeLink && !toc.hidden) {
@@ -735,45 +774,58 @@ const Enhance = (() => {
     return navigateToHeading(el, opts);
   }
 
+  function updateOutlineLayout() {
+    const list = $('#outlineList');
+    const content = $('#content');
+    const rail = $('#outlineRail');
+    const hasToc = !!state.doc && !isSourceMinimapMode() && list.childElementCount > 1;
+    const showRail = hasToc && (isRightVisible() || content.offsetWidth >= 346);
+    rail.hidden = !showRail;
+    $('#docToc').hidden = !hasToc || showRail;
+    if (!showRail) {
+      closeOutline();
+      return;
+    }
+    if (!isRightVisible()) {
+      const title = list.firstElementChild.firstElementChild._heading;
+      const lineHeight = parseFloat(getComputedStyle(title).lineHeight);
+      const offset = title.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop;
+      rail.style.setProperty('--outline-top', `${Math.max(0, offset + lineHeight / 2 - 9)}px`);
+    }
+    placeOutline();
+  }
+
   function renderToc() {
     const toc = $('#outlineList');
-    const body = document.getElementById('docBody');
-    if (!toc || !body) return;
-    const focusedId = toc.contains(document.activeElement) ? document.activeElement.dataset.targetId : null;
-    toc.replaceChildren();
-    $('#btnOutline').replaceChildren();
-    $('#outlineRail').hidden = true;
-    if (!state.doc || isSourceMinimapMode()) {
-      outlineOffsets = [];
-      activeHeading = null;
+    const inline = $('#inlineTocList');
+    const focusedList = [toc, inline].find(list => list.contains(document.activeElement));
+    const focusedId = focusedList && document.activeElement.dataset.targetId;
+    const headings = state.doc && !isSourceMinimapMode()
+      ? [...$('#docBody').querySelectorAll('h1, h2, h3, h4, h5, h6')] : [];
+    // 패널 크기만 바뀐 경우 열려 있는 목차의 버튼과 키보드 포커스를 유지한다.
+    if (toc.childElementCount === headings.length &&
+        headings.every((h, index) => toc.children[index].firstElementChild._heading === h)) {
+      updateOutlineLayout();
+      if (headings.length) updateTocSpy();
       return;
     }
-    const headings = [...body.querySelectorAll('h1, h2, h3, h4')];
-    const bodyTop = body.getBoundingClientRect().top;
-    outlineOffsets = isRightVisible() ? headings.map((h) => h.getBoundingClientRect().top - bodyTop) : [];
-    if (!headings.length) {
-      closeOutline();
-      activeHeading = null;
-      const p = document.createElement('p');
-      p.className = 'muted side-empty';
-      p.textContent = '제목이 없습니다';
-      toc.appendChild(p);
-      return;
-    }
-    $('#outlineRail').hidden = false;
-    const ul = document.createElement('ul');
-    ul.className = 'toc-list';
+    const popupItems = document.createDocumentFragment();
+    const inlineItems = document.createDocumentFragment();
+    const marks = document.createDocumentFragment();
     for (const h of headings) {
       const li = document.createElement('li');
-      const lv = headingLevel(h);
-      li.className = `toc-item toc-l${lv}`;
+      const level = headingLevel(h) - 1;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'toc-link';
+      btn.style.setProperty('--level', level);
       // 섹션 도구 버튼 문구를 제외하고 순수 제목 텍스트만 추출
       const clone = h.cloneNode(true);
-      clone.querySelectorAll('.sec-tools, .anchor').forEach((n) => n.remove());
-      btn.textContent = (clone.textContent || '').trim();
+      clone.querySelectorAll('.sec-tools, .anchor').forEach(n => n.remove());
+      const label = document.createElement('span');
+      label.textContent = (clone.textContent || '').trim();
+      btn.title = label.textContent;
+      btn.append(label);
       btn.dataset.targetId = h.id || '';
       btn._heading = h;
       btn.onclick = () => {
@@ -782,45 +834,91 @@ const Enhance = (() => {
         navigateToHeading(h);
       };
       li.appendChild(btn);
-      ul.appendChild(li);
+      popupItems.append(li);
+      const inlineItem = li.cloneNode(true);
+      inlineItem.firstElementChild._heading = h;
+      inlineItem.firstElementChild.onclick = btn.onclick;
+      inlineItems.append(inlineItem);
       const mark = document.createElement('span');
-      mark.className = `outline-mark outline-l${lv}`;
+      mark.className = 'outline-mark';
+      mark.style.setProperty('--level', Math.min(3, level));
+      mark.dataset.depth = level;
       mark.setAttribute('aria-hidden', 'true');
-      $('#btnOutline').appendChild(mark);
+      marks.append(mark);
     }
-    toc.appendChild(ul);
+    const hadOutline = toc.childElementCount > 1;
+    toc.replaceChildren(popupItems);
+    inline.replaceChildren(inlineItems);
+    $('#btnOutline').replaceChildren(marks);
+    if (hadOutline !== (toc.childElementCount > 1)) syncRightPanel();
+    else updateOutlineLayout();
     tocDirty = true;
-    updateTocSpy();
-    if (focusedId && !$('#tocPane').hidden) {
-      [...ul.querySelectorAll('button')].find((item) => item.dataset.targetId === focusedId)?.focus({ preventScroll: true });
+    if (headings.length) updateTocSpy();
+    else activeHeading = null;
+    if (focusedId && focusedList.getClientRects().length) {
+      [...focusedList.querySelectorAll('button')].find(item => item.dataset.targetId === focusedId)?.focus({ preventScroll: true });
     }
   }
 
   let outlineTimer;
+  let outlinePointerY = null;
   function closeOutline() {
     clearTimeout(outlineTimer);
     $('#tocPane').hidden = true;
     $('#btnOutline').setAttribute('aria-expanded', 'false');
+    outlinePointerY = null;
+  }
+
+  function placeOutline() {
+    const popup = $('#tocPane');
+    if (popup.hidden) return;
+    const anchor = $('#btnOutline').getBoundingClientRect();
+    const doc = $('#doc');
+    const textRight = doc.getBoundingClientRect().right - parseFloat(getComputedStyle(doc).paddingInlineEnd);
+    const content = $('#content');
+    const readingRight = isRightVisible() ? $('#rightPanel').getBoundingClientRect().right
+      : content.getBoundingClientRect().left + content.clientWidth;
+    const right = readingRight - 8;
+    const margin = Math.floor(right - textRight - 8);
+    const inMargin = margin >= 196;
+    popup.toggleAttribute('data-in-margin', inMargin);
+    popup.style.removeProperty('width');
+    popup.style.removeProperty('max-height');
+    if (inMargin) popup.style.width = `${Math.min(popup.offsetWidth, margin)}px`;
+    const gap = parseFloat(getComputedStyle(popup).getPropertyValue('--outline-gap'));
+    const left = inMargin ? right - popup.offsetWidth : anchor.left - popup.offsetWidth - gap;
+    let top = outlinePointerY === null ? anchor.top : outlinePointerY - 12;
+    if (inMargin && outlinePointerY !== null) {
+      const below = innerHeight - outlinePointerY - 16;
+      const above = outlinePointerY - 16;
+      const placeBelow = below >= popup.offsetHeight || below >= above;
+      popup.style.maxHeight = `${Math.min(popup.offsetHeight, placeBelow ? below : above)}px`;
+      top = placeBelow ? outlinePointerY + 8 : outlinePointerY - 8 - popup.offsetHeight;
+    }
+    popup.style.left = `${Math.max(8, Math.min(left, innerWidth - popup.offsetWidth - 8))}px`;
+    popup.style.top = `${Math.max(8, Math.min(top, innerHeight - popup.offsetHeight - 8))}px`;
   }
 
   function openOutline(focus = false, pointerY = null) {
     if ($('#outlineRail').hidden || modalOpen()) return;
     clearTimeout(outlineTimer);
     const popup = $('#tocPane');
-    const trigger = $('#btnOutline');
-    const rect = trigger.getBoundingClientRect();
-    popup.hidden = false;
-    popup.style.left = `${Math.max(8, rect.left - popup.offsetWidth)}px`;
-    popup.style.top = `${Math.max(8, Math.min(pointerY ?? rect.top, innerHeight - popup.offsetHeight - 8))}px`;
-    trigger.setAttribute('aria-expanded', 'true');
-    if (focus) (popup.querySelector('.active') || popup.querySelector('button'))?.focus();
+    if (popup.hidden) {
+      outlinePointerY = isRightVisible() ? pointerY : null;
+      popup.hidden = false;
+      placeOutline();
+      $('#btnOutline').setAttribute('aria-expanded', 'true');
+    }
+    const current = popup.querySelector('.active') || popup.querySelector('button');
+    current?.scrollIntoView({ block: 'nearest' });
+    if (focus) current?.focus({ preventScroll: true });
   }
 
   function updateTocSpy() {
     const content = document.getElementById('content');
     const body = document.getElementById('docBody');
     if (!content || !body) return;
-    const headings = [...body.querySelectorAll('h1, h2, h3, h4')].filter((h) => !h.classList.contains('sec-hidden'));
+    const headings = [...body.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter((h) => !h.classList.contains('sec-hidden'));
     if (!headings.length) {
       setActiveTocHeading(null);
       return;
@@ -846,6 +944,7 @@ const Enhance = (() => {
   }
 
   function clearMinimap() {
+    mapFragments = [];
     const mm = document.getElementById('minimapContent');
     if (mm) {
       const canvas = mm.querySelector('canvas');
@@ -866,16 +965,81 @@ const Enhance = (() => {
       return;
     }
     if (mm.classList.contains('minimap-source')) { renderMinimap(); return; }
-    const headings = [...body.querySelectorAll('h1, h2, h3, h4')];
-    const bodyTop = body.getBoundingClientRect().top;
-    outlineOffsets = headings.map((h) => h.getBoundingClientRect().top - bodyTop);
-    if (mm.classList.contains('minimap-dom')) {
-      const width = Math.max(1, body.clientWidth);
-      mapScale = Math.min(MINIMAP_SCALE, Math.max(1, $('#minimapSurface').clientWidth - MINIMAP_PAD * 2) / width);
-      mm.style.width = `${width}px`;
-      mm.style.setProperty('--map-scale', mapScale);
+    const scroller = $('#content');
+    const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
+    outlineOffsets = [...body.querySelectorAll('h1, h2, h3, h4, h5, h6')].map(h => h.getBoundingClientRect().top - origin);
+    if (mm.classList.contains('minimap-page')) {
+      const page = $('#doc').getBoundingClientRect();
+      const width = $('#minimapTrack').clientWidth;
+      const available = Math.max(1, $('#minimapSurface').clientHeight - 2 * MINIMAP_PAD);
+      mapScale = Math.min(width / Math.max(1, page.width), available * .8 / Math.max(1, scroller.clientHeight));
+      mapInset = (width - page.width * mapScale) / 2;
+      mapFragments = measurePage($('#doc'), page, origin);
+      $('#minimapViewport').style.left = `${mapInset}px`;
+      $('#minimapViewport').style.width = `${page.width * mapScale + 4}px`;
     }
     updateMinimapViewport();
+  }
+
+  // 본문 레이아웃이 바뀔 때만 줄과 블록을 측정하고 스크롤 중에는 좌표를 재사용한다.
+  function measurePage(article, page, origin) {
+    const fragments = [];
+    function add(rect, tone, clip = page) {
+      const left = Math.max(page.left, clip.left, rect.left);
+      const right = Math.min(page.right, clip.right, rect.right);
+      if (right > left && rect.height) fragments.push({
+        x: left - page.left, y: rect.top - origin, w: right - left, h: rect.height, tone,
+      });
+    }
+    for (const block of article.querySelectorAll('pre,.table-wrap,blockquote,.markdown-alert,.mermaid-card')) {
+      add(block.getBoundingClientRect(), 'block');
+    }
+    const range = document.createRange();
+    const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.nodeValue.trim()) continue;
+      const parent = node.parentElement;
+      if (parent.closest('[hidden],button,svg,.sec-tools,.blk-bar,.table-bar,details:not([open]) > :not(summary)')) continue;
+      const container = parent.closest('pre,.table-scroll');
+      const tone = parent.closest('h1,h2,h3,h4,h5,h6') ? 'title' : !container ? 'line' : container.matches('pre') ? 'code' : 'data';
+      const clip = container?.getBoundingClientRect() || page;
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) add(rect, tone, clip);
+    }
+    return fragments;
+  }
+
+  function drawPage(frame) {
+    const canvas = $('#minimapContent canvas');
+    if (!canvas) return;
+    const width = $('#minimapTrack').clientWidth;
+    const height = frame.visibleMapH;
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    const pixels = Math.max(1, Math.round(width * dpr));
+    const rows = Math.max(1, Math.round(height * dpr));
+    if (canvas.width !== pixels) canvas.width = pixels;
+    if (canvas.height !== rows) canvas.height = rows;
+    canvas.style.height = height + 'px';
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const style = getComputedStyle(canvas);
+    const palette = Object.fromEntries(['block','title','line','code','data'].map(tone => [tone, style.getPropertyValue('--map-' + tone).trim()]));
+    for (const fragment of mapFragments) {
+      const y = fragment.y * mapScale - frame.mapOffset;
+      const h = fragment.h * mapScale;
+      if (y + h < 0 || y > height) continue;
+      const x = mapInset + fragment.x * mapScale;
+      const w = fragment.w * mapScale;
+      if (fragment.tone === 'block') {
+        ctx.strokeStyle = palette.block;
+        ctx.strokeRect(x, y, w, h);
+      } else {
+        ctx.fillStyle = palette[fragment.tone];
+        ctx.fillRect(x, y + h * .38, w, Math.max(1, h * .24));
+      }
+    }
   }
 
   function computeMinimapMetrics() {
@@ -889,18 +1053,16 @@ const Enhance = (() => {
     const scrollRatio = maxScroll > 0 ? Math.min(1, Math.max(0, content.scrollTop / maxScroll)) : 0;
     const paneH = Math.max(1, surface.clientHeight);
     const sourceScale = isSourceMinimapMode()
-      ? Math.min(MINIMAP_SCALE, Math.max(1, surface.clientWidth - MINIMAP_PAD * 2) / Math.max(1, content.clientWidth))
+      ? Math.min(MINIMAP_SCALE, Math.max(1, $('#minimapTrack').clientWidth) / Math.max(1, content.clientWidth))
       : null;
-    const isDom = mm.classList.contains('minimap-dom');
-    const rawH = mm.scrollHeight || 0;
-    const scaledH = sourceScale ? docH * sourceScale : isDom ? rawH * mapScale : rawH;
-    const mapH = Math.max(1, scaledH + MINIMAP_PAD * 2);
-    const visibleMapH = Math.min(mapH, paneH);
-    const vpH = Math.min(visibleMapH, Math.max(24, Math.round((viewH / docH) * mapH)));
-    const overflow = Math.max(0, mapH - paneH);
+    const isPage = mm.classList.contains('minimap-page');
+    const mapH = Math.max(1, sourceScale ? docH * sourceScale : isPage ? docH * mapScale : mm.scrollHeight);
+    const visibleMapH = Math.min(mapH, Math.max(1, paneH - 2 * MINIMAP_PAD));
+    const vpH = Math.min(visibleMapH, (viewH / docH) * mapH);
+    const overflow = mapH - visibleMapH;
     const mapOffset = scrollRatio * overflow;
     const trackH = Math.max(0, visibleMapH - vpH);
-    const vpTop = scrollRatio * trackH;
+    const vpTop = MINIMAP_PAD + scrollRatio * trackH;
     return { docH, viewH, maxScroll, scrollRatio, paneH, mapH, visibleMapH, vpH, overflow, mapOffset, trackH, vpTop, sourceScale };
   }
 
@@ -925,11 +1087,11 @@ const Enhance = (() => {
     ctx.clearRect(0, 0, width, height);
     const style = getComputedStyle(minimapScrollElement());
     const size = Math.max(1, Number.parseFloat(style.fontSize) * frame.sourceScale);
-    const muted = style.getPropertyValue('--doc-text-secondary').trim();
-    const heading = style.getPropertyValue('--accent').trim();
+    const muted = style.getPropertyValue('--map-line').trim();
+    const heading = style.getPropertyValue('--map-title').trim();
     ctx.font = `${size}px ${style.fontFamily}`;
     ctx.textBaseline = 'top';
-    ctx.globalAlpha = .75;
+
     const start = frame.mapOffset / frame.sourceScale;
     const end = (frame.mapOffset + height) / frame.sourceScale;
     const maxChars = Math.ceil(width / (size * .5)) + 8;
@@ -943,7 +1105,10 @@ const Enhance = (() => {
       for (let row = first; row < last; row++) {
         const textStart = row * chars;
         const snippet = text.slice(textStart, textStart + Math.min(chars, maxChars)).replace(/\t/g, '    ');
-        ctx.fillText(snippet, 0, (y + row * lineHeight) * frame.sourceScale - frame.mapOffset);
+        const left = ctx.measureText(snippet.match(/^\s*/)[0]).width;
+        const length = ctx.measureText(snippet.trim()).width;
+        const rowY = (y + row * lineHeight) * frame.sourceScale - frame.mapOffset;
+        ctx.fillRect(left, rowY + lineHeight * frame.sourceScale * .38, length, Math.max(1, lineHeight * frame.sourceScale * .24));
       }
     });
   }
@@ -968,18 +1133,15 @@ const Enhance = (() => {
     if (isSourceMinimapMode()) {
       if (!mm.classList.contains('minimap-source') || !mm.firstChild) {
         mm.className = 'minimap-content minimap-source';
-        mm.style.removeProperty('width');
-        mm.style.removeProperty('--map-scale');
         mm.replaceChildren(document.createElement('canvas'));
       }
       updateMinimapViewport();
       return;
     }
     mm.replaceChildren();
+    mapFragments = [];
     const docBytes = state.doc?.text ? state.doc.text.length : 0;
     if (docBytes > SIMPLE_MINIMAP_BYTES) {
-      mm.style.removeProperty('width');
-      mm.style.removeProperty('--map-scale');
       // 간이 미니맵: 블록 윤곽만 그림
       const frag = document.createDocumentFragment();
       for (const el of body.children) {
@@ -990,35 +1152,15 @@ const Enhance = (() => {
       }
       mm.className = 'minimap-content minimap-simple';
       mm.appendChild(frag);
-      updateMinimapViewport();
+      rescaleMinimap();
       return;
     }
 
-    // DOM 축소 복제: id, href="#…", SVG 내부 참조(url(#…), <use href>, marker) 제거
-    const clone = body.cloneNode(true);
-    clone.removeAttribute('id');
-    clone.setAttribute('aria-hidden', 'true');
-    clone.inert = true;
-    clone.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
-    clone.querySelectorAll('a[href^="#"]').forEach((n) => n.removeAttribute('href'));
-    clone.querySelectorAll('svg').forEach((svg) => {
-      svg.querySelectorAll('use').forEach((u) => u.remove());
-      svg.querySelectorAll('marker').forEach((m) => m.remove());
-      svg.querySelectorAll('*').forEach((el) => {
-        for (const attr of [...el.attributes]) {
-          if (attr.value.includes('url(#')) el.removeAttribute(attr.name);
-        }
-      });
-    });
-    clone.querySelectorAll('.sec-tools, .blk-actions, .table-bar').forEach((n) => n.remove());
-
-    const width = Math.max(1, body.clientWidth);
-    mapScale = Math.min(MINIMAP_SCALE, Math.max(1, $('#minimapSurface').clientWidth - MINIMAP_PAD * 2) / width);
-    mm.className = 'minimap-content minimap-dom doc';
-    mm.style.width = `${width}px`;
-    mm.style.setProperty('--map-scale', mapScale);
-    mm.appendChild(clone);
-    updateMinimapViewport();
+    const canvas = document.createElement('canvas');
+    canvas.inert = true;
+    mm.className = 'minimap-content minimap-page';
+    mm.replaceChildren(canvas);
+    rescaleMinimap();
   }
 
   /** 긴 문서에서는 VS Code 미니맵처럼 미니맵 내용도 스크롤 비율에 맞춰 함께 이동해 뷰포트 상자가 항상 보이게 한다 (SPEC §3.3). */
@@ -1028,20 +1170,26 @@ const Enhance = (() => {
     if (!vp || !state.doc || !isRightVisible()) return null;
     const m = computeMinimapMetrics();
     if (!m) return null;
-    vp.style.top = `${Math.round(m.vpTop)}px`;
-    vp.style.height = `${Math.round(m.vpH)}px`;
-    if (track) track.style.transform = m.sourceScale ? '' : `translateY(${-Math.round(m.mapOffset)}px)`;
+    if (!$('#minimapContent').classList.contains('minimap-page')) {
+      vp.style.left = '0px';
+      vp.style.width = m.sourceScale ? `${minimapScrollElement().clientWidth * m.sourceScale + 4}px` : `${track.clientWidth + 4}px`;
+    }
+    vp.style.top = `${m.vpTop}px`;
+    vp.style.height = `${m.vpH}px`;
+    const pageMode = $('#minimapContent').classList.contains('minimap-page');
+    track.style.transform = m.sourceScale || pageMode ? '' : `translateY(${-m.mapOffset}px)`;
+    if (pageMode) drawPage(m);
     if (m.sourceScale) {
       drawSourceMinimap(m);
       return m;
     }
     const rail = $('#outlineRail');
     rail.style.setProperty('--rail-height', `${m.paneH}px`);
-    const scale = $('#minimapContent').classList.contains('minimap-dom') ? mapScale : m.mapH / m.docH;
+    const scale = $('#minimapContent').classList.contains('minimap-page') ? mapScale : m.mapH / m.docH;
     [...$('#btnOutline').children].forEach((mark, i) => {
       const y = MINIMAP_PAD + outlineOffsets[i] * scale - m.mapOffset;
-      mark.hidden = !Number.isFinite(y) || y < 3 || y > m.paneH - 3;
-      if (!mark.hidden) mark.style.top = `${Math.round(y)}px`;
+      mark.hidden = Number(mark.dataset.depth) > 1 || !Number.isFinite(y) || y < MINIMAP_PAD || y > MINIMAP_PAD + m.visibleMapH;
+      if (!mark.hidden) mark.style.top = `${y}px`;
     });
     return m;
   }
@@ -1075,6 +1223,11 @@ const Enhance = (() => {
   /* ---------- 통합 적용 진입점 ---------- */
   function apply(root, opts = {}) {
     lockedHeading = null;
+    const labels = { note: '참고', tip: '팁', important: '중요', warning: '주의', caution: '주의' };
+    for (const title of root.querySelectorAll('.markdown-alert-title')) {
+      const kind = title.textContent.trim().toLowerCase();
+      if (Object.hasOwn(labels, kind)) title.textContent = labels[kind];
+    }
     const isWriting = !!opts.isWriting;
     const blocks = [...root.children].filter((el) => el.dataset && el.dataset.sourcepos);
     const lastBlock = blocks[blocks.length - 1] || null;
@@ -1115,7 +1268,8 @@ const Enhance = (() => {
     clearDiff();
     clearMinimap();
     closeOutline();
-    $('#tocPane')?.replaceChildren();
+    $('#outlineList').replaceChildren();
+    $('#inlineTocList').replaceChildren();
     $('#btnOutline')?.replaceChildren();
     const rail = $('#outlineRail');
     if (rail) rail.hidden = true;
@@ -1139,10 +1293,10 @@ const Enhance = (() => {
       outlineTimer = setTimeout(() => { if (!outline.contains(document.activeElement)) closeOutline(); }, 175);
     };
     outlineTrigger.addEventListener('pointerenter', (event) => {
-      if (event.pointerType === 'mouse') openOutline(false, event.clientY - 8);
+      if (event.pointerType === 'mouse') openOutline(false, event.clientY);
     });
     outlineTrigger.addEventListener('pointerleave', deferOutlineClose);
-    outlineTrigger.onclick = (event) => openOutline(true, event.detail ? event.clientY - 8 : null);
+    outlineTrigger.onclick = (event) => openOutline(true, event.detail ? event.clientY : null);
     outline.addEventListener('pointerenter', () => clearTimeout(outlineTimer));
     outline.addEventListener('pointerleave', deferOutlineClose);
     outline.addEventListener('focusout', (event) => {
@@ -1190,7 +1344,7 @@ const Enhance = (() => {
         if (!content || !m || m.maxScroll <= 0) return;
         const rect = mmSurface.getBoundingClientRect();
         const curY = clientY - rect.top;
-        const desiredVpTop = Math.min(m.trackH, Math.max(0, curY - grabOffset));
+        const desiredVpTop = Math.min(m.trackH, Math.max(0, curY - grabOffset - MINIMAP_PAD));
         const ratio = m.trackH > 0 ? desiredVpTop / m.trackH : 0;
         scrollFromMinimap(content, ratio * m.maxScroll);
         updateMinimapViewport();
@@ -1223,8 +1377,8 @@ const Enhance = (() => {
           grabOffset = y - m.vpTop;
         } else if (m.maxScroll > 0) {
           // 상자 밖 클릭: 누른 지점이 본문 뷰포트 가운데에 오도록 이동 후, 그 위치부터 연속 끌기
-          const mapY = Math.min(m.mapH, Math.max(0, y + m.mapOffset));
-          const docY = m.sourceScale ? (mapY - MINIMAP_PAD) / m.sourceScale : (mapY / m.mapH) * m.docH;
+          const mapY = Math.min(m.mapH, Math.max(0, y - MINIMAP_PAD + m.mapOffset));
+          const docY = (mapY / m.mapH) * m.docH;
           scrollFromMinimap(content, Math.min(m.maxScroll, Math.max(0, docY - m.viewH / 2)));
           const m2 = updateMinimapViewport() || computeMinimapMetrics();
           grabOffset = m2 ? Math.min(m2.vpH, Math.max(0, y - m2.vpTop)) : 0;
@@ -1286,7 +1440,7 @@ const Enhance = (() => {
     }
 
     // 전역 단축키(F7, Cmd/Ctrl+Shift+\, Cmd/Ctrl+Shift+B)는 app.js의 캡처 단계 핸들러에서 일원화해 처리한다 (SPEC §7).
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshSourceMinimap);
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateMinimapViewport);
     syncRightPanel();
   }
 
@@ -1306,6 +1460,7 @@ const Enhance = (() => {
     setRightWidth,
     refreshNavigation: scheduleRightRefresh,
     refreshSourceMinimap,
+    updateMinimapViewport,
     syncRightPanel,
     isRightVisible,
     navigateToHeading,

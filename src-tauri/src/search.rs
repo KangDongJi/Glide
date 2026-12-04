@@ -619,7 +619,7 @@ impl SearchIndex {
         (broken, false)
     }
 
-    /// 역색인으로 후보 문서를 좁힌 뒤 정확한 부분 문자열 일치를 반환한다.
+    /// 역색인으로 후보를 좁힌 뒤 문서별 첫 부분 문자열 일치를 반환한다.
     pub fn search(
         &self,
         query: &str,
@@ -698,6 +698,7 @@ impl SearchIndex {
                         truncated = true;
                         return (hits, truncated, false);
                     }
+                    break;
                 }
             }
         }

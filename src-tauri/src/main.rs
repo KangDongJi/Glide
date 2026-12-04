@@ -94,6 +94,7 @@ fn main() {
             session::session_load,
             session::session_save,
             session::session_open_recent,
+            session::session_remove_recent_folder,
             search::get_backlinks,
             search::check_broken_links,
             search::cancel_link_check,

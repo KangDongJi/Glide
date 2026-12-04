@@ -51,7 +51,7 @@ const P2SelfTest = (() => {
         await new Promise(resolve => setTimeout(resolve,400));      // mark_edited 전달 대기
         await report({phase:'checkpoint'});                           // 시험 스크립트가 외부 파일을 바꾼다
         await waitFor(() => !!d.conflict);
-        $('#btnConflict').click();
+        $('#saveError button').click();
         await waitFor(() => $('#choiceDialog').open);
         $('#choiceDialog').close('keepMine');
         await waitFor(() => !d.conflict);
@@ -69,7 +69,7 @@ const P2SelfTest = (() => {
         await new Promise(resolve => setTimeout(resolve,250));
         await report({phase:'checkpoint_same_text'});
         await waitFor(() => !!d.conflict);
-        $('#btnConflict').click();
+        $('#saveError button').click();
         await waitFor(() => $('#choiceDialog').open);
         $('#choiceDialog').close('keepMine');
         await waitFor(() => !d.conflict);
@@ -90,7 +90,7 @@ const P2SelfTest = (() => {
         await report({phase:'checkpoint_recreate'});
         await waitFor(() => !state.missing && !!d.conflict);
         const bannerCleared = !($('#docBanners').textContent || '').includes('삭제되었거나');
-        $('#btnConflict').click();
+        $('#saveError button').click();
         await waitFor(() => $('#choiceDialog').open);
         $('#choiceDialog').close('keepMine');
         await waitFor(() => !d.conflict);

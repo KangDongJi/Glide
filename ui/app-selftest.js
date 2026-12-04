@@ -357,7 +357,7 @@ const SelfTest = (() => {
     const queueVisible = !$('#openQueueBox').hidden;
 
     // 3. 상태 바 보강 확인
-    const statusbarText = $('#statusbar').textContent || '';
+    const statusbarText = $('#statusbar').innerText || '';
 
     // 4. 전체 검색 + 요청 교체·취소 (이전 reqId 결과 0건, 2MB 초과 제외)
     P4.openWorkspaceSearch();
@@ -386,6 +386,8 @@ const SelfTest = (() => {
       await new Promise((r) => setTimeout(r, 25));
     }
     const menuOpenedQuick = $('#workspaceSearchDialog').open && document.activeElement === qoInput;
+    qoInput.value = 'p4-';
+    qoInput.dispatchEvent(new Event('input'));
     const firstOption = qoInput.getAttribute('aria-activedescendant');
     qoInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     const nextOption = document.getElementById(qoInput.getAttribute('aria-activedescendant'));
@@ -473,8 +475,9 @@ const SelfTest = (() => {
     for (let i = 0; i < 40 && !$('#choiceDialog').open; i++) {
       await new Promise((r) => setTimeout(r, 25));
     }
-    const cancelButton = $('#choiceButtons button:last-child');
-    const prompted = $('#choiceDialog').open && cancelButton?.textContent === '취소';
+    const cancelButton = $('#choiceButtons button:first-child');
+    const prompted = $('#choiceDialog').open && cancelButton?.textContent === '취소'
+      && document.activeElement === cancelButton;
     cancelButton?.click();
     await cancelledOpen;
     const keptOnCancel = prompted && !!queueItem(queuedDocName) && state.doc?.docId === dirtyDocId
@@ -484,7 +487,7 @@ const SelfTest = (() => {
     for (let i = 0; i < 40 && !$('#choiceDialog').open; i++) {
       await new Promise((r) => setTimeout(r, 25));
     }
-    [...$('#choiceButtons').children].find((button) => button.textContent === '저장 안 함')?.click();
+    [...$('#choiceButtons').children].find((button) => button.textContent === '저장하지 않고 닫기')?.click();
     await retriedOpen;
     const removedOnSuccess = !queueItem(queuedDocName) && state.doc?.docId !== dirtyDocId
       && state.doc?.name === queuedDocName;
@@ -937,13 +940,15 @@ const SelfTest = (() => {
     content.scrollTop = 0;
     await new Promise((r) => setTimeout(r, 60));
 
-    // 1. 접근성 확인: 조작 영역 aria-hidden, 복제본 inert, 포커스 가능 요소 0개
+    // 1. 접근성 확인: 조작 영역 aria-hidden, 미니맵 그림 inert, 포커스 가능 요소 0개
     const surfaceAriaHidden = surface.getAttribute('aria-hidden') === 'true';
     const cloneInert = !!$('#minimapContent').firstElementChild?.inert;
     const focusableInSurface = surface.querySelectorAll('a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"])').length;
 
     // 2. 긴 문서에서 뷰포트 상자 가시성 (상·중·하단)
     const m0 = Enhance.getMinimapMetrics();
+    const pageCanvas = $('#minimapContent canvas');
+    const topImage = pageCanvas?.toDataURL();
     const maxScroll = m0.maxScroll;
     content.scrollTop = maxScroll;
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -951,14 +956,15 @@ const SelfTest = (() => {
     const vpRectBot = vp.getBoundingClientRect();
     const surfRect = surface.getBoundingClientRect();
     const vpVisibleAtBottom = vpRectBot.top >= surfRect.top - 2 && vpRectBot.bottom <= surfRect.bottom + 2;
-    const trackShiftedAtBottom = mBot.overflow > 0 && mBot.mapOffset > 10 && (track.style.transform || '').includes('translateY(-');
+    const trackShiftedAtBottom = mBot.overflow > 0 && mBot.mapOffset > 10 &&
+      (pageCanvas ? pageCanvas.toDataURL() !== topImage : (track.style.transform || '').includes('translateY(-'));
 
     // 3. 클릭 가운데 정렬: 상단에서 뷰포트 상자 밖(중간 지점)을 클릭 → 클릭 지점이 화면 가운데에 오도록 이동
     content.scrollTop = 0;
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const mBeforeClick = Enhance.getMinimapMetrics();
     const clickYOffset = Math.round(mBeforeClick.paneH * 0.6);
-    const expectedDocY = ((clickYOffset + mBeforeClick.mapOffset) / mBeforeClick.mapH) * mBeforeClick.docH;
+    const expectedDocY = ((clickYOffset - mBeforeClick.vpTop + mBeforeClick.mapOffset) / mBeforeClick.mapH) * mBeforeClick.docH;
     const expectedScroll = Math.min(mBeforeClick.maxScroll, Math.max(0, expectedDocY - mBeforeClick.viewH / 2));
     surface.dispatchEvent(new PointerEvent('pointerdown', {
       clientX: rect.left + 20, clientY: rect.top + clickYOffset, button: 0, pointerId: 1, bubbles: true, cancelable: true,

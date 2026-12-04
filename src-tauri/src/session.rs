@@ -424,6 +424,27 @@ pub fn session_open_recent(app: AppHandle, id: String) -> Result<OpenRequest, Cm
     Ok(req)
 }
 
+/// 활성 폴더를 제외하고 최근 폴더 기록만 제거한다 (SPEC §8.2).
+#[tauri::command]
+pub fn session_remove_recent_folder(app: AppHandle, id: String) -> Result<(), CmdError> {
+    let dir = data_dir(&app).ok_or_else(|| CmdError::new("NotFound", "세션 저장소를 사용할 수 없습니다"))?;
+    let _guard = SESSION_WRITE.lock().unwrap();
+    let active_root = app.state::<crate::state::AppState>().0.lock().unwrap().root.clone();
+    remove_recent_folder(&dir, &id, active_root.as_deref())
+}
+
+fn remove_recent_folder(dir: &Path, id: &str, active_root: Option<&Path>) -> Result<(), CmdError> {
+    let mut disk = load_disk(dir);
+    let Some(index) = disk.recent.iter().position(|entry| entry.folder && entry.id == id) else {
+        return Ok(());
+    };
+    if Some(Path::new(&disk.recent[index].path)) == active_root {
+        return Err(CmdError::new("InvalidChoice", "현재 작업 폴더는 최근 목록에서 제거할 수 없습니다"));
+    }
+    disk.recent.remove(index);
+    save_disk(dir, &disk)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -460,6 +481,35 @@ mod tests {
         assert_eq!(disk.recent.iter().filter(|e| e.name == "root_4").count(), 1);
         assert_eq!(disk.last_root_path.as_deref(), Some("/root_4"));
         assert!(disk.last_doc_path.is_none());
+    }
+
+    #[test]
+    fn removing_a_recent_folder_persists_only_the_history_change() {
+        let dir = std::env::temp_dir().join(format!("mdv-sess-{}", uuid::Uuid::new_v4()));
+        let folder = Path::new("/old/workspace");
+        let active = Path::new("/new/workspace");
+        let document = active.join("doc.md");
+        let mut disk = SessionDisk::default();
+        record_opened_in(&mut disk, folder, None, true);
+        record_opened_in(&mut disk, &document, Some(active), false);
+        disk.tabs_by_root.insert(folder.to_string_lossy().into_owned(), WorkspaceTabs::default());
+        save_disk(&dir, &disk).unwrap();
+
+        let id = id_for_path(folder);
+        assert!(remove_recent_folder(&dir, &id_for_path(active), Some(active)).is_err());
+        remove_recent_folder(&dir, &id_for_path(&document), Some(active)).unwrap();
+        remove_recent_folder(&dir, &id, Some(active)).unwrap();
+        remove_recent_folder(&dir, &id, Some(active)).unwrap();
+        let mut updated = load_disk(&dir);
+        assert_eq!(updated.recent.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>(),
+            vec![id_for_path(&document), id_for_path(active)]);
+        assert_eq!(updated.last_doc_path, disk.last_doc_path);
+        assert_eq!(updated.last_root_path, disk.last_root_path);
+        assert!(updated.tabs_by_root.contains_key(folder.to_string_lossy().as_ref()));
+
+        record_opened_in(&mut updated, folder, None, true);
+        assert_eq!(updated.recent[0].id, id);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

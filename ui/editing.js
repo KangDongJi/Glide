@@ -4,11 +4,16 @@ const Editing = (() => {
   let mounted = false, visible = false, sync = true, scrollOwner = null;
   let previewTimer, navigating = Promise.resolve(), modalQueue = Promise.resolve();
 
-  function ask(title, detail, choices) {
+  function ask(title, detail, choices, filename = '') {
     const show = () => new Promise(resolve => {
       const dialog = $('#choiceDialog');
       $('#choiceTitle').textContent = title;
       $('#choiceDetail').textContent = detail;
+      dialog.classList.toggle('close-confirmation', !!filename);
+      dialog.setAttribute('role', filename ? 'alertdialog' : 'dialog');
+      $('#choiceFile').hidden = !filename;
+      $('#choiceFile span').textContent = filename;
+      $('#choiceDescription').hidden = !filename;
       // 세 번째 값은 버튼 역할('primary'·'danger'). 지정이 없으면 첫 선택지를 주 버튼으로 둔다
       const anyRole = choices.some(c => c[2]);
       const buttons = choices.map(([value,label,role],i) => {
@@ -23,7 +28,7 @@ const Editing = (() => {
       dialog.returnValue = '';
       dialog.addEventListener('close', () => resolve(dialog.returnValue), {once:true});
       dialog.showModal();
-      buttons.at(-1)?.focus();
+      (filename ? buttons[0] : buttons.at(-1))?.focus();
     });
     modalQueue = modalQueue.then(show,show);
     return modalQueue;
@@ -60,7 +65,7 @@ const Editing = (() => {
   }
   function display() {
     const d = state.doc;
-    $('#editor').hidden = !visible;
+    $('#sourcePane').hidden = $('#editor').hidden = !visible;
     $('#layout').classList.toggle('editing',visible);
     syncSplit();
     closeFind(false);
@@ -90,10 +95,10 @@ const Editing = (() => {
     const d = state.doc;
     $('#btnConflict').hidden = !d?.conflict;
     const saveState = $('#saveState');
-    const label = !d ? '' : d.saving ? '저장 중' : d.saveError ? '저장 실패' :
-      dirty(d) || d.conflict || d.confirmOverwrite ? '미저장' : d.savedHere ? '저장됨' : '';
+    const label = !d ? '' : d.saving ? '저장 중' : d.conflict ? '외부 변경 충돌' : d.saveError ? '저장 실패' :
+      dirty(d) || d.confirmOverwrite ? '미저장' : d.savedHere ? '저장됨' : visible ? '편집 중' : d.diskHash && !state.missing ? '저장됨' : '';
     if (saveState.textContent !== label) saveState.textContent = label;
-    saveState.classList.toggle('failed', label === '저장 실패');
+    saveState.classList.toggle('failed', !!(d?.saveError || d?.conflict));
     saveState.classList.toggle('dirty', label === '미저장');
     $('#modeTools').hidden = !d;
     $('#saveShortcut').hidden = label !== '미저장' && label !== '저장 실패';
@@ -102,12 +107,11 @@ const Editing = (() => {
     $('#btnLinks').disabled = !d;
     $('#btnLinks').hidden = !d;
     if (d) {
-      $('#docTitle').textContent = d.name;
-      $('#docTitle').title = d.rel || d.name;
       $('#docCrumb').textContent = (d.rel || d.name).split('/').join(' / ');
       $('#docCrumb').hidden = false;
       document.title = `${d.name} — ${APP_NAME}`;
     }
+    renderSaveError();
     if (typeof AgentTools !== 'undefined') AgentTools.refresh();
     Tabs.render();
   }
@@ -158,12 +162,15 @@ const Editing = (() => {
   let splitRequested = false;
   function syncSplit() {
     const layout = $('#layout');
-    const split = visible && splitRequested && layout.clientWidth - $('#sidebar').offsetWidth >= 780;
+    const dockedWidth = layout.classList.contains('compact-side') ? 0 : $('#sidebar').offsetWidth;
+    const split = visible && splitRequested && layout.clientWidth - dockedWidth >= 780;
     if (layout.classList.contains('split-edit') !== split) {
       layout.classList.toggle('split-edit', split);
       if (split && state.doc?.needsPreview) void ensurePreview(state.doc);
       Enhance.syncRightPanel();
     }
+    const info = visible && !split ? $('#sourceDocInfo') : $('#doc');
+    if ($('#docCrumb').parentNode !== info) info.prepend($('#docCrumb'), $('#saveError'));
     $('#btnSync').hidden = !split;
     if (visible && !split && $('#content').contains(document.activeElement)) Editor.focus();
   }
@@ -241,15 +248,51 @@ const Editing = (() => {
   function renderSaveError() {
     const slot = $('#saveError');
     const d = state.doc;
-    const message = d?.saveError;
+    const conflict = !!d?.conflict;
+    const error = d?.saveError;
+    const message = conflict ? '디스크의 문서가 바뀌었습니다. 적용할 내용을 선택하세요.' : error;
+    slot.hidden = !message;
     if (!message) {
-      slot.hidden = true;
+      delete slot.dataset.message;
+      delete slot.dataset.kind;
       slot.replaceChildren();
       return;
     }
-    slot.replaceChildren(banner(`${d.name}: ${message} · 저장 버튼으로 다시 시도하세요.`));
-    slot.hidden = false;
+    const key = conflict ? 'conflict' : 'error';
+    if (slot.dataset.kind === key && slot.dataset.message === message) return;
+    slot.dataset.kind = key;
+    slot.dataset.message = message;
+    const current = slot.firstElementChild;
+    if (current?.dataset.kind === key && current.querySelector('p').textContent === message) return;
+    const alert = document.createElement('div');
+    alert.className = 'doc-alert';
+    alert.dataset.kind = key;
+    const copy = document.createElement('div');
+    copy.className = 'doc-alert-copy';
+    const title = document.createElement('strong');
+    title.textContent = conflict ? '외부 변경 충돌' : '저장 실패';
+    const detail = document.createElement('p');
+    detail.textContent = message;
+    copy.append(noticeIcon(conflict ? '#i-alert' : '#i-error'), title, detail);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'pill';
+    button.textContent = conflict ? '충돌 해결' : '다시 저장';
+    button.onclick = conflict ? () => exclusive(() => resolve(state.doc)) : () => save();
+    alert.append(copy, button);
+    slot.replaceChildren(alert);
   }
+
+  function noticeIcon(id) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    const use = document.createElementNS(ns, 'use');
+    svg.setAttribute('aria-hidden', 'true');
+    use.setAttribute('href', id);
+    svg.append(use);
+    return svg;
+  }
+
   async function store(d, job) {
     if (d.conflict && !job.as) { await resolve(d); return false; }
     if (d.confirmOverwrite && !job.as &&
@@ -397,7 +440,8 @@ const Editing = (() => {
     d.version = ch.version;
     if (dirty(d) || d.saving || d.conflict || d.confirmOverwrite) {
       d.conflict = { version: ch.version, diskHash: ch.diskHash };
-      setStatus('디스크의 문서가 변경되었습니다');
+      d.modifiedAt = ch.modifiedAt ?? d.modifiedAt;
+      renderStatusbar();
       refresh();
       return false;
     }
@@ -528,7 +572,11 @@ const Editing = (() => {
     $('#btnRead').onclick = () => { if (visible) changeMode(); };
     new ResizeObserver(syncSplit).observe($('#layout'));
     new ResizeObserver(syncSplit).observe($('#sidebar'));
-    $('#btnConflict').onclick = () => exclusive(() => resolve(state.doc));
+    $('#btnConflict').onclick = () => {
+      const action = $('#saveError button');
+      if (action?.getClientRects().length) action.focus();
+      else void exclusive(() => resolve(state.doc));
+    };
     $('#btnSync').onclick = () => { sync = !sync; $('#btnSync').setAttribute('aria-pressed',String(sync)); };
     $('#editor').addEventListener('paste',e => {
       if (!visible || !Array.from(e.clipboardData?.items || []).some(i => i.type.startsWith('image/'))) return;
@@ -640,7 +688,7 @@ const Editing = (() => {
         const nodes = [];
         let text = '';
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          if (!node.length || node.parentElement.closest('[hidden], .sec-tools, .blk-actions, .table-bar')) continue;
+          if (!node.length || node.parentElement.closest('[hidden], .sec-tools, .blk-actions, .table-bar, .inline-toc')) continue;
           nodes.push({ node, start: text.length, end: text.length + node.length });
           text += node.data;
         }

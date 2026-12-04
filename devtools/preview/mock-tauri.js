@@ -53,16 +53,27 @@
   const paymentsFolder = { id: 'preview-payments-folder', name: tree.rootName, folder: true };
   const supportFolder = { id: 'preview-support-folder', name: params.get('folder') === 'empty' ? '빈 폴더' : 'support-docs', folder: true };
   const supportNodes = [];
+  const folders = [paymentsFolder, supportFolder];
+  let sessionPatch = {};
+  try { sessionPatch = JSON.parse(localStorage.getItem('mdv.previewSession')) || {}; } catch {}
   const recent = [
     { id: 'preview-architecture', name: 'architecture.md', folder: false },
     { id: 'preview-adr', name: '007-idempotency.md', folder: false },
-    paymentsFolder,
-    supportFolder,
+    ...(sessionPatch.recentFolderIds ?? folders.map((folder) => folder.id))
+      .map((id) => folders.find((folder) => folder.id === id)).filter(Boolean),
   ];
   const recentRel = new Map([[recent[0].id, current], [recent[1].id, 'docs/adr/007-idempotency.md']]);
-  let sessionPatch = {};
-  try { sessionPatch = JSON.parse(localStorage.getItem('mdv.previewSession')) || {}; } catch {}
+  const savedDocuments = new Map();
   let disk, history;
+
+  function saveSessionPatch() {
+    try { localStorage.setItem('mdv.previewSession', JSON.stringify(sessionPatch)); } catch {}
+  }
+
+  function saveRecentFolders() {
+    sessionPatch.recentFolderIds = recent.filter((entry) => entry.folder).map((entry) => entry.id);
+    saveSessionPatch();
+  }
 
   function record(source) {
     const previous = history.at(-1);
@@ -122,6 +133,7 @@
     const index = recent.findIndex((entry) => entry.id === folder.id);
     if (index >= 0) recent.splice(index, 1);
     recent.unshift(folder);
+    saveRecentFolders();
     return workspace;
   }
 
@@ -131,7 +143,7 @@
     const replacedDocId = tabs.has(replaceDocId) ? replaceDocId : null;
     if (tabs.size >= 20 && !replacedDocId) throw {code:'TabLimit', message:'탭을 닫아 주세요'};
     if (replacedDocId) tabs.delete(replacedDocId);
-    const s = byRel[rel] || byRel['docs/architecture.md'];
+    const s = savedDocuments.get(rel) || byRel[rel] || byRel['docs/architecture.md'];
     current = byRel[rel] ? rel : 'docs/architecture.md';
     docId = ++nextDocId;
     docVersion = 0;
@@ -140,7 +152,7 @@
       docId, rootGen:workspace.rootGen, replacedDocId,
       name: parts[parts.length - 1], rel: current, dirRel: parts.slice(0, -1).join('/'),
       grant: 'preview', html: s.html, frontmatter: s.frontmatter, diskHash: 'h' + docId,
-      text: s.text, textInfo: { ...s.textInfo }, lineCount: s.lineCount,
+      text: s.text, textInfo: { ...s.textInfo }, lineCount: s.lineCount, modifiedAt: s.modifiedAt,
     };
     history = [];
     record('open');
@@ -153,6 +165,13 @@
     select(args.docId ?? activeId);
     switch (cmd) {
       case 'app_ready':
+        await Promise.all(Object.entries(byRel).map(async ([rel, sample]) => {
+          try {
+            const response = await fetch('/devtools/preview/workspace/' + rel, {method:'HEAD'});
+            const stamp = Date.parse(response.headers.get('Last-Modified'));
+            if (response.ok && Number.isFinite(stamp)) sample.modifiedAt = Math.floor(stamp / 1000);
+          } catch { /* 파일 시각을 알 수 없으면 상태줄에서 생략한다. */ }
+        }));
         if (slowStartup) await new Promise((resolve) => setTimeout(resolve, 1600));
         if (params.has('startupError')) throw new Error('시작 실패 시험');
         return {
@@ -223,11 +242,13 @@
         disk.text = args.text;
         disk.html = renderSample(disk.text);
         disk.diskHash = 'saved-' + docVersion;
+        disk.modifiedAt = Math.floor(Date.now() / 1000);
+        savedDocuments.set(disk.rel, { ...disk });
         saveVersion();
         record('self');
         return {
           docId: args.docId, rev: args.rev, diskHash: disk.diskHash,
-          version: docVersion, textInfo: disk.textInfo,
+          version: docVersion, textInfo: disk.textInfo, modifiedAt: disk.modifiedAt,
         };
       case 'timeline_list':
         return args.docId === docId ? history.map(({text, ...entry}) => entry) : [];
@@ -292,12 +313,14 @@
       case 'search_workspace': {
         const q = String(args.query || '').trim().toLowerCase();
         const hits = [];
-        if (q) {
+        if (q && activeFolderId === paymentsFolder.id) {
           for (const [rel, doc] of Object.entries(byRel)) {
-            (doc.text || '').split('\n').forEach((line, idx) => {
-              const col = line.toLowerCase().indexOf(q);
-              if (col >= 0) hits.push({ rel, line: idx + 1, col, matchLen: q.length, preview: line });
-            });
+            const lines = (savedDocuments.get(rel)?.text ?? doc.text ?? '').split('\n');
+            const idx = lines.findIndex((line) => line.toLowerCase().includes(q));
+            if (idx < 0) continue;
+            const preview = lines[idx];
+            const col = Array.from(preview.slice(0, preview.toLowerCase().indexOf(q))).length;
+            hits.push({ rel, line: idx + 1, col, matchLen: Array.from(q).length, preview });
           }
         }
         setTimeout(() => {
@@ -318,7 +341,7 @@
           sessionPatch.workspaceTabs[activeFolderId] = savedTabs;
         }
         Object.assign(sessionPatch, preferences);
-        try { localStorage.setItem('mdv.previewSession', JSON.stringify(sessionPatch)); } catch {}
+        saveSessionPatch();
         return null;
       }
       case 'get_backlinks':
@@ -354,9 +377,17 @@
         return loaded(rel, args.replaceDocId);
       }
       case 'session_load': {
-        const { workspaceTabs, ...preferences } = sessionPatch;
+        const { workspaceTabs, recentFolderIds, ...preferences } = sessionPatch;
         return { ...preferences, tabs: workspaceTabs?.[activeFolderId], recent: recent.slice(), activeFolderId,
           hasLastDoc: false, hasLastRoot: false, anchors: {} };
+      }
+      case 'session_remove_recent_folder': {
+        const index = recent.findIndex((entry) => entry.folder && entry.id === args.id);
+        if (index < 0) return null;
+        if (args.id === activeFolderId) throw { code: 'InvalidChoice', message: '현재 작업 폴더는 최근 목록에서 제거할 수 없습니다' };
+        recent.splice(index, 1);
+        saveRecentFolders();
+        return null;
       }
       case 'session_open_recent': {
         const folder = recent.find((entry) => entry.folder && entry.id === args.id);
