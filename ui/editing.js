@@ -33,7 +33,7 @@ const Editing = (() => {
     const d = state.doc;
     if (!d) return;
     d.editorState = mounted ? Editor.snapshot() : d.editorState;
-    if (dirty(d) && Editor.snapshotText(d.editorState, d.text) !== d.previewText) {
+    if (d.needsPreview) {
       d.html = null;
       d.frontmatter = null;
     }
@@ -137,6 +137,7 @@ const Editing = (() => {
       const line = visible && mounted ? Editor.getTopLine() : Viewer.captureAnchor()?.line;
       await syncMode(d, next);
       if (state.doc !== d || (next && d.textInfo.readOnly)) return;
+      if (!next && !await ensurePreview(d)) return;
       visible = next;
       display();
       if (visible) {
@@ -160,6 +161,7 @@ const Editing = (() => {
     const split = visible && splitRequested && layout.clientWidth - $('#sidebar').offsetWidth >= 780;
     if (layout.classList.contains('split-edit') !== split) {
       layout.classList.toggle('split-edit', split);
+      if (split && state.doc?.needsPreview) void ensurePreview(state.doc);
       Enhance.syncRightPanel();
     }
     $('#btnSync').hidden = !split;
@@ -179,29 +181,37 @@ const Editing = (() => {
     d.rev++;
     if (d.rev === d.savedRev + 1 || d.saving) invoke('mark_edited',{docId:d.docId,rev:d.rev}).catch(e => setStatus(errText(e)));
     refresh();
-    schedulePreview(d);
+    d.needsPreview = true;
+    if ($('#layout').classList.contains('split-edit')) schedulePreview(d);
     Enhance.refreshSourceMinimap();
     refreshFind('editor');
   }
   function schedulePreview(d) {
     clearTimeout(previewTimer);
-    previewTimer = setTimeout(() => preview(d),120);
+    previewTimer = setTimeout(() => {
+      if ($('#layout').classList.contains('split-edit')) void ensurePreview(d);
+    }, 120);
   }
-  async function preview(d) {
-    if (d !== state.doc) return;
-    if (d.rendering) { d.previewPending = true; return; }
-    d.rendering = true;
-    const rev = d.rev;
-    const srcText = value(d);
+
+  async function renderRevision(d) {
+    const rev = d.rev, version = d.version;
+    const text = value(d);
+    const result = await invoke('render_preview', {docId:d.docId, rev, text});
+    if (state.doc !== d || result.docId !== d.docId || result.rev !== d.rev || version !== d.version) return;
+    Object.assign(d, {html:result.html, frontmatter:result.frontmatter, previewText:text, needsPreview:false});
+    renderDoc({anchor:Viewer.captureAnchor(), lineMap:null});
+  }
+
+  async function ensurePreview(d) {
     try {
-      const p = await invoke('render_preview',{docId:d.docId,rev,text:srcText});
-      if (d !== state.doc || p.docId !== d.docId || p.rev !== d.rev) return;
-      d.html = p.html; d.frontmatter = p.frontmatter; d.previewText = srcText;
-      renderDoc({anchor:Viewer.captureAnchor(),lineMap:null});
-    } catch (e) { if (d === state.doc) setStatus(errText(e)); }
-    finally {
-      d.rendering = false;
-      if (d.previewPending) { d.previewPending = false; if (d === state.doc) preview(d); }
+      while (d === state.doc && d.needsPreview) {
+        d.rendering ??= renderRevision(d).finally(() => { d.rendering = null; });
+        await d.rendering;
+      }
+      return d === state.doc;
+    } catch (e) {
+      if (d === state.doc) setStatus(errText(e));
+      return false;
     }
   }
 
@@ -219,7 +229,6 @@ const Editing = (() => {
       if (result.modifiedAt !== undefined) d.modifiedAt = result.modifiedAt;
       d.baseText = text;
       d.text = text;
-      d.previewText = text;
       d.confirmOverwrite = false;
       d.conflict = null;
     }
@@ -339,7 +348,7 @@ const Editing = (() => {
     renderSaveError();
     Object.assign(d, {
       version:saved.version, diskHash:saved.diskHash, html:saved.html, frontmatter:saved.frontmatter,
-      text:saved.text, baseText:saved.text, previewText:saved.text, textInfo:saved.textInfo,
+      needsPreview:false, text:saved.text, baseText:saved.text, previewText:saved.text, textInfo:saved.textInfo,
       modifiedAt:saved.modifiedAt ?? d.modifiedAt,
     });
     if (mounted) Editor.replaceValue(saved.text, {silent:true});
@@ -386,13 +395,14 @@ const Editing = (() => {
     const d = state.doc;
     if (!d || ch.docId !== d.docId || ch.version <= d.version) return false;
     d.version = ch.version;
-    if (dirty(d) || d.saving || d.conflict) {
+    if (dirty(d) || d.saving || d.conflict || d.confirmOverwrite) {
       d.conflict = { version: ch.version, diskHash: ch.diskHash };
       setStatus('디스크의 문서가 변경되었습니다');
       refresh();
       return false;
     }
     d.savedRev = ++d.rev;
+    d.needsPreview = false;
     d.text = d.baseText = d.previewText = ch.text;
     if (mounted) {
       const line = Editor.getTopLine();
@@ -446,7 +456,8 @@ const Editing = (() => {
             syncMode(d, false).catch(e => { if (state.doc === d) setStatus(errText(e)); });
             display();
           }
-          await preview(d);
+          d.needsPreview = true;
+          await ensurePreview(d);
         } else if (!dirty(d)) { changed(); }
         refresh(); renderStatusbar();
         return;
@@ -755,5 +766,5 @@ const Editing = (() => {
     $('#findClear').onclick = () => { input.value = ''; search(); input.focus(); };
     $('#findClose').onclick = () => closeFind();
   }
-  return {init,adopt,refresh,toggle,changeMode,toggleSplit,isSplitRequested:()=>splitRequested,save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,preview,isEditing:()=>visible,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
+  return {init,adopt,refresh,toggle,changeMode,toggleSplit,isSplitRequested:()=>splitRequested,save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,ensurePreview,isEditing:()=>visible,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
 })();

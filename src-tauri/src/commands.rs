@@ -37,7 +37,7 @@ pub struct DocLoaded {
     /// 루트 기준 문서 폴더 상대 경로 ('/' 구분). 이미지 URL 계산에 사용
     dir_rel: String,
     grant: String,
-    html: String,
+    html: Option<String>,
     frontmatter: Option<crate::frontmatter::FrontMatter>,
     disk_hash: String,
     text: String,
@@ -142,7 +142,7 @@ pub async fn open_doc(
         explicit_root = crate::session::last_root(&app).filter(|root| paths::is_within(root, &path));
     }
     let slot = replace_doc_id.map_or(TabSlot::New, TabSlot::ReplaceClean);
-    load_with_root(&app, path, explicit_root, true, slot, &state).await
+    load_with_root(&app, path, explicit_root, true, slot, false, &state).await
 }
 
 /// 폴더 열기 요청: 그 폴더를 새 워크스페이스 루트로 삼는다 (이전 grant·감시 종료).
@@ -186,6 +186,7 @@ pub fn set_show_hidden(show: bool, app: AppHandle, state: State<'_, AppState>) {
         inner.root.clone().map(|r| (r, inner.root_gen))
     };
     if let Some((root, root_gen)) = target {
+        app.state::<crate::search::SearchState>().invalidate();
         let app2 = app.clone();
         std::thread::spawn(move || {
             crate::watcher::emit_tree(&app2, &root, root_gen);
@@ -260,13 +261,14 @@ fn resolve_request(grant: crate::state::OpenGrant) -> Result<(PathBuf, Option<Pa
 
 /// 왼쪽 트리에서 문서 열기: 루트 기준 상대 경로, 루트 안에서만.
 #[tauri::command]
-pub async fn open_in_root(rel: String, replace_doc_id: Option<u64>, app: AppHandle, state: State<'_, AppState>) -> Result<Opened, CmdError> {
+pub async fn open_in_root(rel: String, background: Option<bool>, replace_doc_id: Option<u64>, app: AppHandle, state: State<'_, AppState>) -> Result<Opened, CmdError> {
     let root = state.0.lock().unwrap().root.clone().ok_or_else(|| CmdError::new("PathDenied", "활성 루트 없음"))?;
     let path = paths::resolve_existing(&root, &root, &rel).map_err(|e| match e {
         PathDenied::NotFound => CmdError::new("NotFound", "문서가 없습니다 (삭제되었을 수 있음)"),
         _ => CmdError::new("PathDenied", "작업 폴더 밖의 문서"),
     })?;
-    load(&app, path, replace_doc_id.map_or(TabSlot::New, TabSlot::ReplaceClean), &state).await
+    let slot = replace_doc_id.map_or(TabSlot::New, TabSlot::ReplaceClean);
+    load_with_root(&app, path, None, false, slot, background.unwrap_or(false), &state).await
 }
 
 /// 문서 안의 상대 링크로 다른 문서를 연다. 현재 루트 밖으로는 나갈 수 없다 (루트 전환 권한 없음).
@@ -290,12 +292,12 @@ pub async fn open_link(doc_id: u64, href: String, replace_doc_id: Option<u64>, a
 }
 
 pub(crate) async fn load(app: &AppHandle, path: PathBuf, slot: TabSlot, state: &State<'_, AppState>) -> Result<Opened, CmdError> {
-    load_with_root(app, path, None, false, slot, state).await
+    load_with_root(app, path, None, false, slot, false, state).await
 }
 
 async fn load_with_root(
     app: &AppHandle, path: PathBuf, explicit_root: Option<PathBuf>, may_switch_root: bool,
-    slot: TabSlot, state: &State<'_, AppState>,
+    slot: TabSlot, background: bool, state: &State<'_, AppState>,
 ) -> Result<Opened, CmdError> {
     if !paths::is_markdown(&path) {
         return Err(CmdError::new("PathDenied", "Markdown 파일(.md, .markdown)만 열 수 있습니다"));
@@ -314,7 +316,7 @@ async fn load_with_root(
             .ok_or_else(|| std::io::Error::other("파일이 계속 바뀌는 중이라 읽지 못했습니다"))?;
         let modified_at = file_mtime_secs(&p);
         let decoded = crate::fileio::decode(&bytes);
-        let rendered = crate::render::render(&decoded.text);
+        let rendered = (!background).then(|| crate::render::render(&decoded.text));
         Ok::<_, std::io::Error>((bytes, decoded, rendered, modified_at))
     })
     .await
@@ -322,6 +324,11 @@ async fn load_with_root(
     .map_err(|e| CmdError::new("IoError", e.to_string()))?;
 
     let disk_hash = blake3::hash(&bytes).to_hex().to_string();
+    let shared_text = std::sync::Arc::<str>::from(decoded.text.as_str());
+    let (html, frontmatter, line_count) = match rendered {
+        Some(result) => (Some(result.html), result.frontmatter, result.line_count),
+        None => (None, None, decoded.text.lines().count()),
+    };
     let (loaded, activate_root, root_for_session, path_for_session) = {
         let mut inner = state.0.lock().unwrap();
         let switched = if let Some(explicit) = explicit_root {
@@ -350,7 +357,9 @@ async fn load_with_root(
         let dir_rel = path.parent().and_then(|p| paths::rel_slash(&root, p)).unwrap_or_default();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let text_info = decoded.info.clone();
-        let doc_id = inner.new_doc(path.clone(), disk_hash.clone(), decoded.text.clone(), decoded.info, bytes.len());
+        let previous_active = inner.active_doc;
+        let doc_id = inner.new_doc(path.clone(), disk_hash.clone(), shared_text, decoded.info, bytes.len());
+        if background { inner.active_doc = previous_active; }
         let loaded = DocLoaded {
             doc_id,
             root_gen: inner.root_gen,
@@ -359,12 +368,12 @@ async fn load_with_root(
             rel,
             dir_rel,
             grant: inner.grant.clone(),
-            html: rendered.html,
-            frontmatter: rendered.frontmatter,
+            html,
+            frontmatter,
             disk_hash,
             text: decoded.text,
             text_info,
-            line_count: rendered.line_count,
+            line_count,
             modified_at,
         };
         (loaded, switched.then_some((root.clone(), inner.root_gen)), root, path)

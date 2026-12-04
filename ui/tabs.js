@@ -33,11 +33,11 @@ const Tabs = (() => {
     doc.remoteBase = state.remoteBase;
   }
 
-  function saveSession(force = false) {
-    if (!ready || (pauseSession && !force) || rootGen === null) return;
-    return P4.saveSession({tabRootGen: rootGen, tabs: {
+  function saveSession(force = false, anchorPatch = null) {
+    if (!ready || (pauseSession && !force) || rootGen === null) return anchorPatch && P4.saveSession(anchorPatch);
+    return P4.saveSession({...anchorPatch, tabRootGen: rootGen, tabs: {
       active: state.doc?.rel ?? null,
-      items: documents.map(doc => ({rel: doc.rel, anchor: doc === state.doc ? Viewer.captureAnchor() : doc.anchor ?? null})),
+      items: documents.map(doc => ({rel: doc.rel, anchor: doc === state.doc ? (anchorPatch?.anchor ?? Viewer.captureAnchor()) : doc.anchor ?? null})),
     }});
   }
 
@@ -124,7 +124,7 @@ const Tabs = (() => {
       }
       Object.assign(doc, {
         version: response.version, diskHash: response.diskHash, text: response.text, baseText: response.text,
-        previewText: response.text, textInfo: response.textInfo, html: response.html, frontmatter: response.frontmatter,
+        needsPreview:false, previewText: response.text, textInfo: response.textInfo, html: response.html, frontmatter: response.frontmatter,
         modifiedAt: pending?.modifiedAt ?? doc.modifiedAt,
       });
       doc.pendingExternal = null;
@@ -133,7 +133,7 @@ const Tabs = (() => {
       const text = Editing.value(doc);
       const preview = await invoke('render_preview', {docId:doc.docId, rev:doc.rev, text});
       if (!contains(doc)) return null;
-      if (preview.rev === doc.rev) Object.assign(doc, {html:preview.html, frontmatter:preview.frontmatter, previewText:text});
+      if (preview.rev === doc.rev) Object.assign(doc, {html:preview.html, frontmatter:preview.frontmatter, previewText:text, needsPreview:false});
     }
     return response;
   }

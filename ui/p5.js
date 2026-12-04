@@ -28,15 +28,6 @@ const P5 = (() => {
     return btoa(bin);
   }
 
-  function parseBlockRange(el) {
-    const sp = el?.dataset?.sourcepos;
-    if (!sp) return null;
-    const [a, b] = sp.split('-');
-    const start = parseInt(a, 10) || 0;
-    const end = parseInt(b, 10) || start;
-    return start > 0 ? { start, end } : null;
-  }
-
   /* ---------- 1. 백링크 (SPEC §10 P5 ②) ---------- */
   async function refreshBacklinks() {
     const d = state.doc;
@@ -286,28 +277,23 @@ const P5 = (() => {
     if (!hasDiff || !body) return;
 
     const blocks = [...body.children]
-      .map((el) => ({ el, range: parseBlockRange(el) }))
+      .map((el) => ({ el, range: Enhance.parseRange(el) }))
       .filter((b) => b.range !== null);
 
     let addBlocks = 0;
     let modBlocks = 0;
+    const modified = Enhance.rangeMatcher(gitState.modified);
+    const added = Enhance.rangeMatcher(gitState.added);
     for (const b of blocks) {
-      let isMod = false;
-      let isAdd = false;
-      for (const r of gitState.modified) {
-        if (b.range.start <= r.end && b.range.end >= r.start) { isMod = true; break; }
-      }
-      if (!isMod) {
-        for (const r of gitState.added) {
-          if (b.range.start <= r.end && b.range.end >= r.start) { isAdd = true; break; }
-        }
-      }
+      const isMod = modified(b.range);
+      const isAdd = !isMod && added(b.range);
       if (isMod) { b.el.classList.add('git-mod'); modBlocks++; }
       else if (isAdd) { b.el.classList.add('git-add'); addBlocks++; }
     }
 
     let delBlocks = 0;
     if (blocks.length > 0) {
+      let targetIndex = 0;
       for (const d of gitState.deleted) {
         if (d.afterLine === 0) {
           blocks[0].el.classList.add('git-del-top');
@@ -315,11 +301,8 @@ const P5 = (() => {
           delBlocks++;
           continue;
         }
-        let target = blocks[0];
-        for (const b of blocks) {
-          if (b.range.start <= d.afterLine) target = b;
-          else break;
-        }
+        while (targetIndex + 1 < blocks.length && blocks[targetIndex + 1].range.start <= d.afterLine) targetIndex++;
+        const target = blocks[targetIndex];
         target.el.classList.add('git-del-after');
         target.el.dataset.gitDel = String(d.count);
         delBlocks++;
@@ -339,10 +322,12 @@ const P5 = (() => {
   async function buildExportHtml() {
     const d = state.doc;
     if (!d) throw new Error('열린 문서가 없습니다');
+    if (!await Editing.ensurePreview(d)) throw new Error('최신 미리보기를 준비하지 못했습니다');
     if (typeof lastRenderTask !== 'undefined') {
       try { await lastRenderTask; } catch {}
     }
 
+    if (state.doc !== d) throw new Error('문서가 전환되었습니다');
     const metaEl = $('#docMeta');
     const bodyEl = $('#docBody');
     const container = document.createElement('div');

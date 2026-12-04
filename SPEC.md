@@ -136,7 +136,7 @@ md-viewer/
 ├─ ui/                      # 정적 프론트엔드 (frontendDist)
 │  ├─ index.html, app.css, agent-tools.css, flowchart.css, tabs.css, icon.png
 │  ├─ startup.js, app.js, viewer.js, enhance.js, tree.js
-│  ├─ editor.js, editing.js, find-pattern.js, p4.js, p5.js, p2-selftest.js
+│  ├─ editor.js, editing.js, find-pattern.js, p4.js, p5.js, p2-selftest.js, app-selftest.js
 │  ├─ diagram.js, erd.js, flowchart.js, agent-tools.js, tabs.js
 │  └─ vendor/               # 내장 라이브러리 + VENDOR.md
 ├─ devtools/preview/        # 브라우저 미리보기 서버·모의 Tauri API·샘플 문서
@@ -194,7 +194,7 @@ md-viewer/
 
 **공통 규칙 (범위별·순서 판정)**
 - **앱·워크스페이스 범위**(`app_ready`, `open://request`, `workspace://tree`, `workspace://status`, `search://*`): `docId` 없음.
-- **문서 열기**(`open_doc`, `open_in_root`, `open_link`): JS가 열기·탭 전환을 직렬화하고 `openSeq`로 늦은 응답을 판별한다. 응답의 `docId`를 새 탭에 넣거나 기존 탭을 선택한다. 세션 복원과 새 문서 자동 열기는 배경 탭으로 열 수 있다.
+- **문서 열기**(`open_doc`, `open_in_root`, `open_link`): JS가 열기·탭 전환을 직렬화하고 `openSeq`로 늦은 응답을 판별한다. 응답의 `docId`를 새 탭에 넣거나 기존 탭을 선택한다. 세션 복원과 새 문서 자동 열기는 배경 탭으로 열 수 있다. 배경 열기의 HTML과 frontmatter는 null이며 첫 활성화 때 렌더링한다.
 - **기존 문서 갱신**(`render_preview`, `save_doc`, `resolve_conflict`, `paste_image`, `doc://*` 이벤트): `docId`가 들어가며, JS는 열린 탭의 `docId`로 응답과 이벤트를 보낸다. 닫힌 탭의 응답은 버린다. 편집 미리보기·저장은 JS 편집 순번 `rev`, 디스크 상태 갱신은 Rust 단조 순번 `version`으로 늦은 응답을 걸러낸다(§2.7).
 - **취소 가능한 검색 작업**(`search_workspace`, `cancel_search`): JS가 `reqId`를 부여하며, 새 요청이 시작되거나 취소되면 이전 `reqId`의 결과는 버린다.
 - `DocLoaded` = `{docId, rootGen, replacedDocId?, name, rel, dirRel, grant, html, frontmatter, diskHash, text, textInfo, lineCount, modifiedAt?}`. `Opened`는 `DocLoaded` 또는 `{docId, alreadyOpen: true}`다. 전체 경로는 UI에 주지 않는다.
@@ -209,7 +209,7 @@ md-viewer/
 | `app_ready` | P01 | 앱 초기화 | — | `{localBase, platform, pending: OpenRequest[], selftest, p2Case?, p11Case?, recoveries: RecoveryItem[]}` | 준비 전환과 초기 대기열 인출을 한 임계 구역에서 수행 (§8.1) |
 | `open_doc` | P01/P11 | OS·대화상자 요청 ID | `requestId`, `allowRootSwitch?`, `replaceDocId?` | `Opened` | 루트 전환 확인이 필요하면 요청 ID를 남기고 `RootSwitchRequired` 반환 |
 | `open_folder` | P02/P11 | OS·대화상자 요청 ID | `requestId`, `allowRootSwitch?` | `{rootName, rootGen, switched}` | 다른 루트로 전환할 때만 문서 세션 정리·감시 교체 |
-| `open_in_root` | P02/P11 | 트리 클릭 | `rel`, `replaceDocId?` | `Opened` | 루트 기준 상대 경로, 현재 루트 안만 허용 |
+| `open_in_root` | P02/P11 | 트리 클릭·배경 복원 | `rel`, `replaceDocId?`, `background?` | `Opened` | 루트 기준 상대 경로, 현재 루트 안만 허용 |
 | `open_link` | P01/P11 | 문서 링크 클릭 | `docId`, `href`, `replaceDocId?` | `Opened` | 현재 문서 기준(선행 `/`는 루트 기준), 현재 루트 안만 허용 |
 | `activate_doc` | P11 | 탭 전환 | `docId`, `render`, `fromText?` | `Activated{docId, version, diskHash, writing, missing, text?, textInfo?, html?, frontmatter?, lineMap?}` | §14.5 |
 | `close_doc` | P11 | 탭 닫기 | `docId` | `()` | 열린 문서 세션과 경로 인덱스를 정리 |
@@ -248,7 +248,7 @@ md-viewer/
 | 이벤트 | 범위 | 페이로드 |
 |---|---|---|
 | `menu://action` | 앱 | Rust 네이티브 메뉴의 동작 ID 문자열. 창 닫기와 종료는 OS 창 닫기 경로를 사용한다(§3.1). |
-| `doc://external-change` | 문서 | `{docId, diskHash, text, version, html, frontmatter, lineMap, changedRanges, textInfo, modifiedAt?}` (디버그 빌드 `emittedAt` 포함). 배경 탭의 `html`·`frontmatter`·`lineMap`·`changedRanges`는 `null`로 보내고 활성화할 때 계산한다. |
+| `doc://external-change` | 문서 | `{docId, diskHash, text, version, html, frontmatter, lineMap, changedRanges, textInfo, modifiedAt?}` (디버그 빌드 `emittedAt` 포함). 배경 탭의 `text`·`html`·`frontmatter`·`lineMap`·`changedRanges`는 `null`로 보내고 활성화할 때 계산한다. |
 | `doc://conflict` | 문서 | 위 `ExternalChange`와 동일 구조 (편집 중·저장 중 외부 변경 시) |
 | `doc://missing` | 문서 | `{docId, message}` (삭제·이름 변경) |
 | `doc://timeline` | 문서 | `{docId, entry, replaced}`, 원문은 포함하지 않음 (§14.1) |
@@ -408,7 +408,7 @@ DocSession (Rust, Inner.docs[docId]의 값) {
 - **목차**: 눈금에 마우스를 올리면 H1~H4 목록을 표시한다. 눈금에 키보드 포커스를 주면 목차 안내가 뜨고 Enter로 목록을 열 수 있다. 목차·앵커 클릭으로 사용자가 이동한 경우에만 도착 제목을 잠깐 강조하고 목차 현재 항목(`aria-current="location"`)을 갱신한다(§5.3).
 
 **편집 모드**
-- 기본은 CodeMirror 6 원문 편집이다. 보기 메뉴에서 원문·미리보기 분할을 선택할 수 있으며, 문서 영역이 좁으면 원문 영역에 전체 폭을 쓴다. 분할 시 우측에 실시간 미리보기(`render_preview`, 입력 후 120ms 디바운스)를 표시한다.
+- 기본은 CodeMirror 6 원문 편집이다. 보기 메뉴에서 원문·미리보기 분할을 선택할 수 있으며, 문서 영역이 좁으면 원문 영역에 전체 폭을 쓴다. 분할 시 우측에 실시간 미리보기(`render_preview`, 입력 후 120ms 디바운스)를 표시한다. 원문 전용 모드에서는 렌더링을 미루고 읽기·분할 전환, 인쇄·내보내기 시 최신 편집본을 반영한다.
 - 원문 영역에는 문서 배경과 고정폭 글꼴을 사용한다. 원문과 줄 번호는 얇은 선으로 구분하고, 편집기 포커스가 있을 때 현재 줄을 옅게 표시한다.
 - 원문 단독 화면은 편집기 줄과 줄바꿈을 캔버스에 축소해 표시한다. 우측 패널의 표시 설정·너비와 클릭·드래그·휠 조작은 뷰어와 공유하며, 조작 시 원문을 스크롤한다. 분할 화면은 미리보기의 미니맵을 표시한다.
 - 탭별 읽기·편집 모드와 편집 상태를 유지한다(§14.5).
@@ -760,7 +760,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 | **P07 편의·배포** | macOS·Windows 기능 및 Windows 릴리스 설치 검증 / 배포 서명·macOS 공증 확인 필요 | ① 네트워크 차단·빈 캐시에서 내장 기능(Mermaid, KaTeX 폰트, highlight.js, CM6) 각각 동작 ② 빠른 열기(`Cmd/Ctrl+K`), 전체 검색(요청 교체·취소 후 이전 `reqId` 결과 0건, 루트 전환 시 인덱스 폐기), 히스토리(뒤로/앞으로, 편집기 `Cmd+[`/`]` 비충돌), 세션 복원(명시 열기 우선), 복수 파일 열기 대기 목록, 상태 바 보강 ③ 뷰어 미니맵과 편집기 동작 확인(§1.2·§3.3) ④ Windows 두 번째 실행 기존 창 열기·미저장 확인(P01 단일 인스턴스 배포본 회귀) ⑤ 설치·제거 후 파일 연결 정리(설정·문서 확인, 실기는 Windows) ⑥ 실행 파일·설치기 크기 실측 기록 ⑦ 서명·공증 설정·안내 문서화(실제 서명·깨끗한 Mac 첫 실행은 인증서 확보 후) |
 | **P08 문서 연결·내보내기** | macOS·Windows 수용 시험 통과 | ① 1,000문서·100MB에서 인덱스 초기 구축 < 10초, 변경 반영 < 1초, 검색·구축 중 UI 응답 유지(취소 가능) ② 시험 문서 집합의 깨진 파일·깨진 앵커(`#h-…`)·루트 밖 링크·백링크·이름 변경 기대 목록 일치 ③ Git 변경 표시(§5.5): 작업 트리 파일 대비 `HEAD`(시스템 `git` CLI, 셸 금지·고정 인자·루트 검증·시간/출력 제한), 추가·수정·삭제 블록을 본문 우측 여백에 표시(P04 좌측 하이라이트와 색·위치 분리), 비저장소/`git` 미설치 시 조용히 숨김, 미추적 파일 "새 파일", 대용량(>2MB)·바이너리 생략 ④ 단일 HTML 내보내기: 앱 종료·오프라인 단독 열기에서 로컬 이미지(data URI)·Mermaid(정화 SVG)·KaTeX(렌더 HTML+CSS/woff2 폰트)·라이트 기본 테마 표시, `<script>`·`mdlocal`·grant·절대 경로 미포함 |
 
-**검색 인덱스 소유**: P07 전체 검색에서 경량 역색인(단어 → 문서·줄)을 도입하고, P08의 백링크와 깨진 링크 검사가 이를 재사용한다. 인덱스는 메모리에 두고, 감시 이벤트로 증분 갱신하며 루트 전환 시 즉시 폐기한다.
+**검색 인덱스 소유**: P07 전체 검색에서 경량 역색인(단어 → 문서·줄)을 도입하고, P08의 백링크와 깨진 링크 검사가 이를 재사용한다. 인덱스는 메모리에 두고, 감시 이벤트로 증분 갱신하며 루트 전환 시 즉시 폐기한다. 같은 루트·세대·숨김 설정의 초기 구축을 공유하고 구축 중 받은 변경 경로를 게시 전에 반영한다.
 
 ---
 

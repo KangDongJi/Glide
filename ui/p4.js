@@ -70,8 +70,7 @@ const P4 = (() => {
       if (historyIdx >= 0 && historyStack[historyIdx]?.rel === state.doc.rel) {
         historyStack[historyIdx].anchor = anchor;
       }
-      saveSession({ anchorKey: state.doc.rel, anchor });
-      Tabs.saveSession();
+      Tabs.saveSession(false, { anchorKey: state.doc.rel, anchor });
     }, 350);
   }
 

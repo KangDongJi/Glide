@@ -61,7 +61,7 @@ impl WritingTracker {
 struct ExternalChange {
     doc_id: u64,
     disk_hash: String,
-    text: String,
+    text: Option<String>,
     version: u64,
     html: Option<String>,
     frontmatter: Option<crate::frontmatter::FrontMatter>,
@@ -494,7 +494,7 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant) ->
         change: ExternalChange {
             doc_id,
             disk_hash: bytes_hash,
-            text: d.text,
+            text: html.is_some().then_some(d.text),
             version,
             html,
             frontmatter,
@@ -645,7 +645,7 @@ mod tests {
         let RecheckOutcome::Changed { conflict:false, change } = outcome else {
             panic!("배경 문서 변경을 반영해야 합니다");
         };
-        assert_eq!(change.text, "# Changed\n");
+        assert!(change.text.is_none());
         assert!(change.html.is_none() && change.line_map.is_none());
         state.0.lock().unwrap().docs.get_mut(&bg).unwrap().edited_rev = 1;
         fs::write(&background, "# Conflict\n").unwrap();
@@ -829,7 +829,7 @@ mod tests {
         writer.join().unwrap();
         match outcome {
             RecheckOutcome::Changed { conflict: false, change } => {
-                assert_eq!(change.text, "# v1 recreated\n");
+                assert_eq!(change.text.as_deref(), Some("# v1 recreated\n"));
             }
             RecheckOutcome::Missing { .. } => panic!("300ms 재시도 창 안의 재생성이 Missing으로 판정됨"),
             _ => panic!("예상하지 못한 재검사 결과"),
@@ -859,7 +859,7 @@ mod tests {
         let (outcome, _) = process_doc_event(&state, Instant::now());
         match outcome {
             RecheckOutcome::Changed { conflict: false, change } => {
-                assert_eq!(change.text, "# moved in\n");
+                assert_eq!(change.text.as_deref(), Some("# moved in\n"));
             }
             _ => panic!("다른 디렉터리에서 rename으로 옮겨온 문서가 반영되지 않음"),
         }
@@ -970,7 +970,7 @@ mod tests {
         match outcome2 {
             RecheckOutcome::Changed { conflict: false, change } => {
                 assert_eq!(change.text_info.encoding, TextEncoding::Cp949);
-                assert_eq!(change.text, "# 한글 CP949\n");
+                assert_eq!(change.text.as_deref(), Some("# 한글 CP949\n"));
             }
             other => panic!("안정된 CP949 교체가 정상 반영되지 않음: {:?}", std::mem::discriminant(&other)),
         }

@@ -285,13 +285,29 @@ impl SearchIndex {
     }
 
     /// 감시 이벤트·저장으로 바뀐 단일 파일(또는 폴더 변경)을 증분 갱신(또는 삭제)한다.
-    pub fn upsert_path(&mut self, root: &Path, root_gen: u64, show_hidden: bool, path: &Path) -> bool {
-        if !self.is_valid_for(root, root_gen, show_hidden) {
-            return false;
+    #[cfg(test)]
+    fn upsert_path(&mut self, root: &Path, root_gen: u64, show_hidden: bool, path: &Path) -> bool {
+        if !self.is_valid_for(root, root_gen, show_hidden) { return false; }
+        self.apply_paths(root, show_hidden, [(path.to_path_buf(), true)])
+    }
+
+    fn apply_paths(&mut self, root: &Path, show_hidden: bool, paths: impl IntoIterator<Item = (PathBuf, bool)>) -> bool {
+        let mut changed = false;
+        let mut parents = HashSet::new();
+        for (path, from_watcher) in paths {
+            changed |= self.update_path(root, show_hidden, &path, from_watcher, &mut parents);
         }
+        for parent in parents {
+            changed |= self.prune_missing_in_dir(root, &parent);
+        }
+        changed
+    }
+
+    fn update_path(&mut self, root: &Path, show_hidden: bool, path: &Path, from_watcher: bool, parents: &mut HashSet<String>) -> bool {
         let Ok(rel) = rel_string(root, path) else { return false };
         if rel.is_empty() {
-            return self.prune_missing_in_dir(root, "");
+            parents.insert(String::new());
+            return false;
         }
 
         // 폴더 삭제·이름 변경으로 하위 문서가 사라진 경우 정리
@@ -315,7 +331,8 @@ impl SearchIndex {
             if crate::tree::is_excluded_with_hidden(root, path, show_hidden) {
                 return false;
             }
-            let mut changed = self.prune_missing_in_dir(root, &rel);
+            parents.insert(rel.clone());
+            let mut changed = false;
             let walker = crate::tree::walk_workspace(path, show_hidden);
             for (scanned, entry) in walker.flatten().enumerate() {
                 if scanned >= crate::tree::MAX_ENTRIES {
@@ -344,8 +361,9 @@ impl SearchIndex {
         self.index_file_at(&rel, path);
         // macOS FSEvents가 rename 시 이전 파일명 이벤트를 지연·생략할 수 있으므로
         // 같은 부모 폴더의 색인된 문서 중 디스크에서 사라진 항목을 함께 정리한다.
-        let parent_rel = rel.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-        self.prune_missing_in_dir(root, parent_rel);
+        if from_watcher {
+            parents.insert(rel.rsplit_once('/').map_or("", |(parent, _)| parent).to_owned());
+        }
         true
     }
 
@@ -1455,9 +1473,18 @@ fn rel_string(root: &Path, path: &Path) -> Result<String, ()> {
     crate::paths::rel_slash(root, path).ok_or(())
 }
 
+struct BuildingIndex {
+    root: PathBuf,
+    generation: u64,
+    show_hidden: bool,
+    paths: HashMap<PathBuf, bool>,
+}
+
 #[derive(Default)]
 pub struct SearchState {
     pub index: Arc<Mutex<SearchIndex>>,
+    build_gate: Mutex<()>,
+    building: Mutex<Option<BuildingIndex>>,
     pub active_req: Arc<AtomicU64>,
     pub active_link_req: Arc<AtomicU64>,
 }
@@ -1467,20 +1494,35 @@ impl SearchState {
     pub fn invalidate(&self) {
         self.active_req.store(0, Ordering::SeqCst);
         self.active_link_req.store(0, Ordering::SeqCst);
+        let mut building = self.building.lock().unwrap();
+        *building = None;
         self.index.lock().unwrap().clear();
     }
 
     /// 감시 이벤트·저장에서 변경된 경로들을 증분 갱신한다. 실제 변경이 있으면 true.
     pub fn on_fs_paths(&self, root: &Path, root_gen: u64, show_hidden: bool, paths: &[PathBuf]) -> bool {
-        let mut idx = self.index.lock().unwrap();
-        if !idx.is_valid_for(root, root_gen, show_hidden) {
+        self.update_paths(root, root_gen, show_hidden, paths, true)
+    }
+
+    pub fn on_saved_path(&self, root: &Path, root_gen: u64, show_hidden: bool, path: &PathBuf) -> bool {
+        self.update_paths(root, root_gen, show_hidden, std::slice::from_ref(path), false)
+    }
+
+    fn update_paths(&self, root: &Path, root_gen: u64, show_hidden: bool, paths: &[PathBuf], from_watcher: bool) -> bool {
+        let mut building = self.building.lock().unwrap();
+        if let Some(job) = building.as_mut().filter(|job|
+            job.root == root && job.generation == root_gen && job.show_hidden == show_hidden
+        ) {
+            for path in paths {
+                *job.paths.entry(path.clone()).or_default() |= from_watcher;
+            }
             return false;
         }
-        let mut changed = false;
-        for p in paths {
-            changed |= idx.upsert_path(root, root_gen, show_hidden, p);
-        }
-        changed
+        let mut idx = self.index.lock().unwrap();
+        drop(building);
+        if !idx.is_valid_for(root, root_gen, show_hidden) { return false; }
+        let unique: HashSet<_> = paths.iter().collect();
+        idx.apply_paths(root, show_hidden, unique.into_iter().map(|p| (p.clone(), from_watcher)))
     }
 }
 
@@ -1493,25 +1535,27 @@ fn ensure_index_built(
     show_hidden: bool,
     is_cancelled: &(impl Fn() -> bool + Sync),
 ) -> bool {
-    if index.lock().unwrap().is_valid_for(root, root_gen, show_hidden) {
-        return true;
+    let search = app.state::<SearchState>();
+    let _gate = search.build_gate.lock().unwrap();
+    let current = || {
+        let state = app.state::<AppState>();
+        let inner = state.0.lock().unwrap();
+        inner.is_current_root(root, root_gen) && inner.show_hidden == show_hidden
+    };
+    if is_cancelled() || !current() { return false; }
+    {
+        let mut building = search.building.lock().unwrap();
+        if index.lock().unwrap().is_valid_for(root, root_gen, show_hidden) { return true; }
+        *building = Some(BuildingIndex {
+            root: root.to_owned(), generation: root_gen, show_hidden, paths: HashMap::new(),
+        });
     }
     let mut fresh = SearchIndex::default();
-    if !fresh.build_cancellable(root, root_gen, show_hidden, is_cancelled) {
-        return false;
-    }
-    if is_cancelled() {
-        return false;
-    }
-    let still_current = app
-        .state::<AppState>()
-        .0
-        .lock()
-        .unwrap()
-        .is_current_root(root, root_gen);
-    if !still_current {
-        return false;
-    }
+    let built = fresh.build_cancellable(root, root_gen, show_hidden, is_cancelled);
+    let mut building = search.building.lock().unwrap();
+    let Some(job) = building.take() else { return false };
+    if !built || is_cancelled() || !current() { return false; }
+    fresh.apply_paths(root, show_hidden, job.paths);
     *index.lock().unwrap() = fresh;
     true
 }
@@ -1886,6 +1930,30 @@ mod tests {
         assert_eq!(bl_renamed[0].line, 3);
         let (broken_clean, _) = idx.check_broken_links(|| false);
         assert!(broken_clean.is_empty(), "갱신 후 깨진 링크 0건이어야 함: {broken_clean:?}");
+    }
+
+    #[test]
+    fn changes_during_build_replay_latest_disk_and_reconcile_renames() {
+        let ws = TempWs::new();
+        let old = ws.0.join("old.md");
+        let new = ws.0.join("new.md");
+        fs::write(&old, "before").unwrap();
+        let state = SearchState::default();
+        *state.building.lock().unwrap() = Some(BuildingIndex {
+            root: ws.0.clone(), generation: 1, show_hidden: false, paths: HashMap::new(),
+        });
+        let mut fresh = SearchIndex::default();
+        fresh.build(&ws.0, 1, false);
+        fs::rename(old, &new).unwrap();
+        state.on_fs_paths(&ws.0, 1, false, std::slice::from_ref(&new));
+        fs::write(&new, "after").unwrap();
+        state.on_saved_path(&ws.0, 1, false, &new);
+        let job = state.building.lock().unwrap().take().unwrap();
+        assert_eq!(job.paths.len(), 1);
+        fresh.apply_paths(&ws.0, false, job.paths);
+        assert_eq!(fresh.doc_count(), 1);
+        assert!(fresh.search("before", 5, || false).0.is_empty());
+        assert_eq!(fresh.search("after", 5, || false).0.len(), 1);
     }
 
     #[test]

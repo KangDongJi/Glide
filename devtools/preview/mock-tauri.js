@@ -125,7 +125,7 @@
     return workspace;
   }
 
-  function loaded(rel, replaceDocId) {
+  function loaded(rel, replaceDocId, background = false) {
     const existing = [...tabs.values()].find(tab => tab.disk.rel === rel);
     if (existing) return {docId:existing.disk.docId, alreadyOpen:true};
     const replacedDocId = tabs.has(replaceDocId) ? replaceDocId : null;
@@ -145,8 +145,8 @@
     history = [];
     record('open');
     tabs.set(docId, {disk, history, version:docVersion});
-    activeId = docId;
-    return { ...disk };
+    if (!background) activeId = docId;
+    return background ? { ...disk, html:null, frontmatter:null } : { ...disk };
   }
 
   async function invoke(cmd, args = {}) {
@@ -200,7 +200,7 @@
         return { rootName: snapshot.rootName, rootGen: snapshot.rootGen, switched };
       }
       case 'open_in_root':
-        return loaded(args.rel, args.replaceDocId);
+        return loaded(args.rel, args.replaceDocId, args.background);
       case 'open_link': {
         const href = String(args.href || '');
         const base = href.startsWith('/') ? [] : current.split('/').slice(0, -1);

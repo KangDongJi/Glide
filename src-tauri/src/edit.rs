@@ -269,7 +269,7 @@ fn save_one(app: &AppHandle, doc_id: u64, job: &SaveJob) -> save::Result<Saved> 
 }
 
 pub(crate) fn update_links(app: &AppHandle, root: &std::path::Path, root_gen: u64, show_hidden: bool, path: PathBuf) {
-    if app.state::<crate::search::SearchState>().on_fs_paths(root, root_gen, show_hidden, &[path]) {
+    if app.state::<crate::search::SearchState>().on_saved_path(root, root_gen, show_hidden, &path) {
         let _ = tauri::Emitter::emit_to(app, "main", "workspace://links-updated", serde_json::json!({}));
     }
 }

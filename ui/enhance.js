@@ -473,26 +473,43 @@ const Enhance = (() => {
   }
 
   /* ---------- 5. 변경 내역 하이라이트·이전/다음 변경점 (SPEC §5.5) ---------- */
+  // 정렬된 변경 구간에서 현재 블록과 겹칠 수 있는 첫 구간만 확인한다.
+  // 각주처럼 DOM 순서가 원문 줄 순서와 다른 블록은 이진 탐색으로 재배치한다.
+  function rangeMatcher(ranges) {
+    let cursor = 0, previousStart = 0;
+    return ({start, end}) => {
+      if (start < previousStart) {
+        let lo = 0, hi = ranges.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1;
+          if (ranges[mid].end < start) lo = mid + 1;
+          else hi = mid;
+        }
+        cursor = lo;
+      }
+      previousStart = start;
+      while (cursor < ranges.length && ranges[cursor].end < start) cursor++;
+      return cursor < ranges.length && ranges[cursor].start <= end;
+    };
+  }
+
   function applyChangedRanges(root, ranges) {
     changedBlocks = [];
     diffIdx = -1;
-    const list = Array.isArray(ranges) ? ranges : [];
-    if (list.length > 0) {
+    const added = [], modified = [];
+    for (const change of ranges || []) {
+      const target = change.kind === 'mod' ? modified : added;
+      target.push({start:change.start, end:change.start + Math.max(1, change.len) - 1});
+    }
+    if (added.length || modified.length) {
+      const isAdded = rangeMatcher(added), isModified = rangeMatcher(modified);
       for (const el of root.children) {
-        const r = parseRange(el);
-        if (!r) continue;
-        let hitKind = null;
-        for (const ch of list) {
-          const cs = ch.start;
-          const ce = ch.start + Math.max(1, ch.len) - 1;
-          if (r.start <= ce && r.end >= cs) {
-            hitKind = hitKind === 'mod' || ch.kind === 'mod' ? 'mod' : 'add';
-          }
-        }
-        if (hitKind) {
-          el.classList.add(hitKind === 'add' ? 'chg-add' : 'chg-mod');
-          changedBlocks.push(el);
-        }
+        const range = parseRange(el);
+        if (!range) continue;
+        if (isModified(range)) el.classList.add('chg-mod');
+        else if (isAdded(range)) el.classList.add('chg-add');
+        else continue;
+        changedBlocks.push(el);
       }
     }
     syncDiffUi();
@@ -1302,6 +1319,7 @@ const Enhance = (() => {
     tableToTsv,
     tableToMarkdown,
     sectionMarkdown,
+    parseRange, rangeMatcher,
     getMinimapMetrics: computeMinimapMetrics,
     changedCount: () => changedBlocks.length,
   };
