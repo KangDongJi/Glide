@@ -1,6 +1,6 @@
 /* 변경 기록과 읽기 모드 체크박스 (SPEC §14.1, §14.2). */
 .mdv-timeline-list{display:grid;gap:4px}
-.mdv-timeline-empty{margin:4px;font-size:.82rem;color:var(--muted)}
+.mdv-timeline-empty{margin:4px;font-size:var(--fs-md);color:var(--muted)}
 .mdv-timeline-item{
   display:flex;justify-content:space-between;align-items:center;gap:6px;
   width:100%;text-align:left;padding:7px 6px;color:var(--text);
@@ -8,8 +8,8 @@
 }
 .mdv-timeline-item:hover,.mdv-timeline-item[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent-line)}
 .mdv-timeline-summary{display:grid;min-width:0;gap:3px}
-.mdv-timeline-summary time{font-size:.74rem;white-space:nowrap}
-.mdv-timeline-source{color:var(--text-2);font-size:.74rem}
+.mdv-timeline-summary time{font-size:var(--fs-sm);white-space:nowrap}
+.mdv-timeline-source{color:var(--text-2);font-size:var(--fs-sm)}
 .mdv-timeline-counts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 5px;font: .73rem var(--mono)}
 .mdv-timeline-added{color:var(--git-add)}
 .mdv-timeline-removed{color:var(--git-del)}
@@ -20,7 +20,7 @@
 }
 .mdv-timeline-action{
   color:var(--text);background:var(--shell-elev);border:1px solid var(--border-strong);border-radius:6px;
-  padding:5px 8px;font-size:.8rem;cursor:pointer
+  padding:5px 8px;font-size:var(--fs-md);cursor:pointer
 }
 .mdv-timeline-action:disabled{color:var(--muted);cursor:default}
 #timelinePane > .mdv-timeline-action{width:100%;margin-top:8px}
@@ -36,7 +36,7 @@
 .mdv-task-undo{
   position:fixed;z-index:15;right:12px;bottom:42px;display:flex;align-items:center;gap:10px;
   padding:8px;border:1px solid var(--border-strong);border-radius:7px;background:var(--shell-elev);
-  color:var(--text);box-shadow:var(--shadow-sm);font-size:.82rem
+  color:var(--text);box-shadow:var(--shadow-sm);font-size:var(--fs-md)
 }
 .mdv-task-undo[hidden]{display:none}
 @media print{.mdv-task-undo{display:none}}
