@@ -508,12 +508,39 @@ function closeAppWindow() {
   T.window.getCurrentWindow().close().catch((error) => setStatus(errText(error)));
 }
 
+function syncToolbarLayout() {
+  const width = $('#layout').classList.contains('compact-side') ? 0 : $('#sidebar').offsetWidth;
+  const macInset = state.platform === 'macos' && !document.documentElement.classList.contains('macos-fullscreen')
+    ? (innerWidth <= 600 ? 82 : 77)
+    : 0;
+  const navWidth = Math.max((innerWidth <= 600 ? 73 : 152) + macInset, width);
+  const toolbar = $('.toolbar');
+  toolbar.style.setProperty('--nav-width', navWidth + 'px');
+  toolbar.classList.toggle('compact-search', toolbar.clientWidth - navWidth <= 700);
+  toolbar.classList.toggle('icon-search', toolbar.clientWidth - navWidth <= 400);
+  const half = Math.min(520, innerWidth - 16) / 2;
+  const trigger = $('#btnWorkspaceSearch').getBoundingClientRect();
+  const center = Math.min(innerWidth - half - 8, Math.max(half + 8, trigger.left + half));
+  $('#workspaceSearchDialog').style.setProperty('--search-center', `${center}px`);
+}
+
 function initWindowControls() {
+  document.documentElement.dataset.platform = state.platform;
+  const win = T.window.getCurrentWindow();
+  if (state.platform === 'macos') {
+    const syncFullscreen = async () => {
+      const fullscreen = await win.isFullscreen();
+      document.documentElement.classList.toggle('macos-fullscreen', !!fullscreen);
+      syncToolbarLayout();
+    };
+    win.onResized(() => syncFullscreen().catch(() => {})).catch(() => {});
+    syncFullscreen().catch(() => syncToolbarLayout());
+    return;
+  }
   if (state.platform !== 'windows') return;
-  const window = T.window.getCurrentWindow();
   const maximize = $('#btnMaximize');
   const update = async () => {
-    const maximized = await window.isMaximized();
+    const maximized = await win.isMaximized();
     const label = maximized ? '창 복원' : '창 최대화';
     maximize.title = label;
     maximize.setAttribute('aria-label', label);
@@ -521,10 +548,10 @@ function initWindowControls() {
   };
   const report = (error) => setStatus(errText(error));
   $('#windowControls').hidden = false;
-  $('#btnMinimize').onclick = () => window.minimize().catch(report);
-  maximize.onclick = () => window.toggleMaximize().then(update).catch(report);
+  $('#btnMinimize').onclick = () => win.minimize().catch(report);
+  maximize.onclick = () => win.toggleMaximize().then(update).catch(report);
   $('#btnWindowClose').onclick = closeAppWindow;
-  window.onResized(() => update().catch(report)).catch(report);
+  win.onResized(() => update().catch(report)).catch(report);
   update().catch(report);
 }
 
@@ -676,7 +703,7 @@ function showActiveDoc(d, opts = {}) {
       if (blk) {
         Viewer.scrollToBlock(blk, 0.15);
         blk.classList.add('heading-arrived');
-        setTimeout(() => blk.classList.remove('heading-arrived'), 1600);
+        setTimeout(() => blk.classList.remove('heading-arrived'), 1200);
       } else {
         $('#content').scrollTop = 0;
       }
@@ -1019,18 +1046,7 @@ function errText(err) { return err && err.message ? err.message : String(err); }
   document.addEventListener('pointerdown', (event) => {
     if (!$('#linksPane').hidden && !event.target.closest('#linksPane, #btnLinks')) setLinksOpen(false);
   });
-  const toolbarObserver = new ResizeObserver(() => {
-    const width = $('#layout').classList.contains('compact-side') ? 0 : $('#sidebar').offsetWidth;
-    const navWidth = Math.max(innerWidth <= 600 ? 73 : 152, width);
-    const toolbar = $('.toolbar');
-    toolbar.style.setProperty('--nav-width', navWidth + 'px');
-    toolbar.classList.toggle('compact-search', toolbar.clientWidth - navWidth <= 700);
-    toolbar.classList.toggle('icon-search', toolbar.clientWidth - navWidth <= 400);
-    const half = Math.min(520, innerWidth - 16) / 2;
-    const trigger = $('#btnWorkspaceSearch').getBoundingClientRect();
-    const center = Math.min(innerWidth - half - 8, Math.max(half + 8, trigger.left + half));
-    $('#workspaceSearchDialog').style.setProperty('--search-center', `${center}px`);
-  });
+  const toolbarObserver = new ResizeObserver(syncToolbarLayout);
   toolbarObserver.observe($('#sidebar'));
   toolbarObserver.observe($('#btnWorkspaceSearch'));
   toolbarObserver.observe($('#layout'));

@@ -449,6 +449,7 @@
     close: async () => {},
     minimize: async () => {},
     isMaximized: async () => maximized,
+    isFullscreen: async () => false,
     toggleMaximize: async () => { maximized = !maximized; },
   };
   window.__TAURI__ = { core: { invoke }, event: { listen }, window: { getCurrentWindow: () => win } };

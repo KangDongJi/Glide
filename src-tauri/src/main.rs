@@ -136,7 +136,13 @@ fn main() {
                 .build()?;
             #[cfg(windows)]
             window.hide_menu()?;
-            #[cfg(not(windows))]
+            #[cfg(target_os = "macos")]
+            wb.title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                // 44px 상단 툴바의 세로 중심(22px)과 좌상단 대칭 여백(15px)에 신호등 버튼 배치 (SPEC §3.1)
+                .traffic_light_position(tauri::LogicalPosition::new(15.0, 24.0))
+                .build()?;
+            #[cfg(all(not(windows), not(target_os = "macos")))]
             wb.build()?;
             open_queue::push_args(app.handle(), std::env::args(), None);
             Ok(())

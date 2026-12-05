@@ -39,6 +39,7 @@
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2z"/></symbol>
   <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="M3 18V7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v1"/><path d="M3 18l2.6-6.5A2 2 0 0 1 7.5 10H21a1 1 0 0 1 .9 1.4L19.3 17.8A2 2 0 0 1 17.4 19H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l4-4a4 4 0 0 0-5.7-5.7l-2 2m2 4a4 4 0 0 0-5.7 0l-4 4a4 4 0 0 0 5.7 5.7l2-2"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.6-6 9.5-6 9.5 6 9.5 6-3.6 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.5"/></symbol>
@@ -73,8 +74,8 @@
       <div id="appMenu" class="app-menu" role="menu" aria-labelledby="btnMenu" hidden></div>
     </div>
     <button id="btnSidebar" class="icon-btn" data-shortcut="\" title="사이드바" aria-label="사이드바" aria-expanded="true" aria-controls="sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
-    <button id="btnBack" class="icon-btn" title="뒤로 (Alt+←)" aria-label="뒤로" disabled><svg aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
-    <button id="btnForward" class="icon-btn" title="앞으로 (Alt+→)" aria-label="앞으로" disabled><svg aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
+    <button id="btnBack" class="icon-btn" title="뒤로 (Alt+←)" aria-label="뒤로" disabled><svg aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+    <button id="btnForward" class="icon-btn" title="앞으로 (Alt+→)" aria-label="앞으로" disabled><svg aria-hidden="true"><use href="#i-chevron"/></svg></button>
     </div>
     <button type="button" id="btnWorkspaceSearch" class="search-launcher" data-shortcut="K" title="파일, 문서 검색" aria-label="파일, 문서 검색" aria-expanded="false" aria-controls="workspaceSearchDialog">
       <svg aria-hidden="true"><use href="#i-search"/></svg><span>파일, 문서 검색</span><kbd id="workspaceSearchShortcut" aria-hidden="true"></kbd>

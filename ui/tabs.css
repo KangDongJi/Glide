@@ -35,20 +35,23 @@
 #tabZone{grid-area:tabs;display:flex;align-items:center;gap:3px;min-width:0;min-height:42px;padding:2px 10px;background:var(--tab-bg);border-bottom:1px solid var(--tab-border)}
 .doc-tabs{display:flex;flex:1 1 auto;align-items:center;gap:3px;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding:2px}
 .doc-tabs::-webkit-scrollbar{display:none}
-.doc-tab{position:relative;display:flex;flex:0 1 auto;align-items:center;min-width:90px;max-width:208px;height:34px;border-radius:5px;user-select:none}
+.doc-tab{position:relative;display:flex;flex:0 1 auto;align-items:center;min-width:90px;max-width:208px;height:34px;border-radius:5px;user-select:none;transition:background .12s}
 .doc-tab:is(:hover,:focus-within){background:var(--tab-hover)}
 .doc-tab:has([aria-selected="true"]){background:var(--tab-selected)}
-.tab-label{display:flex;align-items:center;gap:6px;align-self:stretch;min-width:0;flex:1;padding:0 3px 0 10px;border:0;border-radius:5px;text-align:left;font-size:var(--fs-md);color:var(--tab-muted)}
+.tab-label{display:flex;align-items:center;gap:6px;align-self:stretch;min-width:0;flex:1;padding:0 3px 0 10px;border:0;border-radius:5px;background:transparent;text-align:left;font-size:var(--fs-md);color:var(--tab-muted)}
+.tab-label:hover:not(:disabled){background:transparent;color:var(--tab-text)}
+.doc-tab:is(:hover,:focus-within) .tab-label{color:var(--tab-text)}
 .tab-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tab-label[aria-selected="true"]{color:var(--tab-text);font-weight:650}
 .tab-label.missing .tab-title{text-decoration:line-through}
 .tab-label:focus-visible{outline:2px solid var(--tab-accent);outline-offset:-3px}
 .tab-dot{flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:var(--tab-accent)}
-.tab-close.icon-btn{flex:0 0 24px;width:24px;min-width:24px;height:24px;min-height:24px;margin:0 3px 0 1px;border-radius:5px;color:var(--tab-muted);visibility:hidden}
+.tab-close.icon-btn{flex:0 0 24px;width:24px;min-width:24px;height:24px;min-height:24px;margin:0 3px 0 1px;border-radius:5px;background:transparent;color:var(--tab-muted);visibility:hidden}
 .doc-tab:is(:hover,:focus-within,:has([aria-selected="true"])) .tab-close{visibility:visible}
-.tab-close.icon-btn:hover{color:var(--tab-accent)}
+.tab-close.icon-btn:hover:not(:disabled){background:color-mix(in srgb,var(--tab-text) 10%,transparent);color:var(--tab-text)}
 .tab-close svg{width:13px;height:13px;stroke-width:1.65}
 #openTabsButton{flex:0 0 28px;width:28px;height:31px;margin-inline-start:auto;border-radius:5px;color:var(--tab-muted)}
+#openTabsButton:hover:not(:disabled),#openTabsButton[aria-expanded="true"]{background:var(--tab-selected);color:var(--tab-text)}
 #openTabsButton svg{width:14px;height:14px;stroke-width:1.65;transform:rotate(90deg)}
 #openTabsMenu{width:min(264px,calc(100vw - 18px));min-width:0;max-height:min(72dvh,530px);gap:0;padding:5px;border:0;background:var(--tab-menu-bg);overscroll-behavior:contain}
 #openTabsMenu .app-menu-item{gap:7px;min-height:31px;padding:5px 9px;border-radius:5px;font-size:var(--fs-md);color:var(--tab-text)}
