@@ -1,4 +1,4 @@
-// P4 편의 기능: 빠른 열기(Cmd/Ctrl+K), 전체 검색(Cmd/Ctrl+Shift+F + 역색인 스트리밍/취소),
+// P4 편의 기능: 파일·문서 통합 검색과 역색인 스트리밍·취소,
 // 문서 이동 히스토리(뒤로/앞으로), 복수 파일 열기 대기 목록, 세션 복원, 상태 바 보강 (SPEC §3.4, §7, §8).
 'use strict';
 
@@ -13,8 +13,7 @@ const P4 = (() => {
   let activeSearchReq = 0;
   let searchHits = [];
   let searchDoneState = null;
-  let quickItems = [];
-  let searchScope = 'file';
+  let resultPaths = new Set();
   let wsTimer = null;
   let anchorSaveTimer = null;
   let lastRootName = '';
@@ -156,6 +155,12 @@ const P4 = (() => {
     }
   }
 
+  async function removeRecentFolder(id) {
+    await invoke('session_remove_recent_folder', { id });
+    sessionView.recent = sessionView.recent.filter((entry) => !entry.folder || entry.id !== id);
+    refreshSessionRecent();
+  }
+
   /* ---------- 3. 문서 이동 히스토리 (SPEC §7, §8.2) ---------- */
   function updateHistoryButtons() {
     const backBtn = $('#btnBack');
@@ -171,7 +176,8 @@ const P4 = (() => {
       updateHistoryButtons();
     }
     lastRootGen = rootGen;
-    if (rootName) lastRootName = rootName;
+    lastRootName = rootName || '';
+    if ($('#workspaceSearchDialog').open) updateSearch();
   }
 
   function recordDocVisit(doc, opts = {}) {
@@ -273,52 +279,10 @@ const P4 = (() => {
     renderOpenQueue();
   }
 
-  /* ---------- 5. 빠른 열기 (Cmd/Ctrl+K, SPEC §7, §10 P4) ---------- */
-  function fuzzyScore(text, query) {
-    if (!query) return 1;
-    const t = String(text || '').toLowerCase();
-    const q = query.toLowerCase();
-    if (t === q) return 100;
-    if (t.startsWith(q)) return 80;
-    const idx = t.indexOf(q);
-    if (idx >= 0) return 60 - Math.min(30, idx);
-    // 순서 일치(간이 퍼지)
-    let ti = 0;
-    for (let qi = 0; qi < q.length; qi++) {
-      const found = t.indexOf(q[qi], ti);
-      if (found < 0) return 0;
-      ti = found + 1;
-    }
-    return 20;
-  }
-
-  function buildQuickItems(query) {
-    const q = (query || '').trim();
-    const files = typeof DocTree !== 'undefined' && DocTree.allFiles ? DocTree.allFiles() : [];
-    const items = [];
-    const recent = sessionView.recent.filter((item) => !item.folder);
-    if (!q || !files.length) {
-      for (const item of recent.filter((r) => !q || fuzzyScore(r.name, q) > 0).slice(0, 8)) {
-        items.push({ kind: 'recent', id: item.id, title: item.name, subtitle: '', score: 0 });
-      }
-    }
-
-    for (const f of files) {
-      const s = Math.max(fuzzyScore(f.name, q), fuzzyScore(f.title || '', q), fuzzyScore(f.rel, q));
-      if (!q || s > 0) {
-        items.push({
-          kind: 'workspace',
-          rel: f.rel,
-          title: f.name,
-          subtitle: f.rel,
-          status: f.status || '',
-          score: s + (state.doc?.rel === f.rel ? 5 : 0),
-        });
-      }
-    }
-
-    if (q) items.sort((a, b) => b.score - a.score || a.subtitle.localeCompare(b.subtitle));
-    return items.slice(0, 60);
+  /* ---------- 5. 파일·문서 검색 (SPEC §3.4) ---------- */
+  function filenameResults(query) {
+    const normalized = query.toLowerCase();
+    return DocTree.allFiles().filter((file) => file.name.toLowerCase().includes(normalized));
   }
 
   function activeResult(input) {
@@ -347,98 +311,97 @@ const P4 = (() => {
     selectResult(input, rows[next]);
   }
 
-  function renderQuickOpenList(keepSelection = false, recentOnly = false) {
-    const input = $('#wsSearchInput');
-    const list = $('#wsSearchList');
-    const previousRow = activeResult(input);
-    const previous = keepSelection && previousRow ? quickItems[Number(previousRow.dataset.index)] : null;
-    const query = input.value.trim();
-    const items = buildQuickItems(query);
-    quickItems = recentOnly ? items.filter((item) => item.kind === 'recent') : items;
-    selectResult(input, null);
-    list.replaceChildren();
-    input.setAttribute('aria-expanded', String(quickItems.length > 0));
-    if (!query) {
-      const title = document.createElement('div');
-      title.className = 'search-list-title';
-      title.setAttribute('role', 'presentation');
-      title.textContent = '최근 문서';
-      list.appendChild(title);
+  function makeResult(title, rel, action, filenameQuery = '') {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'qo-row';
+    row.tabIndex = -1;
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', 'false');
+    row.title = rel || title;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const icon = document.createElementNS(svg.namespaceURI, 'use');
+    svg.setAttribute('aria-hidden', 'true');
+    icon.setAttribute('href', '#i-file');
+    svg.append(icon);
+    const copy = document.createElement('span');
+    copy.className = 'qo-copy';
+    const main = document.createElement('span');
+    main.className = 'qo-title';
+    const match = filenameQuery ? title.toLowerCase().indexOf(filenameQuery.toLowerCase()) : -1;
+    if (match < 0) main.textContent = title;
+    else {
+      const mark = document.createElement('mark');
+      const end = match + filenameQuery.length;
+      mark.textContent = title.slice(match, end);
+      main.append(title.slice(0, match), mark, title.slice(end));
     }
-    if (!quickItems.length || (!query && quickItems[0].kind !== 'recent')) {
+    copy.append(main);
+    const folder = rel.slice(0, Math.max(0, rel.lastIndexOf('/')));
+    if (folder) {
+      const path = document.createElement('small');
+      path.className = 'qo-sub';
+      path.textContent = folder;
+      copy.append(path);
+    }
+    row.append(svg, copy);
+    row.onclick = () => {
+      closeWorkspaceSearch(true);
+      action();
+    };
+    return row;
+  }
+
+  function appendResult(row) {
+    const list = $('#wsSearchList');
+    const input = $('#wsSearchInput');
+    row.id = `search-option-${list.childElementCount}`;
+    list.append(row);
+    input.setAttribute('aria-expanded', String($('#workspaceSearchDialog').open));
+  }
+
+  function renderRecents() {
+    const input = $('#wsSearchInput');
+    const previous = activeResult(input)?.dataset.recentId;
+    selectResult(input, null);
+    const list = $('#wsSearchList');
+    list.replaceChildren();
+    input.setAttribute('aria-expanded', 'false');
+    const title = document.createElement('div');
+    title.className = 'search-list-title';
+    title.setAttribute('role', 'presentation');
+    title.textContent = '최근 문서';
+    list.append(title);
+    const recent = sessionView.recent.filter((item) => !item.folder).slice(0, 8);
+    if (!recent.length) {
       const empty = document.createElement('div');
       empty.className = 'modal-empty muted';
-      empty.textContent = query ? '일치하는 문서가 없습니다' : '최근 열어본 문서가 없습니다';
-      list.appendChild(empty);
+      empty.textContent = '최근 열어본 문서가 없습니다';
+      list.append(empty);
     }
-    quickItems.forEach((it, idx) => {
-      if (!query && it.kind === 'workspace' && quickItems[idx - 1]?.kind !== 'workspace') {
-        const title = document.createElement('div');
-        title.className = 'search-list-title';
-        title.setAttribute('role', 'presentation');
-        title.textContent = '작업 폴더 문서';
-        list.appendChild(title);
-      }
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = 'qo-row';
-      row.id = `quick-option-${idx}`;
-      row.dataset.index = String(idx);
-      row.tabIndex = -1;
-      row.setAttribute('role', 'option');
-      row.setAttribute('aria-selected', 'false');
-      const main = document.createElement('span');
-      main.className = 'qo-title';
-      main.textContent = it.title;
-      const sub = document.createElement('span');
-      sub.className = 'qo-sub';
-      sub.textContent = it.subtitle.includes('/') ? it.subtitle.slice(0, it.subtitle.lastIndexOf('/')) : '';
-      row.title = it.subtitle || it.title;
-      row.append(main, sub);
-      row.onclick = () => selectQuickItem(it);
-      list.appendChild(row);
-    });
-    const index = previous ? quickItems.findIndex((item) => item.kind === previous.kind &&
-      item.rel === previous.rel && item.id === previous.id) : 0;
-    selectResult(input, list.querySelectorAll('[role="option"]')[Math.max(0, index)]);
-  }
-
-  async function selectQuickItem(it) {
-    closeWorkspaceSearch();
-    if (!it) return;
-    if (it.kind === 'workspace') {
-      await hooks.openInRoot(it.rel);
-    } else if (it.kind === 'recent') {
-      await openRecent(it.id);
+    for (const item of recent) {
+      const row = makeResult(item.name, '', () => openRecent(item.id));
+      row.dataset.recentId = item.id;
+      appendResult(row);
+      if (item.id === previous) selectResult(input, row);
     }
   }
 
-  function openQuickOpen() {
-    openSearch('file');
-  }
-
-  function openWorkspaceSearch() {
-    openSearch('workspace');
-  }
-
-  function openSearch(scope = searchScope) {
+  function openSearch() {
     const dlg = $('#workspaceSearchDialog');
     const input = $('#wsSearchInput');
     Editing.closeFind(false);
     if (!dlg.open) dlg.show();
     $('#btnWorkspaceSearch').setAttribute('aria-expanded', 'true');
-    const radio = $('#wsSearchScopes').querySelector(`input[value="${scope}"]`);
-    radio.checked = true;
-    searchScope = scope;
     updateSearch();
     input.focus();
     input.select();
     refreshSessionRecent().then(() => {
-      if (dlg.open && (searchScope === 'file' || !input.value.trim())) renderQuickOpenList(true, searchScope === 'workspace');
+      if (dlg.open && !input.value.trim()) renderRecents();
     });
   }
 
-  function closeWorkspaceSearch() {
+  function closeWorkspaceSearch(restoreFocus = false) {
     const dlg = $('#workspaceSearchDialog');
     if (!dlg.open) return;
     dlg.close();
@@ -447,6 +410,7 @@ const P4 = (() => {
     clearTimeout(wsTimer);
     selectResult($('#wsSearchInput'), null);
     $('#wsSearchInput').setAttribute('aria-expanded', 'false');
+    if (restoreFocus) $('#btnWorkspaceSearch').focus();
   }
 
   function stopSearchRequest() {
@@ -459,19 +423,20 @@ const P4 = (() => {
   function updateSearch() {
     const input = $('#wsSearchInput');
     const query = input.value.trim();
-    const workspace = searchScope === 'workspace';
     stopSearchRequest();
-    input.placeholder = workspace ? '폴더 내 문서 내용' : '파일명 또는 제목';
-    $('#wsSearchRoot').textContent = lastRootName;
+    $('#wsSearchRoot').textContent = lastRootName || '작업 폴더 없음';
+    $('#wsSearchRoot').title = lastRootName;
     $('#wsSearchClear').hidden = !input.value;
-    $('#wsSearchProgress').hidden = !workspace || !query;
-    if (workspace && query) {
-      renderSearchResults(query, true);
+    $('#wsSearchProgress').hidden = !query;
+    if (query) {
+      renderFilenameResults(query);
       wsTimer = setTimeout(() => startWorkspaceSearch(query), 160);
-    } else renderQuickOpenList(false, workspace);
+    } else {
+      renderRecents();
+    }
   }
 
-  /* ---------- 6. 전체 검색 (Cmd/Ctrl+Shift+F, 스트리밍·취소, SPEC §3.4) ---------- */
+  /* ---------- 6. 본문 검색 스트리밍·취소 (SPEC §3.4) ---------- */
   function startWorkspaceSearch(query) {
     stopSearchRequest();
     const q = String(query || '').trim();
@@ -480,10 +445,9 @@ const P4 = (() => {
     searchHits = [];
     searchDoneState = null;
     $('#wsSearchProgress').hidden = !q;
-    renderSearchResults(q, true);
+    renderFilenameResults(q);
     if (!q) {
       searchDoneState = { reqId, total: 0, truncated: false, cancelled: false };
-      renderSearchResults(q, false);
       return reqId;
     }
     invoke('search_workspace', { reqId, query: q }).catch((e) => {
@@ -496,7 +460,6 @@ const P4 = (() => {
 
   function cancelWorkspaceSearch() {
     stopSearchRequest();
-    activeSearchReq = ++searchReqSeq; // 이전 reqId의 남은 이벤트 즉시 폐기
     const st = $('#wsSearchStatus');
     if (st) st.textContent = '검색을 취소했습니다';
     const cancelBtn = $('#wsSearchCancel');
@@ -510,78 +473,56 @@ const P4 = (() => {
     for (const h of hits) searchHits.push(h);
     appendSearchHits(hits);
     const st = $('#wsSearchStatus');
-    if (st) st.textContent = `검색 중… ${searchHits.length}건`;
+    if (st) st.textContent = `검색 중… ${resultPaths.size}개`;
   }
 
   function onSearchDone(done) {
     if (!done || done.reqId !== activeSearchReq) return;
     searchDoneState = done;
-    const cancelBtn = $('#wsSearchCancel');
-    if (cancelBtn) cancelBtn.hidden = true;
-    const st = $('#wsSearchStatus');
-    if (st) {
-      if (done.cancelled) st.textContent = `취소됨 (${done.total}건)`;
-      else if (done.total === 0) st.textContent = '일치하는 결과가 없습니다';
-      else st.textContent = done.truncated ? `${done.total}건 이상 (일부만 표시)` : `${done.total}건`;
-    }
+    $('#wsSearchCancel').hidden = true;
+    const count = resultPaths.size;
+    $('#wsSearchStatus').textContent = done.cancelled ? `취소됨 (${count}개)` :
+      done.truncated ? `${count}개 (일부만 표시)` :
+        count ? `${count}개` : '일치하는 결과가 없습니다';
   }
 
-  function renderSearchResults(q, searching) {
-    const list = $('#wsSearchList');
-    const st = $('#wsSearchStatus');
-    const cancelBtn = $('#wsSearchCancel');
-    selectResult($('#wsSearchInput'), null);
-    $('#wsSearchInput').setAttribute('aria-expanded', 'false');
-    if (list) list.replaceChildren();
-    if (st) st.textContent = searching && q ? '검색 중…' : '검색어를 입력하세요';
-    if (cancelBtn) cancelBtn.hidden = !(searching && q);
+  function renderFilenameResults(query) {
+    const input = $('#wsSearchInput');
+    const oldRow = activeResult(input);
+    const selectedPath = oldRow?.dataset.rel;
+    selectResult(input, null);
+    input.setAttribute('aria-expanded', 'false');
+    $('#wsSearchList').replaceChildren();
+    const files = query ? filenameResults(query) : [];
+    resultPaths = new Set(files.map((file) => file.rel));
+    for (const file of files) {
+      const row = makeResult(file.name, file.rel, () => hooks.openInRoot(file.rel), query);
+      row.dataset.rel = file.rel;
+      appendResult(row);
+      if (file.rel === selectedPath) selectResult(input, row);
+    }
+    $('#wsSearchStatus').textContent = files.length ? `검색 중… ${files.length}개` : '검색 중…';
+    $('#wsSearchCancel').hidden = false;
   }
 
   function appendSearchHits(hits) {
-    const list = $('#wsSearchList');
-    if (!list) return;
-    const frag = document.createDocumentFragment();
-    for (const h of hits) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'ws-hit';
-      btn.id = `search-option-${list.childElementCount + frag.childElementCount}`;
-      btn.tabIndex = -1;
-      btn.setAttribute('role', 'option');
-      btn.setAttribute('aria-selected', 'false');
-
-      const head = document.createElement('div');
-      head.className = 'ws-hit-head';
-      const relSpan = document.createElement('span');
-      relSpan.className = 'ws-hit-rel';
-      relSpan.textContent = h.rel;
-      const lnSpan = document.createElement('span');
-      lnSpan.className = 'ws-hit-line';
-      lnSpan.textContent = `L${h.line}`;
-      head.append(relSpan, lnSpan);
-
-      const prev = document.createElement('div');
-      prev.className = 'ws-hit-prev';
-      const chars = Array.from(h.preview || '');
-      const c0 = Math.max(0, Math.min(chars.length, h.col || 0));
-      const c1 = Math.max(c0, Math.min(chars.length, c0 + (h.matchLen || 0)));
-      if (c0 > 0) prev.appendChild(document.createTextNode(chars.slice(0, c0).join('')));
-      if (c1 > c0) {
-        const mk = document.createElement('mark');
-        mk.textContent = chars.slice(c0, c1).join('');
-        prev.appendChild(mk);
-      }
-      if (c1 < chars.length) prev.appendChild(document.createTextNode(chars.slice(c1).join('')));
-
-      btn.append(head, prev);
-      btn.onclick = () => {
-        closeWorkspaceSearch();
-        hooks.openInRoot(h.rel, { jumpLine: h.line });
-      };
-      frag.appendChild(btn);
+    for (const hit of hits) {
+      if (resultPaths.has(hit.rel)) continue;
+      resultPaths.add(hit.rel);
+      const row = makeResult(hit.rel.split('/').at(-1), hit.rel,
+        () => hooks.openInRoot(hit.rel, { jumpLine: hit.line }));
+      row.dataset.rel = hit.rel;
+      const excerpt = document.createElement('span');
+      excerpt.className = 'ws-hit-prev';
+      const chars = Array.from(hit.preview || '');
+      const start = Math.max(0, hit.col);
+      const end = start + hit.matchLen;
+      const mark = document.createElement('mark');
+      mark.textContent = chars.slice(start, end).join('');
+      excerpt.append(chars.slice(0, start).join(''), mark, chars.slice(end).join(''));
+      row.querySelector('.qo-copy').append(excerpt);
+      appendResult(row);
     }
-    list.appendChild(frag);
-    $('#wsSearchInput').setAttribute('aria-expanded', String($('#workspaceSearchDialog').open && list.childElementCount > 0));
   }
 
   /* ---------- 7. 초기화 ---------- */
@@ -598,30 +539,26 @@ const P4 = (() => {
     const wsInput = $('#wsSearchInput');
     $('#wsSearchForm')?.addEventListener('submit', (e) => {
       e.preventDefault();
-      if (searchScope === 'workspace' && wsInput.value.trim()) startWorkspaceSearch(wsInput.value);
+      if (wsInput.value.trim() && !activeSearchReq) startWorkspaceSearch(wsInput.value);
     });
     wsInput.addEventListener('keydown', (e) => {
       if (e.isComposing || e.keyCode === 229) return;
-      const selected = activeResult(wsInput);
-      if (e.key === 'Enter' && (selected || searchScope === 'file' || !wsInput.value.trim())) {
+      const selected = activeResult(wsInput) || $('#wsSearchList [role="option"]');
+      if (e.key === 'Enter' && selected) {
         e.preventDefault();
         selected?.click();
       } else moveResult(e, wsInput);
     });
     wsInput.addEventListener('input', (event) => { if (!event.isComposing) updateSearch(); });
-    $('#wsSearchScopes').addEventListener('change', (event) => {
-      searchScope = event.target.value;
-      updateSearch();
-    });
     $('#wsSearchClear').addEventListener('click', () => {
       wsInput.value = '';
       updateSearch();
       wsInput.focus();
     });
     $('#wsSearchCancel')?.addEventListener('click', cancelWorkspaceSearch);
-    $('#wsSearchClose')?.addEventListener('click', closeWorkspaceSearch);
+    $('#wsSearchClose')?.addEventListener('click', () => closeWorkspaceSearch(true));
     dialog.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !event.isComposing) { event.preventDefault(); closeWorkspaceSearch(); }
+      if (event.key === 'Escape' && !event.isComposing) { event.preventDefault(); closeWorkspaceSearch(true); }
     });
     document.addEventListener('pointerdown', (event) => {
       if (dialog.open && !dialog.contains(event.target) && !trigger.contains(event.target)) closeWorkspaceSearch();
@@ -641,6 +578,7 @@ const P4 = (() => {
     renderRecentDocs,
     refreshSessionRecent,
     openRecent,
+    removeRecentFolder,
     saveSession,
     savedAnchorFor,
     recordDocVisit,
@@ -651,8 +589,8 @@ const P4 = (() => {
     canGoForward: () => historyIdx >= 0 && historyIdx < historyStack.length - 1,
     enqueuePending,
     getOpenQueue: () => openQueue.slice(),
-    openQuickOpen,
-    openWorkspaceSearch,
+    openQuickOpen: openSearch,
+    openWorkspaceSearch: openSearch,
     closeWorkspaceSearch,
     startWorkspaceSearch,
     cancelWorkspaceSearch,

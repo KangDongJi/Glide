@@ -82,10 +82,10 @@ body {
   background: var(--paper);
 }
 body[data-sidebar="closed"] { grid-template-areas: "windowbar windowbar" "workspace workspace" "statusbar statusbar"; }
-button, input, textarea { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { opacity: .42; cursor: default; }
-button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible, [role="separator"]:focus-visible, textarea:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible, [role="separator"]:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 ::selection { background: var(--accent-soft); color: var(--ink); }
@@ -97,7 +97,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
 .primary, .primary:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
 .outline { border-color: var(--line); }
 .windowbar { grid-area: windowbar; min-height: 44px; display: grid; grid-template-columns: var(--nav-column) minmax(0, 1fr); background: var(--shell); border-bottom: 1px solid var(--line); }
-.topbar { container-type: inline-size; padding-left: 10px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.topbar { container-type: inline-size; min-width: 0; }
+.topbar-row { --search-width: 248px; display: grid; grid-template-columns: minmax(0, var(--search-width)) minmax(0, 1fr) max-content; align-items: center; gap: 8px; height: 100%; padding-inline-start: 12px; }
+.topbar-actions { grid-column: -2 / -1; display: flex; align-items: center; align-self: stretch; justify-self: end; gap: 8px; }
 .navigation-strip { display: flex; align-items: center; gap: 2px; padding: 0 9px; }
 .window-controls { align-self: stretch; display: flex; align-items: center; flex: 0 0 auto; margin-left: 3px; color: var(--muted); }
 .window-control { display: grid; place-items: center; width: 41px; height: 100%; }
@@ -105,20 +107,13 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
 .window-close:hover { background: var(--selected); color: var(--ink); }
 .window-control .icon { width: 13px; height: 13px; stroke-width: 1.5; }
 .history, .tools { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
-.file-identity { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.file-title { margin: 0; min-width: 0; justify-content: flex-start; padding-inline: 7px; font-size: 14px; font-weight: 650; }
-.file-title:disabled { opacity: 1; }
-.file-title .icon { width: 13px; height: 13px; color: var(--muted); }
-.file-title span, .tab-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.file-state { font-size: 12px; color: var(--muted); white-space: nowrap; }
-.file-state:empty { display: none; }
-.file-state[data-tone="alert"] { color: var(--danger); font-weight: 650; }
-.file-state[data-tone="dirty"] { color: var(--caution-ink); font-weight: 650; }
-.edit-indicator { color: var(--accent); font-size: 12px; font-weight: 650; white-space: nowrap; }
-.save-hint { color: var(--muted); font-size: 11px; white-space: nowrap; }
-.save-hint kbd { margin-inline-end: 3px; }
+.search-launcher { justify-content: flex-start; min-width: 0; min-height: 29px; padding-inline: 9px; background: var(--nav); color: var(--body); font-size: 13px; }
+.search-launcher .icon { width: 15px; height: 15px; color: var(--muted); }
+.search-launcher span { overflow: hidden; text-overflow: ellipsis; }
+.search-launcher kbd { margin-inline-start: auto; border: 0; padding: 0; background: transparent; font: 11px/1.4 var(--sans); }
+.tab-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tab-zone { grid-row: 1; display: flex; align-items: center; gap: 3px; min-width: 0; min-height: 42px; padding: 2px 10px; background: var(--shell); border-bottom: 1px solid var(--hairline); }
-.doc-tabs { display: flex; align-items: center; gap: 3px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px; }
+.doc-tabs { display: flex; flex: 1 1 auto; align-items: center; gap: 3px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px; }
 .doc-tab { height: 34px; flex: 0 1 auto; min-width: 90px; max-width: 208px; display: flex; align-items: center; border-radius: 5px; }
 .doc-tab:hover, .doc-tab:focus-within { background: var(--nav); }
 .doc-tab:has([aria-selected="true"]) { background: var(--selected); }
@@ -129,20 +124,21 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
 .tab-dot { width: 6px; height: 6px; flex: 0 0 6px; background: var(--accent); border-radius: 50%; }
 .tab-close { width: 24px; min-height: 24px; flex-basis: 24px; margin: 0 3px 0 1px; color: var(--muted); visibility: hidden; }
 .doc-tab:is(:hover, :focus-within, :has([aria-selected="true"])) .tab-close { visibility: visible; }
+.doc-tab { position: relative; user-select: none; }
+.doc-tab.dragging { opacity: .55; }
+.doc-tabs.reordering, .doc-tabs.reordering button { cursor: grabbing; }
+.doc-tab[data-drop-side]::after { content: ""; position: absolute; inset-block: 3px; width: 2px; background: var(--accent); pointer-events: none; }
+.doc-tab[data-drop-side="before"]::after { inset-inline-start: 0; }
+.doc-tab[data-drop-side="after"]::after { inset-inline-end: 0; }
 .tab-close .icon { width: 13px; height: 13px; }
-.tab-overflow { width: 28px; flex-basis: 28px; }
-.tab-overflow .icon { width: 14px; height: 14px; }
-.spacer { flex: 1 1 auto; }
+.open-tabs-button { width: 28px; flex-basis: 28px; color: var(--muted); }
+.open-tabs-button .icon { width: 14px; height: 14px; }
 .tools { gap: 4px; }
-.change-tools { display: flex; align-items: center; gap: 1px; flex: 0 0 auto; color: var(--accent); }
-.change-tools .icon-button { width: 26px; flex-basis: 26px; }
-.change-tools .icon { width: 14px; }
-.change-label { font-size: 12px; white-space: nowrap; }
 .mode-control { display: flex; align-items: center; gap: 2px; margin-inline-start: 4px; }
 .mode-control .mode-choice { color: var(--muted); }
 .windowbar .button:hover:not(:disabled), .windowbar .button[aria-expanded="true"]:not(.sidebar-toggle), .mode-control .mode-choice[aria-pressed="true"] { background: var(--selected); color: var(--ink); }
 kbd { font: 11px/1.45 var(--mono); color: var(--muted); background: var(--shell); border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; white-space: nowrap; }
-.layout { grid-area: workspace; --map-width: 0px; --outline-width: 0px; --reading-height: 0px; --edit: 50%; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.layout { grid-area: workspace; --map-width: 0px; --outline-width: 0px; --outline-trigger-width: 30px; --outline-scroll-gap: 4px; --reading-height: 0px; --edit: 50%; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .sidebar, .minimap { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .sidebar { grid-area: sidebar; container-type: inline-size; background: var(--nav); }
 .sidebar.overlay { position: fixed; z-index: 7; inset: 44px auto 27px 0; width: min(264px, calc(100vw - 36px)); box-shadow: var(--shadow); }
@@ -175,10 +171,19 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .file-row:hover .tree-file, .file-row:focus-within .tree-file { padding-inline-end: 26px; }
 .tree-empty { color: var(--muted); padding: 6px 9px; font-size: 13px; }
 .separator { width: 9px; z-index: 3; cursor: col-resize; touch-action: none; background: transparent; }
-.separator:hover, .separator:focus-visible, .separator.dragging { background: color-mix(in srgb, var(--accent) 24%, transparent); }
-.left-grip, .navigator-grip { position: absolute; top: 0; bottom: 0; }
-.left-grip { right: -5px; }
-.navigator-grip { left: -5px; }
+.separator:not(.panel-grip):is(:hover, :focus-visible, .dragging) { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.panel-grip { position: absolute; inset-block: 0; width: 10px; }
+.panel-grip::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 50%; width: 1px; pointer-events: none; }
+.panel-grip:hover::before { background: var(--muted); opacity: .65; }
+.panel-grip:focus-visible { outline: none; }
+.panel-grip:focus-visible::before { inset-inline-start: calc(50% - 1px); width: 2px; }
+.panel-grip:is(:focus-visible, .dragging)::before { background: var(--muted); opacity: 1; }
+@media (forced-colors: active) {
+  .panel-grip::before { forced-color-adjust: none; }
+  .panel-grip:is(:hover, :focus-visible, .dragging)::before { background: CanvasText; opacity: 1; }
+}
+.left-grip { inset-inline-end: -5px; }
+.navigator-grip { inset-inline-start: -5px; }
 .stage { grid-column: 1; min-height: 0; min-width: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
 .find-bar { position: fixed; z-index: 8; display: grid; grid-template-columns: minmax(0, 1fr) auto; width: min(520px, calc(100vw - 16px)); background: var(--paper); border-radius: 12px; box-shadow: var(--shadow); }
 .find-search-row, .find-controls, .find-field, .find-workspace, .find-status { display: flex; align-items: center; min-width: 0; }
@@ -192,24 +197,17 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .find-field input:focus-visible { outline: 0; }
 .find-field input::-webkit-search-cancel-button { display: none; }
 .find-clear { padding-inline: 6px; min-height: 28px; color: var(--muted); font-size: 12px; }
-.find-controls { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 0 16px 10px; }
-.find-scopes { display: flex; flex-wrap: wrap; gap: 3px; }
-.find-scope { position: relative; cursor: pointer; }
-.find-scope input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
-.find-scope span { display: flex; align-items: center; min-height: 30px; padding: 0 9px; border-radius: 5px; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.find-scope:hover span { background: var(--shell); color: var(--ink); }
-.find-scope input:checked + span { background: var(--selected); color: var(--ink); font-weight: 650; }
-.find-scope input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
-.find-workspace { gap: 6px; max-width: 100%; padding-inline: 3px; font-size: 12px; color: var(--muted); }
+.find-controls { grid-column: 1 / -1; grid-row: 2; gap: 12px; padding: 0 19px 10px; }
+.find-workspace { flex: 1; gap: 6px; font-size: 12px; color: var(--muted); }
 .find-workspace span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .find-workspace .icon, .find-result .icon { width: 14px; height: 14px; }
+.find-controls .find-count { flex: none; white-space: nowrap; }
 .find-bar .icon-button { width: 30px; flex-basis: 30px; min-height: 30px; color: var(--muted); }
 .find-bar .button:hover:not(:disabled) { background: var(--nav); color: var(--ink); }
 .find-status { grid-column: 1 / -1; grid-row: 3; gap: 3px; min-height: 43px; padding: 4px 12px 4px 19px; border-top: 1px solid var(--hairline); }
 .find-status .icon { transform: rotate(90deg); }
 .find-count { flex: 1; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.find-results { grid-column: 1 / -1; grid-row: 4; display: flex; flex-direction: column; max-height: min(43dvh, 320px); overflow: auto; overscroll-behavior: contain; padding: 6px 9px 10px; border-top: 1px solid var(--hairline); }
-.find-bar:has(.find-status:not([hidden])) .find-results { padding-top: 0; border-top: 0; }
+.find-results { grid-column: 1 / -1; grid-row: 3; display: flex; flex-direction: column; max-height: min(43dvh, 320px); overflow: auto; overscroll-behavior: contain; padding: 6px 9px 10px; border-top: 1px solid var(--hairline); }
 .find-list-title { margin: 7px 10px 3px; color: var(--muted); font-size: 12px; font-weight: 650; }
 .find-list-title:not(:first-child) { margin-top: 14px; }
 .find-result { flex: 0 0 auto; justify-content: flex-start; align-items: flex-start; gap: 10px; min-width: 0; min-height: 39px; padding: 8px 9px; text-align: left; }
@@ -220,12 +218,17 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .find-result-name, .find-result small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .find-result small { color: var(--muted); font-size: 12px; }
 .find-result-excerpt { grid-column: 1 / -1; }
+.find-result mark { border-radius: 2px; background: var(--accent-soft); color: var(--ink); font-weight: 650; }
 .find-results .links-detail { margin: 7px 10px; }
 .find-bar.inline-find { position: static; z-index: auto; grid-row: 2; grid-template-columns: minmax(0, 1fr) auto auto; width: auto; align-items: center; gap: 0 4px; min-height: 40px; padding-inline: 8px; background: var(--shell); border-bottom: 1px solid var(--hairline); border-radius: 0; box-shadow: none; }
 .inline-find .find-search-row { grid-column: 1; padding: 0 3px 0 5px; }
 .inline-find .find-field { gap: 7px; }
 .inline-find .find-field .icon { width: 16px; height: 16px; }
 .inline-find .find-field input { min-height: 38px; font-size: 14px; }
+.find-options { display: flex; flex: none; gap: 1px; }
+.find-options .find-option { min-height: 25px; width: 26px; padding: 0; font: 12px var(--mono); color: var(--muted); }
+.find-options .find-option[aria-pressed="true"] { background: var(--selected); color: var(--ink); }
+.find-option[data-find-option="wholeWord"] { text-decoration: underline; text-underline-offset: 2px; }
 .inline-find .find-status { grid-column: 2; grid-row: 1; min-height: 0; padding: 0; border: 0; }
 .inline-find .find-count { min-width: 43px; text-align: center; white-space: nowrap; }
 .inline-find .icon-button { width: 26px; flex-basis: 26px; }
@@ -235,6 +238,11 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .stage:has(.inline-find:not([hidden])) #source::selection { background: #ffcc6b; color: #231b09; }
 .document-surface { grid-row: 3; min-height: 0; min-width: 0; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
 .stage.split .document-surface { grid-template-columns: minmax(0, var(--edit)) 9px minmax(0, 1fr); }
+.document-surface.source-map { grid-template-columns: minmax(0, 1fr) var(--map-width); }
+.source-map .document-nav { height: 100%; }
+.source-map #mapOutline { visibility: hidden; }
+.source-map textarea { scrollbar-width: none; }
+.source-map textarea::-webkit-scrollbar { width: 0; }
 .reading-pane { min-width: 0; min-height: 0; display: grid; }
 .reading { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--map-width) + var(--outline-width)); align-items: start; overflow: auto; scrollbar-gutter: stable; min-width: 0; min-height: 0; }
 .reading.has-minimap { scrollbar-width: none; scrollbar-gutter: auto; }
@@ -257,6 +265,9 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .article code { background: var(--code); padding: .1em .32em; border-radius: 3px; font-size: .86em; }
 .article pre { overflow: auto; background: var(--code); padding: 17px; border: 1px solid var(--hairline); margin: 16px 0; border-radius: 5px; font-size: 13px; line-height: 1.65; }
 .article pre code { background: transparent; padding: 0; font-size: inherit; }
+.article .diagram { margin: 16px 0; }
+.article .diagram > svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.article .diagram-error { color: var(--muted); font-size: 13px; }
 .article blockquote { margin: 19px 0 0; padding: 10px 13px; border-inline-start: 1px solid var(--line); }
 .article blockquote p { margin: 3px 0; }
 .article blockquote[data-callout] { background: var(--code); }
@@ -271,8 +282,12 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .article [data-heading] { scroll-margin-top: 20px; }
 .article [data-heading].external-change { padding-inline-start: 9px; border-inline-start: 1px solid var(--accent); }
 .article [data-heading].arrived { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
-.doc-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; margin-bottom: 17px; padding: 8px 11px; background: var(--code); border-inline-start: 1px solid var(--danger); color: var(--body); font-size: 13px; }
-.doc-alert .button { margin-left: auto; min-height: 26px; }
+.doc-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 17px; padding: 10px 12px; border-radius: 6px; background: color-mix(in srgb, var(--alert-tone) 7%, var(--paper)); --alert-tone: var(--caution-ink); }
+.doc-alert[data-kind="error"] { --alert-tone: var(--danger); }
+.doc-alert-copy { display: grid; flex: 1 1 210px; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 2px 8px; font-size: 13px; }
+.doc-alert-copy .icon { width: 16px; height: 16px; margin-top: 2px; color: var(--alert-tone); }
+.doc-alert-copy p { grid-column: 2; margin: 0; color: var(--body); word-break: keep-all; }
+.doc-alert .button { margin-inline-start: auto; min-height: 28px; }
 .article-meta, .inline-toc { border-bottom: 1px solid var(--hairline); margin-bottom: 19px; color: var(--muted); font-size: 13px; }
 .article-meta summary, .inline-toc summary { display: flex; gap: 6px; align-items: center; min-height: 31px; cursor: pointer; width: fit-content; font-weight: 600; }
 .article-meta:not([open]) { margin-bottom: 12px; }
@@ -286,20 +301,36 @@ details[open] summary .chev { transform: rotate(180deg); }
 .toc-link { text-align: left; color: var(--body); border: 0; background: transparent; border-radius: 4px; padding: 4px 7px; padding-left: calc(7px + var(--level) * 13px); min-height: 27px; }
 .toc-link:hover, .toc-link[aria-current] { color: var(--accent); background: var(--accent-soft); }
 .document-nav { grid-column: 2; grid-row: 1; position: sticky; top: 0; display: flex; align-self: start; min-width: 0; height: var(--reading-height); }
-.outline-trigger { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; flex: 0 0 var(--outline-width); align-self: flex-start; margin-top: var(--outline-top, 40px); min-height: 31px; padding: 8px 5px; border: 0; border-radius: 4px; background: transparent; }
+.outline-trigger { display: flex; flex-direction: column; gap: 3px; flex: 0 0 var(--outline-trigger-width); align-self: flex-start; margin-top: var(--outline-top, 40px); margin-inline-end: var(--outline-scroll-gap); min-height: 31px; padding: 8px 5px; border: 0; border-radius: 5px; background: transparent; }
+.outline-trigger:hover { background: var(--nav); }
 .outline-trigger:focus-visible { outline-offset: -2px; }
+.outline-trigger.outline-trigger-icon { align-items: center; justify-content: center; padding: 0; color: var(--muted); }
+.outline-trigger-icon .icon { width: 15px; height: 15px; }
+.outline-trigger-icon:is(:hover, [aria-expanded="true"]) { color: var(--ink); }
 .outline-hint { display: none; position: absolute; z-index: 2; inset-inline-end: calc(100% + 5px); top: var(--outline-top, 8px); padding: 3px 7px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 4px; font-size: 12px; white-space: nowrap; pointer-events: none; }
 .document-nav:has(:is(.outline-trigger, .map-outline-trigger):focus-visible[aria-expanded="false"]) .outline-hint { display: block; }
 .reading.has-minimap .outline-hint { top: 8px; }
-.outline-mark { width: var(--mark-width); height: 2px; border-radius: 1px; background: var(--muted); opacity: .55; }
-.outline-mark[aria-current] { width: 18px; background: var(--accent); opacity: 1; }
-.popup.outline-popup { width: min(246px, calc(100vw - 44px)); min-width: 0; max-height: min(57dvh, 360px); }
-.outline-title { margin: 2px 6px 3px; font-size: 11px; font-weight: 650; color: var(--muted); }
-.outline-popup .toc-list { max-height: none; overflow: visible; margin: 0; gap: 1px; }
-.outline-popup .toc-link { display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 24px; padding: 2px 5px; padding-inline-start: calc(5px + var(--level) * 6px); font-size: 13px; }
-.outline-popup .toc-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.outline-popup .toc-link::before { content: ""; flex: 0 0 10px; height: 1px; background: var(--muted); }
-.outline-popup .toc-link[aria-current]::before { background: var(--accent); height: 2px; }
+.outline-mark { --depth: 0; display: flex; align-items: center; height: 4px; }
+.outline-mark[data-depth="1"] { --depth: 1; }
+.outline-mark[data-depth="2"] { --depth: 2; }
+.outline-mark[data-depth="3"] { --depth: 3; }
+.outline-mark:not([hidden]):not([data-depth="1"]) + .outline-mark[data-depth="1"] { margin-block-start: 2px; }
+.outline-mark::before { content: ""; width: calc(14px - var(--depth) * 3px); height: 2px; margin-inline-start: calc(var(--depth) * 3px); border-radius: 1px; background: var(--muted); opacity: .66; }
+.outline-mark[aria-current]::before { opacity: 1; }
+.outline-mark[aria-current]::after { content: ""; width: 4px; height: 4px; margin-inline-start: auto; border-radius: 50%; background: var(--accent); }
+.outline-trigger-sections .outline-mark { justify-content: center; height: 7px; border-radius: 3px; }
+.outline-trigger-sections .outline-mark::before { width: 10px; height: 1px; }
+.outline-trigger-sections .outline-mark[aria-current] { background: var(--selected); }
+.outline-trigger-sections .outline-mark[aria-current]::before { height: 2px; background: var(--ink); }
+.outline-trigger-sections .outline-mark[aria-current]::after { content: none; }
+.popup.outline-popup { --anchor-gap: 3px; display: flex; flex-direction: column; width: min(244px, calc(100vw - 44px)); min-width: 0; max-height: min(60dvh, 380px); overflow: visible; padding: 0; border: 1px solid var(--line); box-shadow: none; }
+.outline-popup:not([data-in-margin])::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 100%; width: calc(var(--anchor-gap) + 1px); }
+.outline-popup .toc-list { grid-template-columns: minmax(0, 1fr); gap: 1px; min-height: 0; max-height: none; overflow: auto; overscroll-behavior: contain; margin: 0; padding: 4px; }
+.outline-popup .toc-link { min-height: 26px; padding: 3px 8px; padding-inline-start: calc(8px + min(var(--level), 4) * 10px); font-size: 13px; line-height: 1.45; }
+.outline-popup .toc-link:hover { color: var(--ink); background: var(--nav); }
+.outline-popup .toc-link[aria-current] { color: var(--ink); background: var(--selected); font-weight: 650; }
+.outline-popup .toc-link:focus-visible { outline-offset: -2px; }
+.outline-popup .toc-link span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .minimap { flex: 0 0 var(--map-width); background: var(--map-bg); }
 .map-surface { --map-outline-width: 18px; position: relative; min-height: 0; flex: 1; overflow: hidden; touch-action: none; cursor: ns-resize; }
 .map-outline { position: absolute; inset: 0 auto 0 0; width: var(--map-outline-width); z-index: 1; }
@@ -313,22 +344,114 @@ details[open] summary .chev { transform: rotate(180deg); }
 .map-marker::before { content: ""; width: min(var(--mark-width, 12px), 12px); height: 2px; background: var(--muted); opacity: .58; border-radius: 1px; }
 .map-marker[data-changed]::before { background: var(--map-change); opacity: 1; }
 .map-marker:hover::before, .map-marker[aria-current]::before { background: var(--accent); opacity: 1; }
-.statusbar { grid-area: statusbar; background: var(--shell); border-top: 1px solid var(--line); min-height: 27px; display: flex; align-items: center; gap: 13px; padding: 0 12px; color: var(--muted); font-size: 11.5px; }
-.statusbar .monitor { color: var(--green); white-space: nowrap; }
-.statusbar .monitor::before { content: ""; width: 6px; height: 6px; display: inline-block; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
-.editor { min-width: 0; min-height: 0; background: var(--source-bg); }
-.editor textarea { width: 100%; height: 100%; margin: 0; padding: 12px 16px; resize: none; background: transparent; border: 0; font: 13px/1.7 var(--mono); color: var(--ink); }
-.editor textarea:focus-visible { outline-width: 1px; outline-offset: -1px; }
+.statusbar { grid-area: statusbar; min-width: 0; min-height: 27px; display: flex; align-items: center; gap: clamp(5px, 1vw, 12px); padding: 0 clamp(8px, 1vw, 12px); background: var(--shell); border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+.statusbar span { white-space: nowrap; }
+.status-controls, .change-tools { display: flex; align-items: center; min-width: 0; gap: 4px; }
+.statusbar #fileState:empty, .statusbar #status:empty, .statusbar .status-controls:not(:has(#fileState:not(:empty), .change-tools:not([hidden]))) { position: absolute; }
+.statusbar :is(#fileState, #status, #changeLabel) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.statusbar #fileState[data-tone="alert"] { color: var(--danger); font-weight: 650; }
+.statusbar #fileState[data-tone="dirty"] { color: var(--caution-ink); font-weight: 650; }
+.statusbar .button { min-height: 24px; }
+.statusbar .icon-button { width: 24px; flex-basis: 24px; }
+.statusbar .icon { width: 14px; height: 14px; }
+.statusbar #resolveConflict { padding-inline: 4px; }
+.statusbar time { flex: none; margin-inline-start: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.editor { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--source-bg); }
+.editor textarea { position: relative; display: block; width: 100%; height: 100%; margin: 0; padding: 12px 16px; resize: none; background: transparent; border: 0; font: 13px/1.7 var(--mono); color: var(--ink); caret-color: var(--ink); }
+.editor textarea:focus-visible { outline: none; }
+.source-active-line { position: absolute; inset: 0 0 auto; border-inline-start: 2px solid var(--accent); background: color-mix(in srgb, var(--accent-soft) 65%, var(--source-bg)); pointer-events: none; }
+.editor:not(:focus-within) .source-active-line { visibility: hidden; }
+@media (forced-colors: active) {
+  .source-active-line { forced-color-adjust: none; border-inline-start-color: Highlight; background: transparent; }
+  .editor textarea:focus-visible { outline: 1px solid CanvasText; outline-offset: -1px; }
+}
 .popup { position: fixed; z-index: 8; min-width: 194px; max-width: calc(100vw - 18px); max-height: min(72dvh, 530px); overflow: auto; background: var(--paper); border-radius: 8px; padding: 5px; box-shadow: var(--shadow); }
 .popup button[data-menu-action] { display: flex; width: 100%; justify-content: space-between; text-align: left; font-size: 13px; }
+.open-tabs-menu { width: 264px; overscroll-behavior: contain; }
+.open-tabs-menu .button { padding-block: 5px; }
+.open-tabs-menu .button:hover:not(:disabled) { background: var(--nav); color: var(--ink); }
+.open-tabs-menu .button[aria-checked="true"] { background: var(--selected); color: var(--ink); font-weight: 650; }
+.open-tabs-menu .button:focus-visible { outline-offset: -2px; }
+.open-tab-copy { display: grid; min-width: 0; gap: 1px; }
+.open-tab-copy > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.open-tab-path { color: var(--muted); font-size: 11.5px; font-weight: 400; }
+.open-tab-status { display: flex; flex: none; align-items: center; gap: 7px; }
+.open-tab-status .icon { width: 14px; height: 14px; color: var(--accent); }
 .group-title { margin: 0; padding: 7px 9px 3px; color: var(--muted); font-size: 11px; font-weight: 650; }
 .popup hr { border: 0; border-top: 1px solid var(--hairline); margin: 5px 3px; }
-.popup.cascade-menu { display: grid; grid-template-columns: minmax(102px, 124px) minmax(0, 1fr); align-items: start; gap: 5px; min-width: 0; width: min(430px, calc(100vw - 16px)); max-height: none; padding: 0; overflow: visible; background: transparent; box-shadow: none; }
-.cascade-pane { min-width: 0; max-height: min(72dvh, 530px); overflow: auto; padding: 5px; background: var(--paper); border-radius: 8px; box-shadow: var(--shadow); }
-.cascade-category { display: flex; justify-content: space-between; gap: 4px; width: 100%; padding-inline: 6px; font-size: 13px; }
-.cascade-category .icon { width: 13px; height: 13px; transform: rotate(-90deg); }
+.workspace-folder-menu { width: min(264px, calc(100vw - 16px)); min-width: 0; }
+.workspace-folder-menu > button:hover:not(:disabled) { background: var(--nav); color: var(--ink); }
+.workspace-folder-menu button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.recent-folders { margin-block-start: 4px; padding: 3px 0; border-block-start: 1px solid var(--hairline); }
+.recent-folder-row { display: grid; grid-template-columns: minmax(0, 1fr) 28px; align-items: center; border-radius: 5px; }
+.recent-folder-row:is(:hover, :focus-within) { background: var(--nav); }
+.recent-folder-row .button:hover:not(:disabled) { background: transparent; color: var(--ink); }
+.recent-folder-row [data-menu-action] span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.recent-folder-remove { width: 26px; min-height: 26px; color: var(--muted); }
+.recent-folder-remove .icon { width: 13px; height: 13px; }
+.popup.cascade-menu { display: grid; grid-template-columns: 148px minmax(0, 1fr); width: min(408px, calc(100vw - 16px)); min-width: 0; max-height: none; padding: 0; overflow: hidden; }
+.cascade-pane { min-width: 0; max-height: min(72dvh, 530px); overflow: auto; padding: 6px; }
+.cascade-categories { display: flex; flex-direction: column; background: var(--nav); border-inline-end: 1px solid var(--hairline); }
+.cascade-menu button.cascade-category { display: flex; justify-content: flex-start; gap: 8px; width: 100%; padding-inline: 8px; font-size: 13px; }
+.cascade-category .icon { width: 15px; height: 15px; color: var(--muted); }
+.cascade-category .cascade-chevron { width: 12px; height: 12px; margin-inline-start: auto; transform: rotate(-90deg); }
+.cascade-menu .button:hover:not(:disabled) { background: var(--nav); color: var(--ink); }
+.cascade-menu .cascade-category:is(:hover, [aria-expanded="true"]) { background: var(--selected); color: var(--ink); }
+.cascade-category[aria-expanded="true"] { font-weight: 650; }
+.cascade-menu .button:focus-visible { outline-offset: -2px; }
+.cascade-settings { margin-block-start: auto; padding-block-start: 4px; }
+.cascade-settings::before { content: ""; display: block; margin: 0 3px 4px; border-top: 1px solid var(--line); }
 .cascade-actions button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cascade-actions button kbd { flex: 0 0 auto; }
+.cascade-actions button .icon { width: 14px; height: 14px; color: var(--accent); }
+.cascade-menu kbd { flex: 0 0 auto; border: 0; padding: 0; background: transparent; font: 11.5px/1.4 var(--sans); }
+.cascade-settings kbd { margin-inline-start: auto; }
+.settings-popup[open] {
+  --settings-top: clamp(16px, 12dvh, 96px);
+  inset-block: var(--settings-top) auto;
+  margin-block: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(624px, calc(100vw - 24px));
+  height: min(520px, calc(100dvh - var(--settings-top) - 12px));
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+.settings-header { display: flex; align-items: center; justify-content: space-between; min-height: 54px; padding-inline: 18px 14px; border-bottom: 1px solid var(--hairline); }
+.settings-popup .settings-header h2 { margin: 0; font-size: 16px; font-weight: 650; }
+.settings-header .icon-button { color: var(--muted); }
+.settings-header .icon { width: 15px; height: 15px; }
+.settings-layout { display: grid; grid-template-columns: 144px minmax(0, 1fr); min-height: 0; }
+.settings-categories { overflow: auto; padding: 12px 8px; background: var(--nav); }
+.settings-categories .button { display: flex; justify-content: flex-start; width: 100%; min-height: 34px; padding-inline: 9px; font-size: 13px; text-align: left; }
+.settings-categories .button + .button { margin-block-start: 2px; }
+.settings-categories .button:hover { background: var(--shell); color: var(--ink); }
+.settings-categories .button[aria-selected="true"] { background: var(--selected); color: var(--ink); font-weight: 650; }
+.settings-categories .icon { width: 15px; height: 15px; color: var(--muted); }
+.settings-group { min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 22px 20px; }
+.settings-group h3 { margin: 0 0 8px; font-size: 16px; font-weight: 650; }
+.setting-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 50px; padding-block: 6px; border-top: 1px solid var(--hairline); font-size: 13px; }
+.settings-group h3 + .setting-row { border-top: 0; }
+.setting-row label, .setting-row > span { color: var(--body); }
+.setting-detail { display: block; margin-block-start: 2px; font-size: 12px; color: var(--muted); }
+.setting-options { --setting-active-bg: var(--paper); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; width: min(228px, 100%); margin-inline-start: auto; padding: 2px; border-radius: 7px; background: var(--nav); }
+:root[data-theme="dark"] .setting-options { --setting-active-bg: var(--selected); }
+.setting-options label { position: relative; min-width: 0; }
+.setting-options input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.setting-options label span { display: grid; place-items: center; min-height: 28px; padding-inline: 3px; border-radius: 5px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.setting-options label:hover span { color: var(--ink); }
+.setting-options input:checked + span { background: var(--setting-active-bg); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font-weight: 650; }
+.setting-options input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
+.setting-row .button { min-height: 28px; font-size: 12px; }
+.settings-popup .setting-toggle { appearance: none; display: flex; align-items: center; justify-content: flex-start; flex: 0 0 40px; width: auto; height: 24px; margin: 0; padding: 3px; border: 1px solid var(--muted); border-radius: 12px; background: var(--shell); color: var(--muted); cursor: pointer; }
+.setting-toggle::before { content: ""; flex: 0 0 14px; height: 14px; border-radius: 50%; background: currentColor; }
+.settings-popup .setting-toggle:checked { justify-content: flex-end; border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+@media (forced-colors: active) {
+  .setting-options input:checked + span { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .setting-options input:focus-visible + span { outline: 1px dashed CanvasText; outline-offset: 2px; }
+  .settings-popup .setting-toggle { appearance: auto; flex-basis: 20px; }
+  .setting-toggle::before { content: none; }
+}
 .links-popup { width: 324px; padding: 12px; }
 .links-group + .links-group { border-top: 1px solid var(--hairline); margin-top: 10px; padding-top: 10px; }
 .links-title { font-size: 13px; font-weight: 700; margin: 0 0 4px; display: flex; align-items: center; gap: 5px; }
@@ -348,15 +471,31 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 .dialog-results { display: grid; max-height: 42dvh; margin: 8px 0; gap: 3px; overflow: auto; }
 .dialog-results .button { justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+.confirm-dialog { width: min(446px, calc(100vw - 24px)); padding: 19px 20px 16px; }
+.confirm-dialog h2 { margin-bottom: 7px; }
+.confirm-dialog .confirm-file { display: flex; align-items: baseline; gap: 7px; margin: 0; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.confirm-file .icon { width: 14px; height: 14px; flex: none; align-self: start; margin-top: 3px; color: var(--muted); }
+.confirm-dialog .confirm-detail { margin: 7px 0 0; word-break: keep-all; }
+.confirm-dialog .dialog-actions { flex-wrap: wrap; gap: 6px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--hairline); }
+.confirm-dialog .dialog-actions .button { min-height: 32px; }
+.confirm-dialog .confirm-discard { color: var(--danger); }
+.confirm-dialog .confirm-discard:hover { background: color-mix(in srgb, var(--danger) 9%, var(--paper)); }
 @container (max-width: 700px) {
   .window-control { width: 33px; }
+  .topbar-row { --search-width: 180px; }
+  .search-launcher kbd { display: none; }
+}
+@container (max-width: 400px) {
+  .topbar-row { grid-template-columns: max-content minmax(0, 1fr) max-content; }
+  .search-launcher { justify-content: center; width: 30px; padding: 0; }
+  .search-launcher span { display: none; }
 }
 @media (max-width: 960px) {
   .article { --doc-gutter: 16px; }
 }
 @media (max-width: 600px) {
   body { --nav-width: 73px; }
-  .topbar { gap: 3px; padding-left: 5px; }
+  .topbar-row, .topbar-actions { gap: 3px; }
   .window-control { width: 22px; }
   .window-controls { margin-left: 0; }
   .navigation-strip { padding-inline: 3px; }
@@ -364,20 +503,22 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   .doc-tab { min-width: 80px; }
   .tab-label { padding-left: 7px; font-size: 12px; }
   .tab-zone { gap: 0; }
-  .tab-overflow { width: 24px; padding-inline: 0; flex-basis: 24px; }
+  .open-tabs-button { width: 24px; padding-inline: 0; flex-basis: 24px; }
   .tools { gap: 0; }
-  .tools .icon-button, .file-identity .icon-button { min-width: 27px; width: auto; padding-inline: 5px; flex-basis: 27px; }
+  .tools .icon-button { min-width: 27px; width: auto; padding-inline: 5px; flex-basis: 27px; }
   .change-label { display: none; }
   .mode-control { gap: 0; margin-inline-start: 2px; }
-  .file-identity { padding-left: 0; }
-  .file-identity { gap: 4px; }
-  .edit-indicator-full, .save-hint-label { display: none; }
   .article { --doc-gutter: 22px; padding-block: 21px 65px; }
 }
 @media (max-width: 425px) {
-  .popup.cascade-menu { grid-template-columns: 118px minmax(0, 1fr); }
-  .cascade-category { font-size: 12px; }
-  .cascade-actions button kbd { display: none; }
+  .popup.cascade-menu { grid-template-columns: 128px minmax(0, 1fr); }
+  .cascade-menu button.cascade-category { gap: 5px; padding-inline: 5px; font-size: 12px; }
+  .cascade-menu kbd { display: none; }
+  .cascade-actions button span { white-space: normal; }
+  .settings-layout { grid-template-columns: 108px minmax(0, 1fr); }
+  .settings-categories { padding-inline: 5px; }
+  .settings-categories .button { gap: 5px; padding-inline: 5px; }
+  .settings-group { padding-inline: 12px; }
 }
 </style>
 </head>
@@ -390,6 +531,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+  <symbol id="i-outline" viewBox="0 0 24 24"><path d="M4 6h16M10 12h10M10 18h10M6 12h.01M6 18h.01"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l4-4a4 4 0 0 0-5.7-5.7l-2 2m2 4a4 4 0 0 0-5.7 0l-4 4a4 4 0 0 0 5.7 5.7l2-2"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></symbol>
   <symbol id="i-add" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
@@ -400,10 +542,14 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.6-6 9.5-6 9.5 6 9.5 6-3.6 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.5"/></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-12-2 14"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h14M9 4v4m6 2v4m-5 2v4"/></symbol>
+  <symbol id="i-state" viewBox="0 0 24 24"><path d="M3 12h4l3-6 4 12 3-6h4"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
 </svg>
 <header class="windowbar" id="windowBar">
  <div class="navigation-strip">
-  <button type="button" class="button icon-button" id="appMenuButton" aria-label="앱 메뉴" aria-expanded="false" title="앱 메뉴"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
+  <button type="button" class="button icon-button" id="appMenuButton" aria-label="앱 메뉴" aria-haspopup="menu" aria-controls="menu" aria-expanded="false" title="앱 메뉴"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
   <button type="button" class="button icon-button sidebar-toggle" id="sidebarToggle" aria-label="파일 트리" aria-controls="sidebar" aria-expanded="true" title="파일 트리 접기"><svg class="icon" aria-hidden="true"><use id="sidebarToggleIcon" href="#i-sidebar"/></svg></button>
   <nav class="history" aria-label="문서 이동 기록">
     <button type="button" class="button icon-button" id="back" aria-label="뒤로" title="뒤로"><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
@@ -411,21 +557,12 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   </nav>
  </div>
  <div class="topbar">
-  <div class="file-identity">
-    <button type="button" class="button file-title" id="fileTitle" aria-expanded="false" title="문서 동작"><span id="fileTitleText">architecture.md</span><svg id="fileTitleChevron" class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
-    <button type="button" class="button icon-button" id="workspaceSearchButton" aria-label="작업 폴더 검색" title="작업 폴더 검색" aria-controls="workspaceSearch" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></button>
-    <span class="edit-indicator" id="editIndicator" hidden><span class="edit-indicator-full">Markdown </span>편집</span>
-    <span class="file-state" id="fileState" role="status"></span>
-    <span class="save-hint" id="saveHint" hidden><kbd id="saveShortcut"></kbd><span class="save-hint-label"> 저장</span></span>
-  </div>
-  <span class="spacer"></span>
-  <div id="changeTools" class="change-tools" aria-label="외부 변경점" hidden>
-    <span id="changeLabel" class="change-label"></span>
-    <button id="previousChange" type="button" class="button icon-button" aria-label="이전 변경점" title="이전 변경점"><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
-    <button id="nextChange" type="button" class="button icon-button" aria-label="다음 변경점" title="다음 변경점"><svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
-  </div>
+ <div class="topbar-row">
+  <button type="button" class="button search-launcher" id="workspaceSearchButton" aria-label="파일, 문서 검색" aria-controls="workspaceSearch" aria-expanded="false">
+    <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>파일, 문서 검색</span><kbd id="workspaceSearchShortcut" aria-hidden="true"></kbd>
+  </button>
+  <div class="topbar-actions">
   <div class="tools">
-    <button type="button" class="button outline" id="resolveConflict" hidden>충돌 해결</button>
     <div class="mode-control" id="modeControl" role="group" aria-label="문서 모드" hidden>
       <button type="button" class="button icon-button mode-choice" id="readMode" aria-label="미리보기" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
       <button type="button" class="button icon-button mode-choice" id="editMode" aria-label="Markdown 편집" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg></button>
@@ -437,6 +574,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     <span class="window-control" title="최대화 · 위치 예시" aria-hidden="true"><svg class="icon"><use href="#i-window-max"/></svg></span>
     <button type="button" id="windowClose" class="window-control window-close" title="창 닫기" aria-label="창 닫기"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
+  </div>
+ </div>
  </div>
 </header>
 <div id="sidebarBackdrop" class="sidebar-backdrop" aria-hidden="true" hidden></div>
@@ -449,27 +588,23 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     <button type="button" class="button icon-button" id="newFile" aria-label="작업 폴더에 새 문서" title="새 문서"><svg class="icon" aria-hidden="true"><use href="#i-add"/></svg></button>
   </div>
   <nav id="tree" class="tree" aria-label="작업 폴더 파일"></nav>
-  <div id="leftGrip" class="separator left-grip" tabindex="0" role="separator" aria-label="파일 트리 너비" aria-orientation="vertical" aria-controls="sidebar" aria-valuemin="160" aria-valuemax="340"></div>
+  <div id="leftGrip" class="separator panel-grip left-grip" tabindex="0" role="separator" aria-label="파일 트리 너비" aria-orientation="vertical" aria-controls="sidebar" aria-valuemin="160" aria-valuemax="340"></div>
 </aside>
 <main id="layout" class="layout">
   <div id="stage" class="stage">
     <div class="tab-zone" id="tabZone" hidden>
       <div class="doc-tabs" id="documentTabs" role="tablist" aria-label="열린 문서 탭"></div>
-      <button type="button" class="button icon-button tab-overflow" id="tabOverflow" aria-label="열린 문서 목록" aria-expanded="false" title="열린 문서 목록" hidden><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+      <button type="button" class="button icon-button open-tabs-button" id="openTabsButton" aria-label="열린 탭 목록" aria-haspopup="menu" aria-controls="openTabsMenu" aria-expanded="false" title="열린 탭 목록" hidden><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
     </div>
     <div id="workspaceSearch" class="find-bar" role="search" aria-label="작업 폴더 검색" hidden>
       <div class="find-search-row">
-        <label class="find-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="workspaceSearchInput" aria-label="작업 폴더 검색어" placeholder="파일명 또는 제목" autocomplete="off" spellcheck="false"></label>
+        <label class="find-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="workspaceSearchInput" aria-label="작업 폴더 검색어" placeholder="파일명 또는 문서 내용" autocomplete="off" spellcheck="false"></label>
         <button type="button" class="button find-clear" id="workspaceSearchClear" aria-label="작업 폴더 검색어 지우기" hidden>지우기</button>
       </div>
       <div class="find-controls">
-        <form class="find-scopes" id="workspaceSearchScopes" role="radiogroup" aria-label="작업 폴더 검색 범위">
-          <label class="find-scope"><input type="radio" name="scope" value="file" checked><span>파일 찾기</span></label>
-          <label class="find-scope"><input type="radio" name="scope" value="workspace"><span>폴더 내용</span></label>
-        </form>
         <div class="find-workspace"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span id="workspaceSearchFolder"></span></div>
+        <span id="workspaceSearchCount" class="find-count" role="status"></span>
       </div>
-      <div class="find-status" id="workspaceSearchStatus" hidden><span id="workspaceSearchCount" class="find-count" role="status"></span></div>
       <button type="button" class="button icon-button find-close" id="workspaceSearchClose" aria-label="작업 폴더 검색 닫기" title="닫기 (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
       <div id="workspaceSearchResults" class="find-results" role="region" aria-label="검색 결과" hidden></div>
     </div>
@@ -477,6 +612,11 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       <div class="find-search-row">
         <label class="find-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="findInput" aria-label="문서 내 검색어" placeholder="문서에서 찾기" autocomplete="off" spellcheck="false"></label>
         <button type="button" class="button find-clear" id="findClear" aria-label="문서 내 검색어 지우기" hidden>지우기</button>
+        <div class="find-options" role="group" aria-label="문서 내 찾기 옵션">
+          <button type="button" class="button find-option" data-find-option="caseSensitive" title="대소문자 구분" aria-label="대소문자 구분" aria-pressed="false">Aa</button>
+          <button type="button" class="button find-option" data-find-option="wholeWord" title="단어 전체 일치" aria-label="단어 전체 일치" aria-pressed="false">ab</button>
+          <button type="button" class="button find-option" data-find-option="regexp" title="정규식" aria-label="정규식" aria-pressed="false">.*</button>
+        </div>
       </div>
       <div class="find-status">
         <span id="findCount" class="find-count" role="status"></span>
@@ -486,7 +626,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       <button type="button" class="button icon-button find-close" id="findClose" aria-label="문서 내 찾기 닫기" title="닫기 (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
     <div id="documentSurface" class="document-surface">
-      <section id="editor" class="editor" hidden><textarea id="source" aria-label="Markdown 원문" spellcheck="false"></textarea></section>
+      <section id="editor" class="editor" hidden>
+        <div id="sourceActiveLine" class="source-active-line" aria-hidden="true" hidden></div>
+        <textarea id="source" aria-label="Markdown 원문" spellcheck="false"></textarea>
+      </section>
       <div id="editGrip" class="separator" tabindex="0" role="separator" aria-label="편집 영역 너비" aria-orientation="vertical" aria-valuemin="30" aria-valuemax="70" hidden></div>
       <div id="readingPane" class="reading-pane">
         <section id="reading" class="reading" aria-label="문서 보기" tabindex="0">
@@ -513,7 +656,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
                 <canvas id="mapPage" class="map-page" aria-hidden="true"></canvas>
                 <div id="mapViewport" class="map-viewport" aria-hidden="true"></div>
               </div>
-              <div id="navigatorGrip" class="separator navigator-grip" tabindex="0" role="separator" aria-label="미니맵 너비" aria-orientation="vertical" aria-controls="minimap" aria-valuemin="80" aria-valuemax="240"></div>
+              <div id="navigatorGrip" class="separator panel-grip navigator-grip" tabindex="0" role="separator" aria-label="미니맵 너비" aria-orientation="vertical" aria-controls="minimap" aria-valuemin="80" aria-valuemax="240"></div>
             </div>
             <span class="outline-hint" aria-hidden="true">목차</span>
           </aside>
@@ -522,9 +665,71 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     </div>
   </div>
 </main>
-<footer class="statusbar"><span id="encoding">UTF-8</span><span id="eol">LF</span><span id="status" role="status"></span><span class="spacer"></span><span class="monitor" id="monitor" title="열어 둔 파일이 외부에서 저장되면 문서를 갱신합니다.">파일 변경 감지</span></footer>
+<footer class="statusbar">
+  <span id="encoding">UTF-8</span><span id="eol">LF</span>
+  <div class="status-controls">
+    <span id="fileState" role="status"></span>
+    <kbd id="saveShortcut" title="저장 단축키" hidden></kbd>
+    <button type="button" class="button" id="resolveConflict" aria-label="충돌 해결" hidden>해결</button>
+    <div id="changeTools" class="change-tools" role="group" aria-label="외부 변경점" hidden>
+      <span id="changeLabel" role="status"></span>
+      <button id="previousChange" type="button" class="button icon-button" aria-label="이전 변경점" title="이전 변경점"><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
+      <button id="nextChange" type="button" class="button icon-button" aria-label="다음 변경점" title="다음 변경점"><svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
+    </div>
+  </div>
+  <span id="status" role="status"></span>
+  <time id="modifiedStatus" title="마지막 수정 시각" hidden></time>
+</footer>
+<dialog id="settingsPanel" class="settings-popup" aria-labelledby="settingsTitle">
+  <header class="settings-header">
+    <h2 id="settingsTitle">설정</h2>
+    <button type="button" class="button icon-button" id="settingsClose" aria-label="설정 닫기" title="설정 닫기"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+  </header>
+  <div class="settings-layout">
+    <div class="settings-categories" id="settingsCategories" role="tablist" aria-label="설정 카테고리" aria-orientation="vertical">
+      <button type="button" class="button" id="settingsDisplayTab" role="tab" aria-controls="settingsDisplay" aria-selected="true"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg>화면</button>
+      <button type="button" class="button" id="settingsFilesTab" role="tab" aria-controls="settingsFiles" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>파일 탐색</button>
+    </div>
+    <section id="settingsDisplay" class="settings-group" role="tabpanel" aria-labelledby="settingsDisplayTab">
+      <h3>화면</h3>
+      <div class="setting-row">
+        <span id="settingThemeLabel">테마</span>
+        <div class="setting-options" id="settingTheme" role="radiogroup" aria-labelledby="settingThemeLabel">
+          <label><input type="radio" name="settingsTheme" value="system" aria-label="시스템 설정 따르기" checked><span>시스템</span></label>
+          <label><input type="radio" name="settingsTheme" value="light"><span>라이트</span></label>
+          <label><input type="radio" name="settingsTheme" value="dark"><span>다크</span></label>
+        </div>
+      </div>
+      <div class="setting-row">
+        <span id="settingWidthLabel">본문 폭</span>
+        <div class="setting-options" id="settingWidth" role="radiogroup" aria-labelledby="settingWidthLabel">
+          <label><input type="radio" name="settingsWidth" value="좁게"><span>좁게</span></label>
+          <label><input type="radio" name="settingsWidth" value="보통" checked><span>보통</span></label>
+          <label><input type="radio" name="settingsWidth" value="넓게"><span>넓게</span></label>
+        </div>
+      </div>
+      <div class="setting-row">
+        <label for="settingMap">미니맵 표시</label>
+        <input type="checkbox" role="switch" class="setting-toggle" id="settingMap">
+      </div>
+      <div class="setting-row">
+        <span><span id="panelWidthSetting">패널 너비</span><output id="settingPanelWidths" class="setting-detail"></output></span>
+        <button type="button" class="button outline" id="resetPanelWidths" aria-labelledby="panelWidthSetting resetPanelWidths">기본값 복원</button>
+      </div>
+    </section>
+    <section id="settingsFiles" class="settings-group" role="tabpanel" aria-labelledby="settingsFilesTab" hidden>
+      <h3>파일 탐색</h3>
+      <div class="setting-row">
+        <label for="settingHiddenFolders">숨김 폴더 표시</label>
+        <input type="checkbox" role="switch" class="setting-toggle" id="settingHiddenFolders">
+      </div>
+    </section>
+  </div>
+</dialog>
 <div id="menu" class="popup" hidden></div>
-<section id="outlinePopup" class="popup outline-popup" aria-label="문서 목차" hidden><div class="outline-title">목차</div><nav id="outlineList" class="toc-list" aria-label="문서 목차"></nav></section>
+<div id="openTabsMenu" class="popup open-tabs-menu" role="menu" aria-label="열린 탭" hidden></div>
+<div id="workspaceFolderMenu" class="popup workspace-folder-menu" role="menu" aria-label="작업 폴더" hidden></div>
+<div id="outlinePopup" class="popup outline-popup" hidden><nav id="outlineList" class="toc-list" aria-label="문서 목차"></nav></div>
 <section id="linksPopup" class="popup links-popup" aria-label="관련 링크" hidden>
   <div class="links-group">
     <h2 class="links-title">이 문서를 가리키는 링크</h2>
@@ -549,26 +754,37 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     <div class="dialog-actions"><button type="button" class="button outline" id="cancelNew">취소</button><button type="submit" class="button primary">만들기</button></div>
   </form>
 </dialog>
-<dialog id="dirtyDialog" role="alertdialog" aria-labelledby="dirtyTitle" aria-describedby="dirtyDescription">
+<dialog id="dirtyDialog" class="confirm-dialog" role="alertdialog" aria-labelledby="dirtyTitle" aria-describedby="dirtyFile dirtyDescription">
   <form method="dialog">
-    <h2 id="dirtyTitle">저장하지 않은 변경이 있습니다</h2>
-    <p id="dirtyDescription">문서를 닫기 전에 변경 내용을 저장할까요?</p>
-    <div class="dialog-actions"><button class="button" value="cancel" autofocus>취소</button><button class="button outline" value="discard">저장하지 않고 닫기</button><button class="button primary" value="save">저장 후 닫기</button></div>
+    <h2 id="dirtyTitle">변경 내용을 저장할까요?</h2>
+    <p class="confirm-file"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg><span id="dirtyFile"></span></p>
+    <p class="confirm-detail" id="dirtyDescription">저장하지 않고 닫으면 이번 편집 내용이 사라집니다.</p>
+    <div class="dialog-actions">
+      <button type="submit" class="button" value="cancel" autofocus>취소</button>
+      <button type="submit" class="button confirm-discard" value="discard">저장하지 않고 닫기</button>
+      <button type="submit" class="button primary" value="save">저장 후 닫기</button>
+    </div>
   </form>
 </dialog>
+<script src="../ui/find-pattern.js"></script>
 <script>
 (() => {
   'use strict';
 
   const $ = (id) => document.getElementById(id);
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const previewQuery = new URLSearchParams(location.search);
+  const outlineStyle = previewQuery.get('outline');
+  const useOutlineIcon = outlineStyle === 'icon';
+  const useOutlineSections = outlineStyle === 'sections';
+  const compareOutline = useOutlineIcon || useOutlineSections || outlineStyle === 'ticks';
   const mac = /Mac/.test(navigator.platform);
   const modLabel = mac ? '⌘' : 'Ctrl';
   const fence = String.fromCharCode(96).repeat(3);
   const initialFile = 'docs/architecture.md';
   const projects = {
     'payments-docs': {
-      'README.md': '# 결제 서비스 문서\n\n설계와 운영에 필요한 문서를 모아 둡니다.\n\n- [아키텍처 설계서](docs/architecture.md)\n- [온보딩 가이드](docs/onboarding.md)\n- [멱등 키 저장소](docs/adr/007-idempotency.md)',
+      'README.md': '# 결제 서비스 문서\n\n설계와 운영에 필요한 문서를 모아 둡니다.\n\n- [아키텍처 설계서](docs/architecture.md)\n- [Mermaid 다이어그램 샘플](docs/diagrams.md)\n- [온보딩 가이드](docs/onboarding.md)\n- [멱등 키 저장소](docs/adr/007-idempotency.md)',
       [initialFile]: [
         '---',
         'title: 결제 서비스 아키텍처 설계서',
@@ -642,6 +858,69 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
         '- 알림 기준: 승인 실패율 2% 초과 상태가 5분 지속될 때',
         '- 관련 결정: [ADR-007 멱등 키 저장소](adr/007-idempotency.md)',
       ].join('\n'),
+      'docs/diagrams.md': [
+        '# Mermaid 다이어그램 샘플',
+        '',
+        '결제 서비스의 데이터 모델, 승인 절차, 서비스 간 호출을 예시로 보여줍니다.',
+        '',
+        '## ERD',
+        '',
+        '가맹점은 여러 결제를 받을 수 있고, 각 결제에는 여러 원장 항목이 연결됩니다.',
+        '',
+        fence + 'mermaid',
+        'erDiagram',
+        '    direction LR',
+        '    accTitle: 결제 데이터 모델',
+        '    MERCHANT ||--o{ PAYMENT : "결제 접수"',
+        '    PAYMENT ||--o{ LEDGER_ENTRY : "원장 기록"',
+        '    MERCHANT {',
+        '        bigint id PK',
+        '        string name',
+        '    }',
+        '    PAYMENT {',
+        '        bigint id PK',
+        '        bigint merchant_id FK',
+        '        bigint amount',
+        '        string status',
+        '    }',
+        '    LEDGER_ENTRY {',
+        '        bigint id PK',
+        '        bigint payment_id FK',
+        '        bigint amount',
+        '        string direction',
+        '    }',
+        fence,
+        '',
+        '## 플로우차트',
+        '',
+        fence + 'mermaid',
+        'flowchart TD',
+        '    accTitle: 결제 승인 절차',
+        '    Request([결제 요청]) --> Existing{기존 처리 결과가 있는가?}',
+        '    Existing -->|예| Reuse([기존 결과 반환])',
+        '    Existing -->|아니요| Approved{PG 승인 성공?}',
+        '    Approved -->|예| Ledger[원장 기록]',
+        '    Approved -->|아니요| Failed([실패 응답])',
+        '    Ledger --> Done([승인 응답])',
+        fence,
+        '',
+        '## 시퀀스 다이어그램',
+        '',
+        fence + 'mermaid',
+        'sequenceDiagram',
+        '    accTitle: 결제 요청과 승인 응답',
+        '    participant C as 클라이언트',
+        '    participant A as 결제 API',
+        '    participant P as PG사',
+        '    participant L as 원장',
+        '    C->>A: 결제 요청',
+        '    A->>P: 승인 요청',
+        '    P-->>A: 승인 결과',
+        '    A->>L: 차변·대변 기록',
+        '    L-->>A: 기록 완료',
+        '    A-->>C: 승인 응답',
+        fence,
+      ].join('\n'),
       'docs/onboarding.md': '# 온보딩 가이드\n\n## 읽을 문서\n\n처음이라면 [아키텍처 설계서](architecture.md)부터 읽으세요.\n\n## 개발 환경\n\n결제 샌드박스에서 승인과 취소 흐름을 확인합니다.\n\n## 운영 대시보드\n\n[모니터링 가이드](monitoring.md)에서 대시보드 주소를 확인합니다.',
       'docs/adr/007-idempotency.md': '# ADR-007 멱등 키 저장소\n\n## 배경\n\n재시도로 같은 결제가 여러 번 승인되는 상황을 방지합니다.\n\n## 결정\n\nRedis에서 멱등 키를 선점하고 처리 결과를 저장합니다.\n\n## 적용 위치\n\n[아키텍처 설계서](../architecture.md)의 결제 승인 흐름을 참고합니다.',
       'docs/adr/008-outbox.md': '# ADR-008 아웃박스 패턴\n\n## 배경\n\n결제 원장과 정산 이벤트의 일관성을 확보합니다.\n\n## 결정\n\n원장 트랜잭션에서 아웃박스를 함께 기록하고 워커가 이벤트를 발행합니다.',
@@ -654,23 +933,37 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   };
   const limits = {
     left: { min: 160, max: 340, defaultWidth: 264 },
-    navigator: { min: 80, max: 240, defaultWidth: 180 },
+    navigator: { min: 80, max: 160, defaultWidth: 128 },
     split: { min: 30, max: 70, defaultWidth: 50 },
   };
   const docWidths = { 좁게: 640, 보통: 780, 넓게: 1080 };
   const prefKey = 'mdv-ui-prototype-v1';
   const savedKey = 'mdv-ui-prototype-saved-v1';
   const recentsKey = 'mdv-ui-prototype-recents-v1';
+  const tabsKey = 'mdv-ui-prototype-tabs-v1';
   const recentLimit = 8;
+  const sampleModifiedAt = new Date(2026, 11, 1, 9, 30).getTime();
+  const modifiedTimes = Object.fromEntries(Object.entries(projects).map(([folder, docs]) => [
+    folder, new Map(Object.keys(docs).map((path) => [path, sampleModifiedAt])),
+  ]));
+  const modifiedTimeFormat = new Intl.DateTimeFormat('ko-KR', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  });
   let prefs = {};
   let savedSamples = [];
+  let tabSessions = {};
   try { prefs = JSON.parse(localStorage.getItem(prefKey) || '{}') || {}; } catch {}
+  try { tabSessions = JSON.parse(localStorage.getItem(tabsKey) || '{}') || {}; } catch {}
   try {
     const stored = JSON.parse(localStorage.getItem(savedKey) || '[]');
-    if (Array.isArray(stored)) savedSamples = stored.filter((entry) => Array.isArray(entry) && entry.length === 3 && entry.every((value) => typeof value === 'string'));
+    if (Array.isArray(stored)) savedSamples = stored.filter((entry) =>
+      Array.isArray(entry) && (entry.length === 3 || entry.length === 4) && entry.slice(0, 3).every((value) => typeof value === 'string'));
   } catch {}
-  for (const [folder, path, contents] of savedSamples) {
-    if (Object.hasOwn(projects, folder) && /\.md$/i.test(path) && path.split('/').every((part) => part && part !== '.' && part !== '..')) projects[folder][path] = contents;
+  for (const [folder, path, contents, modifiedAt] of savedSamples) {
+    if (!Object.hasOwn(projects, folder) || !/\.(md|markdown)$/i.test(path) || !path.split('/').every((part) => part && part !== '.' && part !== '..')) continue;
+    projects[folder][path] = contents;
+    if (typeof modifiedAt === 'number' && Number.isFinite(new Date(modifiedAt).getTime())) modifiedTimes[folder].set(path, modifiedAt);
+    else modifiedTimes[folder].delete(path);
   }
   let recents = [{ folder: 'payments-docs', file: initialFile }];
   try {
@@ -694,12 +987,14 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     navigator: savedWidth('navigator', prefs.navigatorWidth ?? prefs.minimapWidth),
     split: savedWidth('split'),
     leftOn: prefs.leftOn !== false,
-    mapOn: prefs.mapOn !== false,
+    mapOn: !compareOutline && prefs.mapOn !== false,
     width: Object.hasOwn(docWidths, prefs.width) ? prefs.width : '보통',
     theme: ['system', 'light', 'dark'].includes(prefs.theme) ? prefs.theme : 'system',
-    showHidden: false,
+    showHidden: prefs.showHidden === true,
     folded: new Set(),
     tabs: [],
+    recentFolders: Array.isArray(prefs.recentFolders)
+      ? prefs.recentFolders.filter((folder) => Object.hasOwn(projects, folder)) : Object.keys(projects),
     history: [{ folder: 'payments-docs', file: initialFile }],
     historyIndex: 0,
     recents,
@@ -713,13 +1008,15 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   const reading = $('reading');
   const article = $('article');
   const source = $('source');
+  const sourceActiveLine = $('sourceActiveLine');
+  const settingsPanel = $('settingsPanel');
+  const settingsCategories = $('settingsCategories');
+  const settingsTabs = [...settingsCategories.querySelectorAll('[role="tab"]')];
   const findBar = $('findBar');
   const findInput = $('findInput');
   const workspaceSearch = $('workspaceSearch');
   const workspaceSearchButton = $('workspaceSearchButton');
   const workspaceSearchInput = $('workspaceSearchInput');
-  const workspaceSearchScopes = $('workspaceSearchScopes');
-  const workspaceSearchScope = workspaceSearchScopes.elements.scope;
   const workspaceSearchResults = $('workspaceSearchResults');
   const mapSurface = $('mapSurface');
   const mapPage = $('mapPage');
@@ -737,6 +1034,9 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   let popupAnchor = null;
   let outlineTimer = 0;
   let outlineTop = null;
+  let outlineHoverAnchor = null;
+  let sourceLineFrame = 0;
+  let measuredSourceLine = null;
   let newFolder = '';
   let statusTimer = 0;
   let jumpTimer = 0;
@@ -748,12 +1048,20 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   let findMatches = [];
   let findIndex = -1;
   let findFallbackRange = null;
+  const documentFindOptions = { caseSensitive: false, wholeWord: false, regexp: false };
+  let findWorker = null;
+  let findTimer = 0;
   let findReturnFocus = null;
   let workspaceSearchReturnFocus = null;
+  let mermaidLoading;
+  let diagramQueue = Promise.resolve();
+  let diagramId = 0;
 
   function storePreferences() {
-    const { left, navigator: navigatorWidth, split, leftOn, mapOn, width, theme } = state;
-    try { localStorage.setItem(prefKey, JSON.stringify({ left, navigatorWidth, split, leftOn, mapOn, width, theme })); } catch {}
+    const { left, navigator: navigatorWidth, split, leftOn, mapOn, width, theme, showHidden, recentFolders } = state;
+    // 비교 주소에서 바꾼 미니맵 표시 여부는 일반 미리보기 설정에 저장하지 않는다.
+    const storedMapOn = compareOutline ? prefs.mapOn : mapOn;
+    try { localStorage.setItem(prefKey, JSON.stringify({ left, navigatorWidth, split, leftOn, mapOn: storedMapOn, width, theme, showHidden, recentFolders })); } catch {}
   }
 
   function element(tag, text, className) {
@@ -867,6 +1175,71 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     return wrapper;
   }
 
+  function loadMermaid() {
+    mermaidLoading ??= new Promise((resolve, reject) => {
+      const script = element('script');
+      script.src = '../ui/vendor/mermaid/mermaid.min.js';
+      script.onload = () => resolve(window.mermaid);
+      script.onerror = () => {
+        mermaidLoading = undefined;
+        script.remove();
+        reject(new Error('Mermaid 라이브러리를 불러오지 못했습니다.'));
+      };
+      document.head.append(script);
+    });
+    return mermaidLoading;
+  }
+
+  function renderDiagrams() {
+    const theme = document.documentElement.dataset.theme;
+    const diagrams = [...article.querySelectorAll('.diagram')];
+    if (!diagrams.length) return;
+    diagramQueue = diagramQueue.then(async () => {
+      let changed = false;
+      for (const diagram of diagrams) {
+        if (!diagram.isConnected || diagram.dataset.theme === theme ||
+            document.documentElement.dataset.theme !== theme) continue;
+        const original = diagram.querySelector('pre');
+        const error = diagram.querySelector('.diagram-error');
+        const id = 'preview-mermaid-' + ++diagramId;
+        try {
+          const mermaid = await loadMermaid();
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            suppressErrorRendering: true,
+            theme: theme === 'dark' ? 'dark' : 'neutral',
+            htmlLabels: false,
+            flowchart: { nodeSpacing: 28, rankSpacing: 28 },
+          });
+          const { svg } = await mermaid.render(id, original.textContent);
+          if (!diagram.isConnected || document.documentElement.dataset.theme !== theme) continue;
+          // strict 모드에서 Mermaid가 정화한 SVG만 삽입한다.
+          const template = element('template');
+          template.innerHTML = svg;
+          diagram.querySelector('svg')?.remove();
+          diagram.prepend(template.content.firstElementChild);
+          diagram.dataset.theme = theme;
+          original.hidden = true;
+          error.hidden = true;
+        } catch {
+          if (!diagram.isConnected || document.documentElement.dataset.theme !== theme) continue;
+          diagram.querySelector('svg')?.remove();
+          error.hidden = false;
+          original.hidden = false;
+        } finally {
+          $(`d${id}`)?.remove();
+        }
+        changed = true;
+      }
+      if (changed) {
+        mapContent = null;
+        scheduleNavigation();
+        refreshDocumentFind();
+      }
+    });
+  }
+
   function renderBlocks(lines) {
     const elements = [];
     const isBlock = (line) => /^#{1,6}\s|^>\s?|^\s*\||^\s*(?:-|\d+\.)\s|^\x60{3}/.test(line);
@@ -886,7 +1259,15 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
         while (at < lines.length && !lines[at].startsWith(fence)) code.push(lines[at++]);
         if (at < lines.length) at++;
         pre.append(element('code', code.join('\n')));
-        elements.push(pre);
+        if (line.slice(fence.length).trim() === 'mermaid') {
+          const diagram = element('div', undefined, 'diagram');
+          const error = element('p', '다이어그램을 표시할 수 없습니다. 아래 원문을 확인하세요.', 'diagram-error');
+          error.hidden = true;
+          diagram.append(error, pre);
+          elements.push(diagram);
+        } else {
+          elements.push(pre);
+        }
       } else if (line.trimStart().startsWith('|') && /^\s*\|[\s:|-]+\|\s*$/.test(lines[at] || '')) {
         const rows = [line];
         while (at < lines.length && lines[at].trimStart().startsWith('|')) rows.push(lines[at++]);
@@ -992,9 +1373,16 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     if (state.demo === 'save-error' || state.demo === 'conflict') {
       const saveError = state.demo === 'save-error';
       const alert = element('div', undefined, 'doc-alert');
+      alert.dataset.kind = saveError ? 'error' : 'warning';
+      const copy = element('div', undefined, 'doc-alert-copy');
+      copy.append(
+        icon('alert'),
+        element('strong', saveError ? '저장하지 못했습니다' : '파일이 외부에서 변경됐습니다'),
+        element('p', saveError ? '편집 내용은 그대로 남아 있습니다.' : '외부에서 바뀐 내용이 현재 편집본과 충돌합니다.'),
+      );
       alert.setAttribute('role', 'status');
       alert.append(
-        element('span', saveError ? '저장 실패 · 샘플 변경이 원문에 남아 있습니다.' : '외부 변경이 편집본과 충돌했습니다.'),
+        copy,
         button(saveError ? '다시 저장' : '내 편집 유지', () => finishDemo(saveError), 'button outline'),
       );
       article.append(alert);
@@ -1022,6 +1410,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     if (anchor) restoreReading(anchor);
     if (state.mode === 'read') refreshDocumentFind();
     renderToolbar();
+    renderDiagrams();
   }
 
   function jumpTo(heading) {
@@ -1038,8 +1427,13 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   function headingButton(heading, className, showText) {
     const text = heading.textContent;
     const level = Number(heading.tagName.at(-1));
-    const node = button('', () => {
-      if (activePopup === $('outlinePopup')) closePopup();
+    const node = button('', (event) => {
+      if (activePopup === $('outlinePopup')) {
+        const anchor = popupAnchor.getBoundingClientRect();
+        if (event.detail && event.clientX >= anchor.left && event.clientX < anchor.right &&
+            event.clientY >= anchor.top && event.clientY < anchor.bottom) outlineHoverAnchor = popupAnchor;
+        closePopup();
+      }
       jumpTo(heading);
     }, className);
     node.dataset.destination = heading.dataset.heading;
@@ -1061,17 +1455,24 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const outline = $('outlineList');
     const trigger = $('outlineTrigger');
     const markers = $('mapMarkers');
+    const sectionLevel = Math.max(2, currentHeadings.slice(1).reduce((level, heading) =>
+      Math.min(level, Number(heading.tagName.at(-1))), 6));
     outline.replaceChildren();
-    trigger.replaceChildren();
+    trigger.classList.toggle('outline-trigger-icon', useOutlineIcon);
+    trigger.classList.toggle('outline-trigger-sections', useOutlineSections);
+    trigger.replaceChildren(...(useOutlineIcon ? [icon('outline')] : []));
     markers.replaceChildren();
     for (const heading of currentHeadings) {
       list.append(headingButton(heading, 'toc-link', true));
       outline.append(headingButton(heading, 'toc-link', true));
-      const mark = element('span', undefined, 'outline-mark');
-      mark.dataset.destination = heading.dataset.heading;
-      mark.setAttribute('aria-hidden', 'true');
-      mark.style.setProperty('--mark-width', (heading.matches('h1, h2') ? 14 : 9) + 'px');
-      trigger.append(mark);
+      const level = Number(heading.tagName.at(-1));
+      if (!useOutlineIcon && (!useOutlineSections || level <= sectionLevel)) {
+        const mark = element('span', undefined, 'outline-mark');
+        mark.dataset.destination = heading.dataset.heading;
+        mark.setAttribute('aria-hidden', 'true');
+        if (!useOutlineSections) mark.dataset.depth = String(Math.min(3, level - 1));
+        trigger.append(mark);
+      }
       if (heading.matches('h1, h2')) {
         markers.append(headingButton(heading, 'map-marker', false));
       }
@@ -1092,15 +1493,19 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const outline = $('outlinePopup');
     const previous = outline.querySelector('[aria-current]');
     const activeIndex = Number(active.dataset.heading);
-    const start = clamp(activeIndex - 7, 0, Math.max(0, currentHeadings.length - 16));
-    for (const control of [...layout.querySelectorAll('[data-destination]'), ...outline.querySelectorAll('[data-destination]')]) {
+    const marks = [...$('outlineTrigger').querySelectorAll('.outline-mark')];
+    const currentMark = marks.findLastIndex((mark) => Number(mark.dataset.destination) <= activeIndex);
+    const limit = useOutlineSections ? 10 : 16;
+    const start = clamp(currentMark - Math.floor((limit - 1) / 2), 0, Math.max(0, marks.length - limit));
+    marks.forEach((mark, index) => {
+      mark.hidden = index < start || index >= start + limit;
+      if (index === currentMark) mark.setAttribute('aria-current', 'location');
+      else mark.removeAttribute('aria-current');
+    });
+    for (const control of [...layout.querySelectorAll('[data-destination]:not(.outline-mark)'), ...outline.querySelectorAll('[data-destination]')]) {
       const current = control.classList.contains('map-marker') ? major : active;
       if (control.dataset.destination === current.dataset.heading) control.setAttribute('aria-current', 'location');
       else control.removeAttribute('aria-current');
-      if (control.classList.contains('outline-mark')) {
-        const index = Number(control.dataset.destination);
-        control.hidden = index < start || index >= start + 16;
-      }
     }
     const selected = outline.querySelector('[aria-current]');
     if (!outline.hidden && selected && selected !== previous) selected.scrollIntoView({ block: 'nearest' });
@@ -1110,7 +1515,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     if (frameId) return;
     frameId = requestAnimationFrame(() => {
       frameId = 0;
-      setCurrentHeading();
+      if (!reading.hidden) setCurrentHeading();
       updateMap();
     });
   }
@@ -1127,12 +1532,13 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       });
     };
 
-    for (const block of article.querySelectorAll('pre, .table-wrap, blockquote')) add(block.getBoundingClientRect(), 'block', true);
+    for (const block of article.querySelectorAll('pre, .table-wrap, blockquote, .diagram')) add(block.getBoundingClientRect(), 'block', true);
     const range = document.createRange();
     const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
     for (let text = walker.nextNode(); text; text = walker.nextNode()) {
       if (!text.nodeValue.trim()) continue;
       const parent = text.parentElement;
+      if (parent.closest('.diagram svg')) continue;
       const scroller = parent.closest('pre, .table-wrap');
       const clip = scroller?.getBoundingClientRect() ?? page;
       const tone = parent.closest('[data-heading]') ? 'title' : scroller?.tagName === 'PRE' ? 'code' : scroller ? 'data' : 'line';
@@ -1145,6 +1551,32 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       fragments,
       headings: currentHeadings.map((heading) => heading.getBoundingClientRect().top - top),
     };
+  }
+
+  const mapScroller = () => reading.hidden ? source : reading;
+
+  function measureSourceMap() {
+    const style = getComputedStyle(source);
+    const context = mapPage.getContext('2d');
+    context.font = style.fontSize + ' ' + style.fontFamily;
+    const padding = parseFloat(style.paddingLeft);
+    const width = Math.max(1, source.clientWidth - padding - parseFloat(style.paddingRight));
+    const lineHeight = parseFloat(style.lineHeight);
+    let y = parseFloat(style.paddingTop);
+    const fragments = [];
+    for (const line of source.value.split('\n')) {
+      const indent = Math.min(width, context.measureText(line.match(/^\s*/)[0]).width);
+      const textWidth = context.measureText(line.trimEnd()).width;
+      const tone = /^\s*#{1,6}\s/.test(line) ? 'title' : 'line';
+      for (let start = 0; start < textWidth; start += width) {
+        const x = start ? 0 : indent;
+        const length = Math.min(width, textWidth - start) - x;
+        if (length > 0) fragments.push({ x: padding + x, y, width: length, height: lineHeight, tone });
+        y += lineHeight;
+      }
+      if (!textWidth) y += lineHeight;
+    }
+    return { width: source.clientWidth, height: source.scrollHeight, fragments, headings: [] };
   }
 
   function drawMap(width, height, scale, offset, inset, content) {
@@ -1177,7 +1609,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   }
 
   function updateMap() {
-    if ($('minimap').hidden || reading.hidden) {
+    if ($('minimap').hidden) {
       mapGeometry = null;
       return;
     }
@@ -1187,15 +1619,16 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       mapGeometry = null;
       return;
     }
-    mapContent ??= measureMap();
-    const scale = Math.min(width / Math.max(1, mapContent.width), availableHeight * .8 / Math.max(1, reading.clientHeight));
+    const scroller = mapScroller();
+    mapContent ??= reading.hidden ? measureSourceMap() : measureMap();
+    const scale = Math.min(width / Math.max(1, mapContent.width), availableHeight * .8 / Math.max(1, scroller.clientHeight));
     const inset = (width - mapContent.width * scale) / 2;
     const virtualHeight = mapContent.height * scale;
     const visibleHeight = Math.min(virtualHeight, availableHeight);
-    const maxScroll = Math.max(0, mapContent.height - reading.clientHeight);
-    const progress = maxScroll ? reading.scrollTop / maxScroll : 0;
+    const maxScroll = Math.max(0, mapContent.height - scroller.clientHeight);
+    const progress = maxScroll ? scroller.scrollTop / maxScroll : 0;
     const offset = progress * Math.max(0, virtualHeight - visibleHeight);
-    const thumbHeight = Math.min(visibleHeight, reading.clientHeight * scale);
+    const thumbHeight = Math.min(visibleHeight, scroller.clientHeight * scale);
     const track = Math.max(0, visibleHeight - thumbHeight);
     const thumbTop = mapInset + track * progress;
     mapPage.style.height = visibleHeight + 'px';
@@ -1205,7 +1638,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     thumb.style.left = (mapPage.offsetLeft + inset - 2) + 'px';
     thumb.style.width = (mapContent.width * scale + 4) + 'px';
     drawMap(width, visibleHeight, scale, offset, inset, mapContent);
-    for (const marker of $('mapMarkers').children) {
+    for (const marker of reading.hidden ? [] : $('mapMarkers').children) {
       const y = mapContent.headings[Number(marker.dataset.destination)] * scale - offset + mapInset;
       marker.style.top = y + 'px';
       marker.hidden = y < mapInset || y > visibleHeight + mapInset;
@@ -1244,20 +1677,20 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       const container = element('li');
       const row = element('div', undefined, 'file-row');
       const opened = item.children && !state.folded.has(item.path);
-      const main = button('', (event) => {
+      const main = button('', () => {
         if (item.children) {
           if (opened) state.folded.add(item.path);
           else state.folded.delete(item.path);
           renderTree(item.path);
         } else {
-          openTreeFile(item.path, event.ctrlKey || event.metaKey);
+          openTreeFile(item.path);
         }
       }, 'tree-file');
       if (!item.children) {
         main.addEventListener('auxclick', (event) => {
           if (event.button !== 1) return;
           event.preventDefault();
-          openTreeFile(item.path, true);
+          openTreeFile(item.path);
         });
       }
       main.dataset.path = item.path;
@@ -1307,10 +1740,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     if (restoreFocus) $('sidebarToggle').focus({ preventScroll: true });
   }
 
-  async function openTreeFile(path, newTab) {
+  async function openTreeFile(path) {
     const wasOverlay = sidebarOverlayOpen;
     closeSidebarOverlay();
-    if (await openFile(path, state.folder, { newTab }) && wasOverlay) {
+    if (await openFile(path, state.folder, { newTab: true }) && wasOverlay) {
       (state.mode === 'edit' ? source : reading).focus({ preventScroll: true });
     }
   }
@@ -1326,13 +1759,36 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   function placePopup(node, anchor) {
     const box = anchor.getBoundingClientRect();
     const isOutline = node === $('outlinePopup');
-    const alignsRight = anchor.closest('.topbar');
-    let left = isOutline ? box.left - node.offsetWidth : alignsRight ? box.right - node.offsetWidth : box.left;
+    const alignsRight = anchor.closest('.topbar') || anchor === $('openTabsButton');
+    let left = alignsRight ? box.right - node.offsetWidth : box.left;
     let top = isOutline ? outlineTop ?? box.top : box.bottom + 6;
+    if (isOutline) {
+      node.style.removeProperty('width');
+      node.style.removeProperty('max-height');
+      const right = reading.getBoundingClientRect().right - 8;
+      const textRight = article.getBoundingClientRect().right - parseFloat(getComputedStyle(article).paddingInlineEnd);
+      const available = Math.floor(right - textRight - 8);
+      const fitsMargin = available >= 196;
+      node.toggleAttribute('data-in-margin', fitsMargin);
+      if (fitsMargin) {
+        node.style.width = Math.min(node.offsetWidth, available) + 'px';
+        left = right - node.offsetWidth;
+        if (outlineTop !== null) {
+          const pointerY = outlineTop + 12;
+          const below = innerHeight - pointerY - 16;
+          const above = pointerY - 16;
+          const placeBelow = below >= node.offsetHeight || below >= above;
+          node.style.maxHeight = Math.min(node.offsetHeight, placeBelow ? below : above) + 'px';
+          top = placeBelow ? pointerY + 8 : pointerY - 8 - node.offsetHeight;
+        }
+      } else {
+        const gap = parseFloat(getComputedStyle(node).getPropertyValue('--anchor-gap'));
+        left = box.left - node.offsetWidth - gap;
+      }
+    }
     if (node === workspaceSearch) {
-      const panel = stage.getBoundingClientRect();
-      left = panel.left + (panel.width - node.offsetWidth) / 2;
-      top = Math.max($('windowBar').getBoundingClientRect().bottom, $('tabZone').getBoundingClientRect().bottom) + 12;
+      left = box.left;
+      top = $('windowBar').getBoundingClientRect().bottom + 8;
     }
     node.style.left = clamp(left, 8, innerWidth - node.offsetWidth - 8) + 'px';
     node.style.top = clamp(top, 8, innerHeight - node.offsetHeight - 8) + 'px';
@@ -1363,6 +1819,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   }
 
   function openOutline(anchor, focusList, top = null) {
+    if (!focusList && outlineHoverAnchor === anchor) return;
     clearTimeout(outlineTimer);
     const outline = $('outlinePopup');
     if (activePopup !== outline || popupAnchor !== anchor) {
@@ -1381,6 +1838,11 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     outlineTimer = setTimeout(() => {
       if (activePopup === outline && !outline.contains(document.activeElement)) closePopup();
     }, 180);
+  }
+
+  function leaveOutlineTrigger(event) {
+    if (event.pointerType === 'mouse') outlineHoverAnchor = null;
+    scheduleOutlineClose(event);
   }
 
   function menuCommand([text, action, shortcut, disabled]) {
@@ -1412,7 +1874,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     return next[key];
   }
 
-  function cascadeFor(anchor, groups) {
+  function cascadeFor(anchor, groups, focusFirst) {
     const menu = $('menu');
     if (activePopup === menu && popupAnchor === anchor) {
       closePopup(true);
@@ -1425,17 +1887,18 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     actions.setAttribute('role', 'menu');
     actions.id = 'appMenuActions';
     let selected = -1;
+    const categoryButtons = [];
     const commands = () => [...actions.querySelectorAll('button:not(:disabled)')];
     const choose = (index) => {
       if (index === selected) return;
       const focusInActions = actions.contains(document.activeElement);
       selected = index;
-      for (const [i, item] of [...categories.children].entries()) {
+      for (const [i, item] of categoryButtons.entries()) {
         item.setAttribute('aria-expanded', String(i === index));
         item.tabIndex = i === index ? 0 : -1;
       }
       const entries = groups[index][1];
-      actions.setAttribute('aria-labelledby', categories.children[index].id);
+      actions.setAttribute('aria-labelledby', categoryButtons[index].id);
       actions.replaceChildren(...entries.map((entry) => {
         if (!entry) {
           const divider = element('hr');
@@ -1443,28 +1906,45 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
           return divider;
         }
         const item = menuCommand(entry);
-        item.setAttribute('role', 'menuitem');
+        const checked = entry[4];
+        item.setAttribute('role', checked === undefined ? 'menuitem' : 'menuitemradio');
+        if (checked !== undefined) item.setAttribute('aria-checked', String(checked));
+        if (checked) item.append(icon('check'));
         item.tabIndex = -1;
         return item;
       }));
-      if (focusInActions) categories.children[index].focus();
+      if (focusInActions) categoryButtons[index].focus();
       if (activePopup === menu) placePopup(menu, anchor);
     };
-    for (const [index, [name]] of groups.entries()) {
+    for (const [index, [name, , glyph]] of groups.entries()) {
       const item = button(name, () => { choose(index); commands()[0]?.focus(); }, 'button cascade-category');
       item.id = 'appMenuCategory-' + index;
       item.setAttribute('role', 'menuitem');
       item.setAttribute('aria-haspopup', 'menu');
       item.setAttribute('aria-controls', actions.id);
-      item.append(icon('chevron'));
+      item.prepend(icon(glyph));
+      item.append(icon('chevron', 'cascade-chevron'));
       item.addEventListener('pointerenter', () => choose(index));
       item.addEventListener('focus', () => choose(index));
       categories.append(item);
+      categoryButtons.push(item);
     }
+    const settings = element('div', undefined, 'cascade-settings');
+    settings.setAttribute('role', 'presentation');
+    const settingsItem = menuCommand(['설정', openSettings, modLabel + '+,']);
+    settingsItem.classList.add('cascade-category');
+    settingsItem.setAttribute('role', 'menuitem');
+    settingsItem.setAttribute('aria-haspopup', 'dialog');
+    settingsItem.setAttribute('aria-controls', settingsPanel.id);
+    settingsItem.setAttribute('aria-keyshortcuts', findModifier + '+,');
+    settingsItem.tabIndex = -1;
+    settingsItem.prepend(icon('settings'));
+    settings.append(settingsItem);
+    categories.append(settings);
+    const options = [...categoryButtons, settingsItem];
     categories.addEventListener('keydown', (event) => {
-      const options = [...categories.children];
       const target = menuIndex(event.key, options);
-      if (target === undefined && event.key !== 'ArrowRight') return;
+      if (target === undefined && (event.key !== 'ArrowRight' || document.activeElement === settingsItem)) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.key === 'ArrowRight') commands()[0]?.focus();
@@ -1476,27 +1956,17 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       if (target === undefined && event.key !== 'ArrowLeft') return;
       event.preventDefault();
       event.stopPropagation();
-      if (event.key === 'ArrowLeft') categories.children[selected].focus();
+      if (event.key === 'ArrowLeft') categoryButtons[selected].focus();
       else options[target].focus();
     });
     menu.classList.add('cascade-menu');
     menu.replaceChildren(categories, actions);
     choose(0);
-    showPopup(menu, anchor);
+    showPopup(menu, anchor, focusFirst);
   }
-  async function copyText(value) {
-    try {
-      await navigator.clipboard.writeText(value);
-      notify('복사됨 · ' + value);
-    } catch {
-      notify(value);
-    }
-  }
-
   function showTreeMenu(anchor, item) {
     const folder = item.children ? item.path : folderName(item.path);
     const entries = [
-      ['상대 경로 복사', () => copyText(item.path)],
       ['여기에 새 문서 만들기', () => openNewFile(folder)],
     ];
     if (!item.children) entries.unshift(['새 탭에서 열기', () => openFile(item.path, state.folder, { newTab: true })]);
@@ -1527,15 +1997,19 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   }
 
   function showDocumentActions(anchor, tab) {
-    const path = tab?.path ?? state.file;
-    if (!path) return;
-    menuFor(anchor, [['문서', [
-      ['상대 경로 복사', () => copyText(path)],
-      [state.tabs.length > 1 ? '탭 닫기' : '문서 닫기', () => {
-        if (tab) closeTab(tab, null, true);
-        else openFile(null);
-      }],
-    ]]]);
+    const index = state.tabs.indexOf(tab);
+    const left = state.tabs.slice(0, index);
+    const right = state.tabs.slice(index + 1);
+    const closeAroundTab = (tabs) => closeTabs(tabs, { keepTab: tab, focusTab: true });
+    menuFor(anchor, [
+      ['', [[state.tabs.length > 1 ? '탭 닫기' : '문서 닫기', () => closeTab(tab, null, true)]]],
+      ['', [
+        ['다른 탭 닫기', () => closeAroundTab([...left, ...right]), '', state.tabs.length < 2],
+        ['왼쪽 탭 닫기', () => closeAroundTab(left), '', !left.length],
+        ['오른쪽 탭 닫기', () => closeAroundTab(right), '', !right.length],
+      ]],
+      ['', [['모든 탭 닫기', () => closeTabs(state.tabs, { focusTab: true })]]],
+    ]);
   }
 
   function tabName(tab) {
@@ -1545,14 +2019,37 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     return name + (duplicate ? ' · ' + (folderName(tab.path) || state.folder) : '');
   }
 
-  function syncTabOverflow(revealActive = false) {
-    const zone = $('tabZone');
+  function showOpenTabs() {
+    const menu = $('openTabsMenu');
+    const items = state.tabs.map((tab) => {
+      const selected = tab.path === state.file;
+      const edited = tabDirty(tab);
+      const name = fileName(tab.path);
+      const folder = folderName(tab.path).split('/').join(' / ');
+      const item = menuCommand(['', () => activateExistingTab(tab, true)]);
+      const copy = item.firstElementChild;
+      copy.className = 'open-tab-copy';
+      copy.append(element('span', name));
+      if (folder) copy.append(element('small', folder, 'open-tab-path'));
+      item.title = tab.path;
+      item.setAttribute('role', 'menuitemradio');
+      item.setAttribute('aria-checked', String(selected));
+      if (edited) item.setAttribute('aria-label', [name, folder, '미저장'].filter(Boolean).join(' · '));
+      const status = element('span', undefined, 'open-tab-status');
+      status.setAttribute('aria-hidden', 'true');
+      if (edited) status.append(element('span', '', 'tab-dot'));
+      if (selected) status.append(icon('check'));
+      item.append(status);
+      return item;
+    });
+    menu.replaceChildren(...items);
+    showPopup(menu, $('openTabsButton'), false);
+    if (!menu.hidden) menu.querySelector('[aria-checked="true"]')?.focus();
+  }
+
+  function revealActiveTab() {
+    if ($('tabZone').hidden) return;
     const strip = $('documentTabs');
-    const overflow = $('tabOverflow');
-    if (zone.hidden) return;
-    overflow.hidden = true;
-    overflow.hidden = strip.scrollWidth <= strip.clientWidth + 1;
-    if (!revealActive) return;
     const selected = strip.querySelector('[aria-selected="true"]')?.closest('.doc-tab');
     if (!selected) return;
     const viewport = strip.getBoundingClientRect();
@@ -1563,21 +2060,21 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 
   function renderTabs() {
     const strip = $('documentTabs');
-    const multi = state.tabs.length > 1 && Boolean(state.file);
     const active = state.tabs.find((tab) => tab.path === state.file);
-    $('tabZone').hidden = !multi;
-    if (multi) {
+    $('tabZone').hidden = !active;
+    $('openTabsButton').hidden = !active || state.tabs.length < 2;
+    if (active) {
       documentSurface.setAttribute('role', 'tabpanel');
       documentSurface.setAttribute('aria-labelledby', active.id);
     } else {
       documentSurface.removeAttribute('role');
       documentSurface.removeAttribute('aria-labelledby');
     }
-    const signature = multi ? JSON.stringify([active.id, ...state.tabs.map((tab) => [tab.id, tabDirty(tab)])]) : '';
+    const signature = active ? JSON.stringify([active.id, ...state.tabs.map((tab) => [tab.id, tabDirty(tab)])]) : '';
     if (signature === tabSignature) return;
     tabSignature = signature;
     strip.replaceChildren();
-    if (!multi) return;
+    if (!active) return;
 
     for (const [index, tab] of state.tabs.entries()) {
       const selected = tab === active;
@@ -1585,6 +2082,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       const name = tabName(tab);
       const container = element('div', undefined, 'doc-tab');
       container.setAttribute('role', 'presentation');
+      container.dataset.tabId = tab.id;
       const label = button('', () => activateExistingTab(tab, true), 'tab-label');
       label.id = tab.id;
       label.title = tab.path + (edited ? ' · 미저장' : '');
@@ -1621,40 +2119,154 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       container.append(label, close);
       strip.append(container);
     }
-    syncTabOverflow(true);
+    revealActiveTab();
+  }
+
+  function bindTabPointerActions() {
+    const strip = $('documentTabs');
+    const tabAt = (node) => state.tabs.find((tab) => tab.id === node?.dataset.tabId);
+    let drag = null;
+    let marker = null;
+    let blockClick = false;
+    let frame = 0;
+    function mark(target, side) {
+      if (marker !== target) marker?.removeAttribute('data-drop-side');
+      marker = target;
+      if (target) target.dataset.dropSide = side;
+    }
+    function position(x, y) {
+      const rect = strip.getBoundingClientRect();
+      if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) {
+        mark(null);
+        return null;
+      }
+      const tabs = [...strip.children].filter((tab) => tab !== drag.node);
+      const before = tabs.find((tab) => {
+        const bounds = tab.getBoundingClientRect();
+        return x < bounds.left + bounds.width / 2;
+      });
+      mark(before ?? tabs.at(-1), before ? 'before' : 'after');
+      return { before: tabAt(before) };
+    }
+    function update() {
+      frame = 0;
+      const rect = strip.getBoundingClientRect();
+      const scroll = strip.scrollLeft;
+      if (position(drag.x, drag.y)) {
+        if (drag.x < rect.left + 24) strip.scrollLeft -= 10;
+        else if (drag.x > rect.right - 24) strip.scrollLeft += 10;
+        if (scroll !== strip.scrollLeft) frame = requestAnimationFrame(update);
+      }
+    }
+    function stop() {
+      const { id, node } = drag;
+      drag = null;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      mark(null);
+      node.classList.remove('dragging');
+      strip.classList.remove('reordering');
+      if (strip.hasPointerCapture(id)) strip.releasePointerCapture(id);
+    }
+    strip.addEventListener('mousedown', (event) => {
+      if (event.button === 1 && event.target.closest('.doc-tab')) event.preventDefault();
+    });
+    strip.addEventListener('auxclick', (event) => {
+      const tab = tabAt(event.target.closest('.doc-tab'));
+      if (event.button !== 1 || !tab || document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      void closeTab(tab, null, true);
+    });
+    strip.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || drag) return;
+      blockClick = false;
+      const node = event.target.closest('.tab-label')?.closest('.doc-tab');
+      if (node && event.pointerType !== 'touch') drag = { node, id: event.pointerId, x: event.clientX, y: event.clientY };
+    });
+    window.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== drag?.id) return;
+      if (!drag.started) {
+        if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
+        if (drag.node.parentElement !== strip) { stop(); return; }
+        drag.started = blockClick = true;
+        strip.setPointerCapture(event.pointerId);
+        strip.classList.add('reordering');
+        drag.node.classList.add('dragging');
+      }
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      if (!frame) frame = requestAnimationFrame(update);
+    });
+    window.addEventListener('pointerup', (event) => {
+      if (event.pointerId !== drag?.id) return;
+      const tab = tabAt(drag.node);
+      const drop = drag.started && tab && position(event.clientX, event.clientY);
+      stop();
+      if (!drop) return;
+      const index = state.tabs.indexOf(tab);
+      const next = drop.before ? state.tabs.indexOf(drop.before) : state.tabs.length;
+      if (next === index || next === index + 1) return;
+      state.tabs.splice(index, 1);
+      state.tabs.splice(next > index ? next - 1 : next, 0, tab);
+      storeTabs();
+      renderTabs();
+    });
+    const cancel = (event) => { if (event.pointerId === drag?.id) stop(); };
+    window.addEventListener('pointercancel', cancel);
+    strip.addEventListener('lostpointercapture', cancel);
+    window.addEventListener('blur', () => { if (drag) stop(); });
+    window.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !drag?.started) return;
+      event.preventDefault();
+      event.stopPropagation();
+      stop();
+    }, true);
+    strip.addEventListener('click', (event) => {
+      if (blockClick && event.detail) event.stopPropagation();
+    }, true);
   }
 
   function renderToolbar() {
-    const name = fileName(state.file);
-    const duplicates = state.file && Object.keys(files()).filter((path) => fileName(path) === name).length > 1;
-    const label = duplicates && folderName(state.file) ? name + ' · ' + folderName(state.file) : name;
-    $('fileTitleText').textContent = label || 'md-viewer';
-    $('fileTitle').title = state.file || 'md-viewer';
-    $('fileTitle').disabled = !state.file;
-    $('fileTitleChevron').hidden = !state.file;
-    const statusLabels = { writing: '외부에서 작성 중', 'save-error': '저장 실패', conflict: '충돌' };
-    const hasChanges = dirty();
-    const docStatus = statusLabels[state.demo];
-    $('fileState').textContent = docStatus || (hasChanges ? '미저장' : state.editStatus);
-    $('fileState').dataset.tone = state.demo === 'save-error' || state.demo === 'conflict' ? 'alert' : !docStatus && hasChanges ? 'dirty' : '';
     const editing = state.mode === 'edit';
-    $('editIndicator').hidden = !editing;
     $('modeControl').hidden = !state.file;
     $('readMode').setAttribute('aria-pressed', String(!editing));
     $('editMode').setAttribute('aria-pressed', String(editing));
     $('linksButton').disabled = !state.file;
-    $('saveHint').hidden = !editing && !hasChanges;
-    $('saveShortcut').textContent = modLabel + '+S';
-    $('resolveConflict').hidden = !state.file || state.demo !== 'conflict';
-    $('changeTools').hidden = !state.file || state.demo !== 'changed' || changedHeadings().length === 0;
-    $('changeLabel').textContent = '변경 ' + changedHeadings().length + '곳';
     $('back').disabled = state.historyIndex <= 0;
     $('forward').disabled = state.historyIndex >= state.history.length - 1;
-    for (const id of ['encoding', 'eol', 'monitor']) $(id).hidden = !state.file;
-    $('monitor').hidden = !state.file || state.demo === 'writing';
+    renderStatusbar();
     renderTabs();
     if (state.tabs.some(needsCloseConfirmation)) window.addEventListener('beforeunload', confirmBrowserClose);
     else window.removeEventListener('beforeunload', confirmBrowserClose);
+  }
+
+  function renderStatusbar() {
+    const statusLabels = { writing: '외부에서 작성 중', 'save-error': '저장 실패', conflict: '외부 변경 충돌' };
+    const changedCount = state.file && state.demo === 'changed' ? changedHeadings().length : 0;
+    const docStatus = statusLabels[state.demo];
+    const unsaved = !docStatus && dirty();
+    const editStatus = state.editStatus || (state.mode === 'edit' ? '편집 중' : '');
+    const normalStatus = state.demo === 'changed' ? (changedCount ? '' : '외부 변경 반영') : editStatus;
+    const label = state.file ? docStatus || (unsaved ? '미저장' : normalStatus) : '';
+    const fileState = $('fileState');
+    if (fileState.textContent !== label) fileState.textContent = label;
+    fileState.dataset.tone = state.demo === 'save-error' || state.demo === 'conflict' ? 'alert' : unsaved ? 'dirty' : '';
+    $('saveShortcut').hidden = !unsaved;
+    $('resolveConflict').hidden = !state.file || state.demo !== 'conflict';
+    $('changeTools').hidden = !changedCount;
+    const changeLabel = changedCount ? '외부 변경 ' + changedCount + '곳' : '';
+    if ($('changeLabel').textContent !== changeLabel) $('changeLabel').textContent = changeLabel;
+    for (const id of ['encoding', 'eol']) $(id).hidden = !state.file;
+    const modifiedStatus = $('modifiedStatus');
+    const modifiedAt = modifiedTimes[state.folder].get(state.file);
+    modifiedStatus.hidden = modifiedAt === undefined;
+    if (modifiedAt !== undefined) {
+      const dateTime = new Date(modifiedAt).toISOString();
+      if (modifiedStatus.dateTime !== dateTime) {
+        modifiedStatus.dateTime = dateTime;
+        modifiedStatus.textContent = '수정 ' + modifiedTimeFormat.format(modifiedAt);
+      }
+    }
   }
 
   function refresh() {
@@ -1674,8 +2286,9 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     if (!tabDirty(tab)) return true;
     const active = tab.path === state.file;
     const draft = active ? state.draft : tab.draft;
+    const modifiedAt = Date.now();
     const updated = savedSamples.filter(([folder, path]) => folder !== state.folder || path !== tab.path);
-    updated.push([state.folder, tab.path, draft]);
+    updated.push([state.folder, tab.path, draft, modifiedAt]);
     try { localStorage.setItem(savedKey, JSON.stringify(updated)); }
     catch {
       notify('브라우저에 저장할 수 없습니다. 변경 내용은 편집기에 남아 있습니다.');
@@ -1683,10 +2296,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     }
     savedSamples = updated;
     files()[tab.path] = draft;
+    modifiedTimes[state.folder].set(tab.path, modifiedAt);
     tab.editStatus = '저장됨';
     if (active) state.editStatus = tab.editStatus;
     renderToolbar();
-    notify('샘플 변경을 저장했습니다.');
     return true;
   }
 
@@ -1728,7 +2341,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   function allowTabClose(tab) {
     if (!needsCloseConfirmation(tab)) return Promise.resolve(true);
     const confirmation = $('dirtyDialog');
-    $('dirtyTitle').textContent = fileName(tab.path) + '의 저장하지 않은 변경';
+    $('dirtyFile').textContent = fileName(tab.path);
+    $('dirtyFile').title = tab.path;
     confirmation.returnValue = 'cancel';
     confirmation.showModal();
     return new Promise((resolve) => {
@@ -1747,6 +2361,18 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     if (current?.file === state.file && current.folder === state.folder) return;
     state.history.splice(state.historyIndex + 1, state.history.length, { file: state.file, folder: state.folder });
     state.historyIndex = state.history.length - 1;
+  }
+
+  function storeTabs() {
+    tabSessions[state.folder] = { active: state.file, paths: state.tabs.map((tab) => tab.path) };
+    try { localStorage.setItem(tabsKey, JSON.stringify(tabSessions)); } catch {}
+  }
+
+  function restoreTabs(folder) {
+    const saved = tabSessions[folder];
+    if (!Array.isArray(saved?.paths)) return undefined;
+    state.tabs = [...new Set(saved.paths)].filter((path) => Object.hasOwn(projects[folder], path)).map(makeTab);
+    return state.tabs.find((tab) => tab.path === saved.active) ?? state.tabs[0] ?? null;
   }
 
   function displayTab(tab, historyIndex) {
@@ -1773,6 +2399,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       state.recents = [item, ...state.recents.filter((entry) => entry.file !== item.file || entry.folder !== item.folder)].slice(0, recentLimit);
       try { localStorage.setItem(recentsKey, JSON.stringify(state.recents)); } catch {}
     }
+    storeTabs();
     updateHistory(historyIndex);
     resetChecks();
     refresh();
@@ -1796,15 +2423,26 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     if (focusTab) $(tab.id)?.focus();
   }
 
-  async function closeTab(tab, historyIndex = null, focusTab = false) {
-    if (!tab) return false;
+  function closeTab(tab, historyIndex = null, focusTab = false) {
+    return closeTabs([tab], { historyIndex, focusTab });
+  }
+
+  async function closeTabs(tabs, { historyIndex = null, focusTab = false, keepTab = null } = {}) {
+    const closing = new Set(tabs.filter((tab) => state.tabs.includes(tab)));
+    if (!closing.size) return false;
     rememberActiveTab();
-    if (!(await allowTabClose(tab))) return false;
-    const index = state.tabs.indexOf(tab);
-    state.tabs.splice(index, 1);
-    if (tab.path === state.file) displayTab(state.tabs[Math.min(index, state.tabs.length - 1)], historyIndex);
-    else renderToolbar();
-    if (focusTab) ($('documentTabs').querySelector('[aria-selected="true"]') || reading).focus();
+    // 미저장 확인이 끝난 뒤에만 목록을 바꾼다.
+    for (const tab of closing) {
+      if (!(await allowTabClose(tab))) return false;
+    }
+    const activeIndex = state.tabs.findIndex((tab) => tab.path === state.file);
+    const active = state.tabs[activeIndex];
+    const remaining = state.tabs.filter((tab) => !closing.has(tab));
+    const next = keepTab ?? state.tabs.slice(activeIndex + 1).find((tab) => !closing.has(tab)) ?? remaining.at(-1);
+    state.tabs = remaining;
+    if (closing.has(active)) displayTab(next, historyIndex);
+    else { storeTabs(); renderToolbar(); }
+    if (focusTab) ($('documentTabs').querySelector('[aria-selected="true"]') || $('emptyFile')).focus();
     return true;
   }
 
@@ -1831,6 +2469,12 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       state.folder = folder;
       state.folded = new Set();
       state.tabs = [];
+      state.recentFolders = [folder, ...state.recentFolders.filter((entry) => entry !== folder)].slice(0, recentLimit);
+      storePreferences();
+      const restored = restoreTabs(folder);
+      if (!path) { displayTab(restored ?? null, historyIndex); return true; }
+      const existing = state.tabs.find((tab) => tab.path === path);
+      if (existing) { displayTab(existing, historyIndex); return true; }
     } else if (!path) {
       const current = state.tabs.find((tab) => tab.path === state.file);
       if (current) return closeTab(current, historyIndex);
@@ -1883,22 +2527,46 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     else reading.focus();
   }
 
-  function toggleMap() {
-    state.mapOn = !state.mapOn;
-    storePreferences();
-    applyLayout();
+  function showPanelWidths() {
+    $('settingPanelWidths').textContent = `파일 트리 ${state.left}px / 미니맵 ${state.navigator}px`;
+  }
+
+  function openSettings() {
+    if (settingsPanel.open) return;
+    closePopup(true);
+    closeWorkspaceSearch();
+    $('settingTheme').querySelector(`[value="${state.theme}"]`).checked = true;
+    $('settingWidth').querySelector(`[value="${state.width}"]`).checked = true;
+    $('settingMap').checked = state.mapOn;
+    $('settingHiddenFolders').checked = state.showHidden;
+    showPanelWidths();
+    settingsPanel.showModal();
+    settingsTabs.find((tab) => tab.tabIndex === 0)?.focus({ preventScroll: true });
+  }
+
+  function selectSettingsTab(selected) {
+    for (const tab of settingsTabs) {
+      const active = tab === selected;
+      tab.tabIndex = active ? 0 : -1;
+      tab.setAttribute('aria-selected', String(active));
+      $(tab.getAttribute('aria-controls')).hidden = !active;
+    }
+    selected.focus({ preventScroll: true });
   }
 
   function applyTheme() {
     const theme = state.theme === 'system' ? (media.matches ? 'dark' : 'light') : state.theme;
     document.documentElement.dataset.theme = theme;
     scheduleNavigation();
+    renderDiagrams();
   }
 
   function layoutWidths() {
     const width = document.body.clientWidth;
     const gutter = parseFloat(getComputedStyle(article).getPropertyValue('--doc-gutter'));
-    const outlineFallback = state.file && currentHeadings.length > 1 ? 30 : 0;
+    const outlineStyle = getComputedStyle(layout);
+    const outlineFallback = state.file && currentHeadings.length > 1
+      ? parseFloat(outlineStyle.getPropertyValue('--outline-trigger-width')) + parseFloat(outlineStyle.getPropertyValue('--outline-scroll-gap')) : 0;
     const readingBudget = 480 + gutter * 2 + 12;
     const panelRoom = width - readingBudget;
     const wantsMap = state.file && state.mapOn;
@@ -1909,12 +2577,11 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const navigatorMax = Math.min(limits.navigator.max, panelRoom - leftWithMap);
     const readingMap = wantsMap && navigatorMax >= limits.navigator.min ? Math.min(state.navigator, navigatorMax) : 0;
     const readingOutline = readingMap ? 0 : outlineFallback;
-    // 두 모드가 같은 파일 트리 너비를 쓰고, 편집에서는 오른쪽 공간을 원문에 돌린다.
     const left = readingMap ? leftWithMap : leftWithin(panelRoom - readingOutline);
     return {
       left,
-      navigator: state.mode === 'read' ? readingMap : 0,
-      outlineWidth: state.mode === 'read' ? readingOutline : 0,
+      navigator: readingMap,
+      outlineWidth: readingOutline,
       leftMax: Math.min(limits.left.max, panelRoom - readingMap - readingOutline),
       navigatorMax,
     };
@@ -1927,7 +2594,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     leftVisible = left > 0;
     document.body.style.setProperty('--left', left + 'px');
     layout.style.setProperty('--map-width', navigator + 'px');
-    layout.style.setProperty('--outline-width', outlineWidth + 'px');
+    const editing = state.mode === 'edit';
+    const split = editing && state.editView === 'split' && stage.clientWidth >= 780;
+    const sourceOnly = editing && !split;
+    layout.style.setProperty('--outline-width', (sourceOnly ? 0 : outlineWidth) + 'px');
     stage.style.setProperty('--edit', state.split + '%');
     if (leftMax >= limits.left.min) sidebarOverlayOpen = false;
     const treeVisible = leftVisible || sidebarOverlayOpen;
@@ -1940,11 +2610,15 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     $('sidebarToggle').setAttribute('aria-expanded', String(treeVisible));
     $('sidebarToggle').title = treeVisible ? '파일 트리 접기' : '파일 트리 펼치기';
     $('sidebarToggleIcon').setAttribute('href', treeVisible ? '#i-sidebar' : '#i-sidebar-collapsed');
-    $('documentNav').hidden = !navigator && !outlineWidth;
+    const nav = $('documentNav');
+    const mapHost = sourceOnly ? documentSurface : reading;
+    if (nav.parentElement !== mapHost) mapHost.append(nav);
+    documentSurface.classList.toggle('source-map', sourceOnly && Boolean(navigator));
+    nav.hidden = !navigator && (sourceOnly || !outlineWidth);
     $('minimap').hidden = !navigator;
     reading.classList.toggle('has-minimap', navigator > 0);
-    $('outlineTrigger').hidden = !outlineWidth;
-    $('mapOutlineTrigger').hidden = !navigator || currentHeadings.length <= 1;
+    $('outlineTrigger').hidden = sourceOnly || !outlineWidth;
+    $('mapOutlineTrigger').hidden = sourceOnly || !navigator || currentHeadings.length <= 1;
     if (activePopup === $('outlinePopup') && !popupAnchor?.getClientRects().length) closePopup();
     $('leftGrip').setAttribute('aria-valuenow', String(left));
     $('leftGrip').hidden = sidebarOverlayOpen;
@@ -1952,15 +2626,13 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     $('navigatorGrip').setAttribute('aria-valuenow', String(navigator));
     $('navigatorGrip').setAttribute('aria-valuemax', String(Math.max(limits.navigator.min, navigatorMax)));
     $('editGrip').setAttribute('aria-valuenow', String(state.split));
-    const editing = state.mode === 'edit';
-    const split = editing && state.editView === 'split' && stage.clientWidth >= 780;
     stage.classList.toggle('split', split);
     $('editGrip').hidden = !split;
     $('editor').hidden = !editing;
     reading.hidden = $('readingPane').hidden = editing && !split;
     article.style.setProperty('--doc-width', docWidths[state.width] + 'px');
     if (inlineToc) inlineToc.hidden = Boolean(outlineWidth || navigator) || currentHeadings.length <= 1;
-    if (outlineWidth) {
+    if (outlineWidth && !sourceOnly) {
       const title = currentHeadings[0];
       const lineHeight = parseFloat(getComputedStyle(title).lineHeight);
       const titleOffset = title.getBoundingClientRect().top - reading.getBoundingClientRect().top + reading.scrollTop;
@@ -1968,7 +2640,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     }
     mapContent = null;
     if (anchor) restoreReading(anchor);
-    syncTabOverflow(true);
+    revealActiveTab();
     if (!workspaceSearch.hidden) placePopup(workspaceSearch, workspaceSearchButton);
     scheduleNavigation();
   }
@@ -2018,7 +2690,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     });
   }
 
-  function openWorkspaceSearch(scope = workspaceSearchScope.value) {
+  function openWorkspaceSearch() {
     closePopup();
     closeSidebarOverlay();
     const origin = document.activeElement;
@@ -2028,7 +2700,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       workspaceSearch.hidden = false;
       workspaceSearchButton.setAttribute('aria-expanded', 'true');
     }
-    workspaceSearchScope.value = scope;
     refreshWorkspaceSearch();
     workspaceSearchInput.focus({ preventScroll: true });
     workspaceSearchInput.select();
@@ -2062,6 +2733,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 
   function closeDocumentFind(restoreFocus = true) {
     if (findBar.hidden) return;
+    cancelFindWorker();
     findBar.hidden = true;
     clearFindHighlights();
     findMatches = [];
@@ -2085,12 +2757,12 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     return new RegExp(query.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'), 'giu');
   }
 
-  function findTextRanges(expression) {
+  function collectFindGroups() {
     const groups = [];
     const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
-      if (parent.closest('[hidden], .doc-path, .doc-alert, .inline-toc')) continue;
+      if (parent.closest('[hidden], .doc-path, .doc-alert, .inline-toc, .diagram svg')) continue;
       if (parent.closest('details:not([open])') && !parent.closest('summary')) continue;
       const block = parent.closest('h1,h2,h3,h4,h5,h6,p,li,td,th,pre,dt,dd,summary') || parent;
       if (groups.at(-1)?.block !== block) groups.push({ block, text: '', nodes: [] });
@@ -2098,60 +2770,134 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       group.nodes.push({ node, start: group.text.length });
       group.text += node.nodeValue;
     }
+    return groups;
+  }
 
-    return groups.flatMap(({ text, nodes }) => [...text.matchAll(expression)].map((match) => {
-      const start = match.index;
-      const end = start + match[0].length;
-      const from = nodes.findLast((entry) => entry.start <= start);
-      const to = nodes.findLast((entry) => entry.start < end);
-      const range = document.createRange();
-      range.setStart(from.node, start - from.start);
-      range.setEnd(to.node, end - to.start);
-      return range;
-    }));
+  function findRange(nodes, start, end) {
+    const from = nodes.findLast((entry) => entry.start <= start);
+    const to = nodes.findLast((entry) => entry.start < end);
+    const range = document.createRange();
+    range.setStart(from.node, start - from.start);
+    range.setEnd(to.node, end - to.start);
+    return range;
+  }
+
+  function findTextRanges(expression) {
+    return collectFindGroups().flatMap(({ text, nodes }) => [...text.matchAll(expression)].map((match) =>
+      findRange(nodes, match.index, match.index + match[0].length)));
+  }
+
+  function cancelFindWorker() {
+    findWorker?.terminate();
+    findWorker = null;
+    clearTimeout(findTimer);
   }
 
   function refreshDocumentFind(reveal = false, restart = false) {
     if (findBar.hidden) return;
+    cancelFindWorker();
     clearFindHighlights();
-    const query = findInput.value.trim();
-    const expression = query ? findExpression(query) : null;
-    $('findClear').hidden = !findInput.value;
-    findMatches = !expression ? [] : state.mode === 'edit'
-      ? [...source.value.matchAll(expression)].map((match) => [match.index, match.index + match[0].length])
-      : findTextRanges(expression);
-    findIndex = findMatches.length ? clamp(restart ? 0 : findIndex, 0, findMatches.length - 1) : -1;
-    if (state.mode === 'read' && window.CSS?.highlights && findMatches.length) {
-      const highlights = new Highlight();
-      for (const match of findMatches) highlights.add(match);
-      window.CSS.highlights.set('mdv-find', highlights);
+    const query = findInput.value;
+    $('findClear').hidden = !query;
+    const editing = state.mode === 'edit';
+    const groups = query && !editing ? collectFindGroups() : [];
+    const finish = ({ matches = [], invalid, limited }, message) => {
+      findMatches = matches.map(([block, start, end]) => editing ? [start, end] : findRange(groups[block].nodes, start, end));
+      findIndex = findMatches.length ? clamp(restart ? 0 : findIndex, 0, findMatches.length - 1) : -1;
+      if (!editing && window.CSS?.highlights && findMatches.length) {
+        const highlights = new Highlight();
+        for (const match of findMatches) highlights.add(match);
+        window.CSS.highlights.set('mdv-find', highlights);
+      }
+      showFindMatch(reveal);
+      if (invalid || message) $('findCount').textContent = message ?? '잘못된 정규식';
+      else if (limited) $('findCount').textContent += '+';
+    };
+    if (!query) { finish({}); return; }
+    const request = { texts: editing ? [source.value] : groups.map((group) => group.text), query, ...documentFindOptions };
+    if (!documentFindOptions.regexp) { finish(FindPattern.search(request)); return; }
+    findMatches = [];
+    try {
+      const worker = findWorker = new Worker('../ui/find-pattern.js');
+      const done = (result, message) => {
+        if (worker !== findWorker) return;
+        cancelFindWorker();
+        finish(result, message);
+      };
+      worker.onmessage = ({ data }) => done(data);
+      worker.onerror = (event) => { event.preventDefault(); done({}, '정규식 검색을 실행할 수 없습니다'); };
+      findTimer = setTimeout(() => done({}, '정규식 검색 시간 초과'), 1000);
+      worker.postMessage(request);
+    } catch {
+      cancelFindWorker();
+      finish({}, '정규식 검색을 실행할 수 없습니다');
     }
-    showFindMatch(reveal);
+  }
+
+  function appendSearchMatch(node, text, query) {
+    if (!query) {
+      node.textContent = text;
+      return;
+    }
+    let end = 0;
+    for (const match of text.matchAll(findExpression(query))) {
+      node.append(text.slice(end, match.index), element('mark', match[0]));
+      end = match.index + match[0].length;
+    }
+    node.append(text.slice(end));
+  }
+
+  function searchExcerpt(text, match, expression) {
+    const end = match.index + match[0].length;
+    const lineStart = text.lastIndexOf('\n', match.index - 1) + 1;
+    const nextLine = text.indexOf('\n', end);
+    const raw = text.slice(lineStart, nextLine < 0 ? text.length : nextLine);
+    const readable = raw
+      .replace(/!?\[([^\]\n]*)\]\(([^)\n]+)\)/g, (_, label, target) => {
+        const addressMatches = !target.matchAll(expression).next().done;
+        const labelMatches = !label.matchAll(expression).next().done;
+        return addressMatches && !labelMatches ? [label, target].filter(Boolean).join(' · ') : label;
+      })
+      .replace(/^\s*(?:#{1,6}\s+|>\s*|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)/, '')
+      .replace(/(\x60+)([^\x60]+)\1|\*\*([^*]+)\*\*|__([^_]+)__/g, (_, fence, code, bold, strong) => code ?? bold ?? strong)
+      .trim();
+    const displayMatch = readable.matchAll(expression).next().value;
+    const excerpt = displayMatch ? readable : raw;
+    const index = displayMatch ? displayMatch.index : match.index - lineStart;
+    const start = Math.max(0, index - 28);
+    const stop = index + match[0].length + 65;
+    return (start ? '…' : '') + excerpt.slice(start, stop).trim() + (stop < excerpt.length ? '…' : '');
   }
 
   function workspaceSearchResult(path, query = '', excerpt = '') {
-    const result = button('', () => openWorkspaceResult(path, query), 'button find-result');
+    const result = button('', () => openWorkspaceResult(path, excerpt ? query : ''), 'button find-result');
     const copy = element('span', undefined, 'find-result-copy');
     const folder = folderName(path);
-    copy.append(element('span', fileName(path), 'find-result-name'));
-    if (folder) copy.append(element('small', folder));
-    if (excerpt) copy.append(element('small', excerpt, 'find-result-excerpt'));
+    const name = element('span', undefined, 'find-result-name');
+    appendSearchMatch(name, fileName(path), query);
+    copy.append(name);
+    if (folder) {
+      const location = element('small');
+      appendSearchMatch(location, folder, query);
+      copy.append(location);
+    }
+    if (excerpt) {
+      const detail = element('small', undefined, 'find-result-excerpt');
+      appendSearchMatch(detail, excerpt, query);
+      copy.append(detail);
+    }
     result.title = path;
     result.append(icon('file'), copy);
     return result;
   }
 
   function refreshWorkspaceSearch() {
-    const scope = workspaceSearchScope.value;
-    const byContents = scope === 'workspace';
     const query = workspaceSearchInput.value.trim();
     const list = workspaceSearchResults;
     const status = $('workspaceSearchCount');
-    workspaceSearchInput.placeholder = byContents ? '폴더 내 문서 내용' : '파일명 또는 제목';
     $('workspaceSearchClear').hidden = !workspaceSearchInput.value;
     $('workspaceSearchFolder').textContent = state.folder;
     $('workspaceSearchFolder').title = state.folder;
-    $('workspaceSearchStatus').hidden = !query;
     list.replaceChildren();
     list.setAttribute('aria-label', query ? '검색 결과' : '최근 문서');
     const paths = visiblePaths();
@@ -2160,30 +2906,32 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       list.append(element('p', '최근 문서', 'find-list-title'));
       if (recentPaths.length) list.append(...recentPaths.map((path) => workspaceSearchResult(path)));
       else list.append(element('p', '이 작업 폴더에서 연 문서가 없습니다.', 'links-detail'));
-      if (!byContents) {
-        const otherPaths = paths.filter((path) => !recentPaths.includes(path));
-        if (otherPaths.length) list.append(element('p', '작업 폴더 문서', 'find-list-title'), ...otherPaths.map((path) => workspaceSearchResult(path)));
-      }
+      const otherPaths = paths.filter((path) => !recentPaths.includes(path));
+      if (otherPaths.length) list.append(element('p', '작업 폴더 문서', 'find-list-title'), ...otherPaths.map((path) => workspaceSearchResult(path)));
       status.textContent = '';
       list.hidden = false;
       placePopup(workspaceSearch, workspaceSearchButton);
       return;
     }
-    const expression = byContents ? findExpression(query) : null;
+    const expression = findExpression(query);
     const normalized = query.toLowerCase();
+    const fileResults = [];
+    const contentResults = [];
+    const pathResults = [];
     for (const path of paths) {
-      let excerpt = '';
-      if (byContents) {
-        const text = files()[path];
-        const match = text.matchAll(expression).next().value;
-        if (!match) continue;
-        const end = match.index + match[0].length;
-        const start = Math.max(text.lastIndexOf('\n', match.index - 1) + 1, match.index - 28, 0);
-        const nextLine = text.indexOf('\n', end);
-        excerpt = text.slice(start, Math.min(end + 65, nextLine < 0 ? text.length : nextLine)).trim();
-      } else if (!fileMatches(path, normalized)) continue;
-      list.append(workspaceSearchResult(path, byContents ? query : '', excerpt));
+      if (fileName(path).toLowerCase().includes(normalized)) {
+        fileResults.push(workspaceSearchResult(path, query));
+        continue;
+      }
+      const text = files()[path];
+      const match = text.matchAll(expression).next().value;
+      if (!match) {
+        if (path.toLowerCase().includes(normalized)) pathResults.push(workspaceSearchResult(path, query));
+        continue;
+      }
+      contentResults.push(workspaceSearchResult(path, query, searchExcerpt(text, match, expression)));
     }
+    list.append(...fileResults, ...contentResults, ...pathResults);
     status.textContent = list.children.length ? list.children.length + '개' : '결과 없음';
     list.hidden = !list.children.length;
     placePopup(workspaceSearch, workspaceSearchButton);
@@ -2203,24 +2951,51 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     }
   }
 
-  function revealSourceMatch([start, end]) {
-    source.setSelectionRange(start, end);
+  function measureSourceLine(text, position, width) {
     const style = getComputedStyle(source);
-    const measure = element('div', source.value.slice(0, start));
+    const measure = element('div', text.slice(0, position));
     Object.assign(measure.style, {
       position: 'fixed', top: '0', left: '0', visibility: 'hidden', whiteSpace: 'pre-wrap',
-      overflowWrap: 'break-word', width: source.clientWidth + 'px', padding: style.padding,
+      overflowWrap: 'break-word', width: width + 'px', padding: style.padding,
       fontFamily: style.fontFamily, fontSize: style.fontSize, lineHeight: style.lineHeight, tabSize: style.tabSize,
     });
     const marker = element('span', '\u200b');
-    measure.append(marker);
+    const lineEnd = text.indexOf('\n', position);
+    measure.append(marker, text.slice(position, lineEnd < 0 ? text.length : lineEnd));
     document.body.append(measure);
-    const top = marker.offsetTop;
-    const bottom = top + marker.offsetHeight;
+    const height = parseFloat(style.lineHeight);
+    const paddingTop = parseFloat(style.paddingTop);
+    const top = paddingTop + Math.round((marker.offsetTop - paddingTop) / height) * height;
     measure.remove();
-    if (top < source.scrollTop || bottom > source.scrollTop + source.clientHeight) {
+    return { top, height };
+  }
+
+  function scheduleSourceLine() {
+    if (sourceLineFrame) return;
+    sourceLineFrame = requestAnimationFrame(() => {
+      sourceLineFrame = 0;
+      if (document.activeElement !== source || !source.clientWidth) return;
+      const text = source.value;
+      const position = source.selectionDirection === 'backward' ? source.selectionStart : source.selectionEnd;
+      const width = source.clientWidth;
+      if (measuredSourceLine?.text !== text || measuredSourceLine.position !== position || measuredSourceLine.width !== width) {
+        measuredSourceLine = { text, position, width, ...measureSourceLine(text, position, width) };
+      }
+      const { top, height } = measuredSourceLine;
+      const visibleTop = top - source.scrollTop;
+      sourceActiveLine.hidden = visibleTop + height <= 0 || visibleTop >= source.clientHeight;
+      sourceActiveLine.style.top = visibleTop + 'px';
+      sourceActiveLine.style.height = height + 'px';
+    });
+  }
+
+  function revealSourceMatch([start, end]) {
+    source.setSelectionRange(start, end);
+    const { top, height } = measureSourceLine(source.value, start, source.clientWidth);
+    if (top < source.scrollTop || top + height > source.scrollTop + source.clientHeight) {
       source.scrollTop = Math.max(0, top - source.clientHeight / 3);
     }
+    scheduleSourceLine();
   }
 
   function showFindMatch(reveal) {
@@ -2281,7 +3056,9 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const search = $('pickerInput').value.trim().toLowerCase();
     let matches;
     if (pickerType === 'folder') {
-      matches = Object.keys(projects).filter((name) => name.includes(search)).map((name) => [name, () => openFile(null, name)]);
+      matches = Object.keys(projects).filter((name) => name.includes(search)).map((name) => [name, () => {
+        if (name !== state.folder) openFile(null, name);
+      }]);
     } else {
       const paths = visiblePaths().filter((path) => fileMatches(path, search));
       matches = paths.map((path) => [path, () => openFile(path, state.folder, { newTab: true })]);
@@ -2348,79 +3125,85 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     if (popupAnchor) placePopup($('linksPopup'), popupAnchor);
   }
 
-  function showFolderMenu() {
-    menuFor($('folderMenu'), [['작업 폴더', [
-      ['다른 폴더 열기', () => openPicker('folder'), modLabel + ' Shift O'],
-      [state.showHidden ? '숨김 폴더 숨기기' : '숨김 폴더 표시', () => {
-        state.showHidden = !state.showHidden;
-        renderTree();
-        resetChecks();
-      }],
-    ]]]);
+  function showFolderMenu(event) {
+    const menu = $('workspaceFolderMenu');
+    const open = menuCommand(['폴더 열기…', () => openPicker('folder'), modLabel + '+Shift+O']);
+    const recent = element('div', undefined, 'recent-folders');
+    const list = element('div');
+    recent.setAttribute('role', 'group');
+    recent.setAttribute('aria-label', '최근 작업 폴더');
+    recent.append(element('div', '최근 작업 폴더', 'group-title'), list);
+    for (const folder of state.recentFolders.filter((entry) => entry !== state.folder)) {
+      const row = element('div', undefined, 'recent-folder-row');
+      const choose = menuCommand([folder, () => openFile(null, folder)]);
+      const remove = button('', () => {
+        const neighbor = row.nextElementSibling ?? row.previousElementSibling;
+        if (row.contains(document.activeElement)) (neighbor?.firstElementChild ?? open).focus();
+        state.recentFolders = state.recentFolders.filter((entry) => entry !== folder);
+        storePreferences();
+        row.remove();
+        recent.hidden = !list.childElementCount;
+      }, 'button icon-button recent-folder-remove');
+      remove.title = '최근 목록에서 제거';
+      remove.setAttribute('aria-label', `${folder} 최근 목록에서 제거`);
+      remove.append(icon('close'));
+      row.append(choose, remove);
+      list.append(row);
+    }
+    recent.hidden = !list.childElementCount;
+    menu.replaceChildren(open, recent);
+    for (const item of menu.querySelectorAll('button')) item.setAttribute('role', 'menuitem');
+    showPopup(menu, $('folderMenu'), event.detail === 0);
   }
 
-  function showAppMenu() {
-    const nextWidth = Object.keys(docWidths);
-    const nextTheme = ['system', 'light', 'dark'];
-    const themeNames = { system: '시스템', light: '라이트', dark: '다크' };
+  function showAppMenu(event) {
+    const editing = state.mode === 'edit';
+    const split = stage.classList.contains('split');
     cascadeFor($('appMenuButton'), [
       ['파일', [
-        ['파일 열기', () => openWorkspaceSearch('file'), modLabel + ' O'],
-        ['새 탭에서 열기', () => openPicker('tab')],
-        ['폴더 열기', () => openPicker('folder'), modLabel + ' Shift O'],
+        ['새 문서…', () => openNewFile('')],
+        ['파일 열기…', openWorkspaceSearch, modLabel + '+O'],
+        ['새 탭에서 열기…', () => openPicker('tab')],
+        ['폴더 열기…', () => openPicker('folder'), modLabel + '+Shift+O'],
         null,
-        ['상대 경로 복사', () => copyText(state.file), '', !state.file],
         [state.tabs.length > 1 ? '현재 탭 닫기' : '문서 닫기', () => openFile(null), '', !state.file],
-      ]],
+      ], 'file'],
       ['편집', [
-        [state.mode === 'read' ? '편집으로 전환' : '읽기로 전환', () => setMode(state.mode === 'read' ? 'edit' : 'read'), modLabel + ' E', !state.file],
-        ['저장', saveFile, modLabel + ' S', !dirty()],
+        [editing ? '읽기로 전환' : '편집으로 전환', () => setMode(editing ? 'read' : 'edit'), modLabel + '+E', !state.file],
+        ['저장', saveFile, modLabel + '+S', !dirty()],
         [syncing ? '스크롤 연동 끄기' : '스크롤 연동 켜기', () => {
           syncing = !syncing;
           notify(syncing ? '스크롤 연동 켜짐' : '스크롤 연동 꺼짐');
-        }, '', state.mode !== 'edit'],
-      ]],
+        }, '', !editing],
+      ], 'code'],
       ['보기', [
-        [state.mapOn ? '미니맵 숨기기' : '미니맵 표시', toggleMap],
-        [stage.classList.contains('split') ? '코드만 보기' : '원문·미리보기 나란히 보기', () => {
+        ['미리보기', () => setMode('read'), '', !state.file, Boolean(state.file && !editing)],
+        ['코드 보기', () => {
           setMode('edit');
-          state.editView = stage.classList.contains('split') ? 'source' : 'split';
+          state.editView = 'source';
           applyLayout();
-        }, '', !state.file || document.body.clientWidth - layoutWidths().left < 780],
-        ['본문 폭 · ' + state.width, () => {
-          state.width = nextWidth[(nextWidth.indexOf(state.width) + 1) % nextWidth.length];
-          storePreferences();
+        }, '', !state.file, editing && !split],
+        ['원문·미리보기 나란히 보기', () => {
+          setMode('edit');
+          state.editView = 'split';
           applyLayout();
-          notify('본문 폭 · ' + state.width);
-        }],
-        ['테마 · ' + themeNames[state.theme], () => {
-          state.theme = nextTheme[(nextTheme.indexOf(state.theme) + 1) % nextTheme.length];
-          storePreferences();
-          applyTheme();
-        }],
-        ['패널 너비 초기화', () => {
-          state.left = limits.left.defaultWidth;
-          state.navigator = limits.navigator.defaultWidth;
-          storePreferences();
-          applyLayout();
-        }],
-      ]],
+        }, '', !state.file || document.body.clientWidth - layoutWidths().left < 780, split],
+      ], 'eye'],
       ['이동', [
-        ['빠른 열기', () => openWorkspaceSearch('file'), modLabel + ' K'],
-        ['문서에서 찾기', openDocumentFind, modLabel + ' F', !state.file],
-        ['폴더 전체 검색', () => openWorkspaceSearch('workspace'), modLabel + ' Shift F'],
+        ['파일, 문서 검색…', openWorkspaceSearch, modLabel + '+K'],
+        ['문서에서 찾기…', openDocumentFind, modLabel + '+F', !state.file],
         null,
         ['뒤로', () => navigateHistory(-1), '', $('back').disabled],
         ['앞으로', () => navigateHistory(1), '', $('forward').disabled],
-      ]],
+      ], 'arrow-right'],
       ['상태 미리보기', [
         ['평상시', () => setDemo('idle'), '', !state.file],
         ['외부에서 작성 중', () => setDemo('writing'), '', !state.file],
         ['외부 변경점', () => setDemo('changed'), '', !state.file],
         ['저장 실패', () => setDemo('save-error'), '', !state.file],
         ['충돌', () => setDemo('conflict'), '', !state.file],
-      ]],
-    ]);
+      ], 'state'],
+    ], event.detail === 0);
   }
 
   function syncScroll(from, to) {
@@ -2432,12 +3215,11 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   }
 
   const findModifier = mac ? 'Meta' : 'Control';
+  $('saveShortcut').textContent = modLabel + '+S';
   workspaceSearchButton.setAttribute('aria-keyshortcuts', [findModifier + '+K', findModifier + '+O', findModifier + '+Shift+F'].join(' '));
-  $('fileTitle').addEventListener('click', () => showDocumentActions($('fileTitle')));
-  $('tabOverflow').addEventListener('click', () => {
-    const entries = state.tabs.map((tab) => [tabName(tab), () => activateExistingTab(tab, true)]);
-    menuFor($('tabOverflow'), [['열린 문서', entries]]);
-  });
+  $('workspaceSearchShortcut').textContent = modLabel + '+K';
+  workspaceSearchButton.title = workspaceSearchButton.getAttribute('aria-label') + ' (' + modLabel + '+K)';
+  $('openTabsButton').addEventListener('click', showOpenTabs);
   workspaceSearchButton.addEventListener('click', () => {
     if (workspaceSearch.hidden) openWorkspaceSearch();
     else closeWorkspaceSearch();
@@ -2445,7 +3227,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   workspaceSearchInput.addEventListener('input', (event) => {
     if (!event.isComposing) refreshWorkspaceSearch();
   });
-  workspaceSearchScopes.addEventListener('change', refreshWorkspaceSearch);
   $('workspaceSearchClear').addEventListener('click', () => {
     workspaceSearchInput.value = '';
     refreshWorkspaceSearch();
@@ -2481,10 +3262,18 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     refreshDocumentFind(false, true);
     findInput.focus();
   });
+  for (const option of findBar.querySelectorAll('[data-find-option]')) {
+    option.addEventListener('click', () => {
+      const key = option.dataset.findOption;
+      documentFindOptions[key] = !documentFindOptions[key];
+      option.setAttribute('aria-pressed', String(documentFindOptions[key]));
+      refreshDocumentFind(true, true);
+    });
+  }
   $('findPrevious').addEventListener('click', () => moveFind(-1));
   $('findNext').addEventListener('click', () => moveFind(1));
   $('findClose').addEventListener('click', () => closeDocumentFind());
-  $('emptyFile').addEventListener('click', () => openWorkspaceSearch('file'));
+  $('emptyFile').addEventListener('click', openWorkspaceSearch);
   $('emptyFolder').addEventListener('click', () => openPicker('folder'));
   $('sidebarBackdrop').addEventListener('click', () => closeSidebarOverlay(true));
   $('sidebarToggle').addEventListener('click', () => {
@@ -2520,13 +3309,13 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   $('outlineTrigger').addEventListener('pointerenter', (event) => {
     if (event.pointerType === 'mouse' && !document.querySelector('dialog[open]')) openOutline(event.currentTarget, false);
   });
-  $('outlineTrigger').addEventListener('pointerleave', scheduleOutlineClose);
+  $('outlineTrigger').addEventListener('pointerleave', leaveOutlineTrigger);
   $('outlineTrigger').addEventListener('click', (event) => openOutline(event.currentTarget, true));
   $('mapOutline').addEventListener('pointerenter', (event) => {
     const trigger = $('mapOutlineTrigger');
     if (event.pointerType === 'mouse' && !trigger.hidden && !document.querySelector('dialog[open]')) openOutline(trigger, false, event.clientY - 12);
   });
-  $('mapOutline').addEventListener('pointerleave', scheduleOutlineClose);
+  $('mapOutline').addEventListener('pointerleave', leaveOutlineTrigger);
   $('mapOutlineTrigger').addEventListener('click', (event) => openOutline(event.currentTarget, true, event.detail ? event.clientY - 12 : null));
   $('outlinePopup').addEventListener('pointerleave', scheduleOutlineClose);
   document.addEventListener('pointerover', (event) => {
@@ -2547,6 +3336,50 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   $('nextChange').addEventListener('click', () => stepChange(1));
   $('folderMenu').addEventListener('click', showFolderMenu);
   $('appMenuButton').addEventListener('click', showAppMenu);
+  $('settingsClose').addEventListener('click', () => settingsPanel.close());
+  let settingsBackdropPressed = false;
+  settingsPanel.addEventListener('pointerdown', (event) => {
+    settingsBackdropPressed = event.target === settingsPanel;
+  });
+  settingsPanel.addEventListener('click', (event) => {
+    if (settingsBackdropPressed && event.target === settingsPanel) settingsPanel.close();
+    settingsBackdropPressed = false;
+  });
+  for (const tab of settingsTabs) tab.addEventListener('click', () => selectSettingsTab(tab));
+  settingsCategories.addEventListener('keydown', (event) => {
+    const index = menuIndex(event.key, settingsTabs);
+    if (index === undefined) return;
+    event.preventDefault();
+    selectSettingsTab(settingsTabs[index]);
+  });
+  $('settingTheme').addEventListener('change', (event) => {
+    state.theme = event.target.value;
+    storePreferences();
+    applyTheme();
+  });
+  $('settingWidth').addEventListener('change', (event) => {
+    state.width = event.target.value;
+    storePreferences();
+    applyLayout();
+  });
+  $('settingMap').addEventListener('change', (event) => {
+    state.mapOn = event.currentTarget.checked;
+    storePreferences();
+    applyLayout();
+  });
+  $('settingHiddenFolders').addEventListener('change', (event) => {
+    state.showHidden = event.currentTarget.checked;
+    storePreferences();
+    renderTree();
+    resetChecks();
+  });
+  $('resetPanelWidths').addEventListener('click', () => {
+    state.left = limits.left.defaultWidth;
+    state.navigator = limits.navigator.defaultWidth;
+    storePreferences();
+    applyLayout();
+    showPanelWidths();
+  });
   $('linksButton').addEventListener('click', () => {
     linkResultsExpanded = false;
     renderLinks();
@@ -2573,6 +3406,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     }
     $('newDialog').close();
     files()[path] = '# ' + fileName(path).replace(/\.(md|markdown)$/i, '') + '\n';
+    modifiedTimes[state.folder].set(path, Date.now());
     if (await openFile(path, state.folder, { newTab: true })) setMode('edit');
   });
   $('pickerInput').addEventListener('input', renderPicker);
@@ -2591,11 +3425,21 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   });
   document.addEventListener('pointerdown', (event) => {
     if (activePopup && !activePopup.contains(event.target) && !popupAnchor?.contains(event.target)) closePopup();
+    if (!workspaceSearch.hidden && !workspaceSearch.contains(event.target) && !workspaceSearchButton.contains(event.target)) {
+      closeWorkspaceSearch(false);
+    }
   });
   document.addEventListener('keydown', (event) => {
     if (activePopup && event.key === 'Escape') {
       event.preventDefault();
       closePopup(true);
+      return;
+    }
+    if ((settingsPanel.open || !document.querySelector('dialog[open]')) && (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey && !event.altKey && event.key === ',') {
+      event.preventDefault();
+      if (settingsPanel.open) settingsPanel.close();
+      else openSettings();
       return;
     }
     if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
@@ -2629,8 +3473,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       stepChange(event.shiftKey ? -1 : 1);
       return;
     }
-    if (activePopup === $('menu')) {
-      const options = [...activePopup.querySelectorAll('button:not(:disabled)')];
+    if (activePopup === $('menu') || activePopup === $('workspaceFolderMenu') || activePopup === $('openTabsMenu')) {
+      const options = [...activePopup.querySelectorAll('button:not(:disabled)')].filter((item) => !item.closest('[hidden]'));
       const target = menuIndex(event.key, options);
       if (target !== undefined) {
         event.preventDefault();
@@ -2645,10 +3489,9 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       closePopup();
       if (key === 's') saveFile();
       else if (key === 'e') setMode(state.mode === 'read' ? 'edit' : 'read');
-      else if (key === 'f' && event.shiftKey) openWorkspaceSearch('workspace');
-      else if (key === 'f') openDocumentFind();
+      else if (key === 'f' && !event.shiftKey) openDocumentFind();
       else if (key === 'o' && event.shiftKey) openPicker('folder');
-      else openWorkspaceSearch('file');
+      else openWorkspaceSearch();
     }
   });
   article.addEventListener('click', (event) => {
@@ -2664,12 +3507,15 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   source.addEventListener('input', () => {
     state.draft = source.value;
     state.editStatus = '';
+    scheduleSourceLine();
+    if (reading.hidden) refreshMap();
     renderToolbar();
     refreshDocumentFind();
     clearTimeout(renderTimer);
     renderTimer = setTimeout(() => renderDocument(readingAnchor()), 110);
   });
-  source.addEventListener('scroll', () => syncScroll(source, reading), { passive: true });
+  for (const event of ['focus', 'selectionchange']) source.addEventListener(event, scheduleSourceLine);
+  source.addEventListener('scroll', () => { scheduleSourceLine(); if (reading.hidden) scheduleNavigation(); syncScroll(source, reading); }, { passive: true });
   reading.addEventListener('scroll', () => { scheduleNavigation(); syncScroll(reading, source); }, { passive: true });
   const refreshMap = () => { mapContent = null; scheduleNavigation(); };
   article.addEventListener('toggle', () => {
@@ -2690,41 +3536,51 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const box = mapSurface.getBoundingClientRect();
     const y = event.clientY - box.top;
     const { scale, offset, thumbTop, thumbHeight } = mapGeometry;
-    if (y < thumbTop || y > thumbTop + thumbHeight) reading.scrollTop = (y - mapInset + offset) / scale - reading.clientHeight / 2;
-    mapDrag = { pointer: event.pointerId, y: event.clientY, scroll: reading.scrollTop };
+    const target = mapScroller();
+    if (y < thumbTop || y > thumbTop + thumbHeight) target.scrollTop = (y - mapInset + offset) / scale - target.clientHeight / 2;
+    mapDrag = { pointer: event.pointerId, y: event.clientY, scroll: target.scrollTop, target };
     mapSurface.setPointerCapture(event.pointerId);
   });
   mapSurface.addEventListener('pointermove', (event) => {
-    if (!mapGeometry || mapDrag?.pointer !== event.pointerId) return;
+    if (!mapGeometry || mapDrag?.pointer !== event.pointerId || mapDrag.target !== mapScroller()) return;
     const { track, maxScroll, scale } = mapGeometry;
     const gain = track > 0 ? maxScroll / track : 1 / scale;
-    reading.scrollTop = mapDrag.scroll + (event.clientY - mapDrag.y) * gain;
+    mapDrag.target.scrollTop = mapDrag.scroll + (event.clientY - mapDrag.y) * gain;
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     mapSurface.addEventListener(type, (event) => { if (mapDrag?.pointer === event.pointerId) mapDrag = null; });
   }
   mapSurface.addEventListener('wheel', (event) => {
     event.preventDefault();
-    const units = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? reading.clientHeight : 1;
-    reading.scrollTop += units * event.deltaY;
+    const target = mapScroller();
+    const units = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? target.clientHeight : 1;
+    target.scrollTop += units * event.deltaY;
   }, { passive: false });
 
   bindSeparator('leftGrip', 'left', 1);
   bindSeparator('navigatorGrip', 'navigator', -1);
   bindSeparator('editGrip', 'split', 1);
-  new ResizeObserver(() => {
+  bindTabPointerActions();
+  const surfaceObserver = new ResizeObserver(() => {
     layout.style.setProperty('--reading-height', reading.clientHeight + 'px');
     scheduleNavigation();
-  }).observe(reading);
-  state.tabs = [makeTab(initialFile)];
-  // 비교용 주소에서만 두 번째 샘플 탭을 미리 열어 둔다.
-  if (new URLSearchParams(location.search).get('tabs') === 'demo') {
-    state.tabs.push(makeTab('docs/adr/007-idempotency.md'));
+    scheduleSourceLine();
+  });
+  surfaceObserver.observe(reading);
+  surfaceObserver.observe(source);
+  let firstTab = restoreTabs(state.folder);
+  if (firstTab === undefined) {
+    firstTab = makeTab(initialFile);
+    state.tabs = [firstTab];
   }
-  source.value = state.draft;
-  source.setSelectionRange(0, 0);
+  // 비교용 주소에서만 두 번째 샘플 탭을 미리 열어 둔다.
+  if (previewQuery.get('tabs') === 'demo') {
+    const demoTab = 'docs/adr/007-idempotency.md';
+    if (!state.tabs.some((tab) => tab.path === demoTab)) state.tabs.push(makeTab(demoTab));
+    firstTab ??= state.tabs[0];
+  }
   applyTheme();
-  refresh();
+  displayTab(firstTab, 0);
 })();
 </script>
 </body>

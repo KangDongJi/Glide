@@ -48,6 +48,7 @@
     "allow-session-load",
     "allow-session-save",
     "allow-session-open-recent",
+    "allow-session-remove-recent-folder",
     "allow-get-backlinks",
     "allow-check-broken-links",
     "allow-cancel-link-check",

@@ -37,6 +37,7 @@ function shortcutLabel(key) {
   return `Ctrl+${k.replace('⇧', 'Shift+')}`;
 }
 function applyTooltips() {
+  $('#workspaceSearchShortcut').textContent = shortcutLabel('K');
   for (const el of document.querySelectorAll('[data-shortcut]')) {
     el.dataset.baseTitle ??= el.title;
     el.title = `${el.dataset.baseTitle} (${shortcutLabel(el.dataset.shortcut)})`;
@@ -48,6 +49,13 @@ function isBackslashKey(e) {
 // 캡처 단계에서 앱 전역 단축키를 처리해 CM6 편집기 기본 바인딩(Cmd/Ctrl+Shift+\ 괄호 이동 등)과
 // 충돌·중복 실행되지 않게 한다 (SPEC §7).
 document.addEventListener('keydown', (e) => {
+  const settings = $('#settingsPanel');
+  if (mod(e) && e.key === ',' && !e.isComposing && (!modalOpen() || settings.open)) {
+    e.preventDefault();
+    if (settings.open) settings.close();
+    else openSettings();
+    return;
+  }
   if (modalOpen() || e.isComposing || e.keyCode === 229) return;
   if (e.key === 'F7') {
     e.preventDefault();
@@ -91,12 +99,19 @@ function setSidebarHidden(hidden, persist = true) {
     $('#btnSidebar').focus({ preventScroll: true });
   }
   $('#layout').classList.toggle('no-side', !!hidden);
-  $('#btnSidebar').setAttribute('aria-expanded', String(!hidden));
-  $('#btnSidebar use').setAttribute('href', hidden ? '#i-sidebar-closed' : '#i-sidebar');
+  Enhance.syncRightPanel();
   if (persist && typeof P4 !== 'undefined') P4.saveSession({ sidebarHidden: !!hidden });
 }
 function toggleSidebar() {
-  const hidden = !$('#layout').classList.contains('no-side');
+  const layout = $('#layout');
+  if (layout.classList.contains('compact-side')) {
+    layout.classList.toggle('side-overlay');
+    Enhance.syncRightPanel();
+    if (layout.classList.contains('side-overlay')) $('#btnWorkspaceMenu').focus();
+    else $('#btnSidebar').focus();
+    return;
+  }
+  const hidden = !layout.classList.contains('no-side');
   setSidebarHidden(hidden, true);
 }
 
@@ -157,8 +172,67 @@ function applyTheme(t, persist = true) {
   }
   if (typeof Diagram !== 'undefined') Diagram.onThemeChange();
   if (typeof Editing !== 'undefined') Editing.refreshRichTheme();
-  Enhance.refreshSourceMinimap();
+  Enhance.updateMinimapViewport();
 }
+function openSettings() {
+  const panel = $('#settingsPanel');
+  if (panel.open) return;
+  closePopupMenu(true);
+  panel.querySelector(`[name="settingsTheme"][value="${document.documentElement.dataset.theme || 'system'}"]`).checked = true;
+  panel.querySelector(`[name="settingsWidth"][value="${document.documentElement.dataset.docWidth || 'normal'}"]`).checked = true;
+  $('#settingMap').checked = Enhance.isMinimapEnabled();
+  $('#settingHiddenFolders').checked = DocTree.isShowHidden();
+  updateSettingWidths();
+  panel.showModal();
+  panel.querySelector('[aria-selected="true"]').focus();
+}
+
+function updateSettingWidths() {
+  const style = getComputedStyle($('#layout'));
+  $('#settingPanelWidths').textContent = `파일 트리 ${parseInt(style.getPropertyValue('--side-w'), 10)}px · 미니맵 ${parseInt(style.getPropertyValue('--right-w'), 10)}px`;
+}
+
+function initSettings() {
+  const panel = $('#settingsPanel');
+  const tabs = [...$('#settingsCategories').querySelectorAll('[role="tab"]')];
+  function selectCategory(selected) {
+    for (const tab of tabs) {
+      const active = tab === selected;
+      tab.tabIndex = active ? 0 : -1;
+      tab.setAttribute('aria-selected', String(active));
+      document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
+    }
+    selected.focus();
+  }
+  for (const tab of tabs) tab.onclick = () => selectCategory(tab);
+  $('#settingsCategories').onkeydown = (event) => {
+    const current = tabs.indexOf(document.activeElement);
+    const next = { ArrowUp: (current + tabs.length - 1) % tabs.length,
+      ArrowDown: (current + 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    selectCategory(tabs[next]);
+  };
+  $('#settingsClose').onclick = () => panel.close();
+  let backdropPressed = false;
+  panel.onpointerdown = (event) => { backdropPressed = event.target === panel; };
+  panel.onclick = (event) => {
+    if (backdropPressed && event.target === panel) panel.close();
+    backdropPressed = false;
+  };
+  $('#settingTheme').onchange = (event) => applyTheme(event.target.value);
+  $('#settingWidth').onchange = (event) => applyDocWidth(event.target.value);
+  $('#settingMap').onchange = (event) => Enhance.setMinimapEnabled(event.target.checked);
+  $('#settingHiddenFolders').onchange = (event) => DocTree.setShowHidden(event.target.checked);
+  $('#resetPanelWidths').onclick = () => {
+    $('#layout').style.setProperty('--side-w', '264px');
+    P4.saveSession({ sideWidth: '264px' });
+    Enhance.setRightWidth(128, true);
+    Enhance.syncRightPanel();
+    updateSettingWidths();
+  };
+}
+
 function cycleTheme() {
   const cur = document.documentElement.dataset.theme || 'system';
   applyTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
@@ -239,7 +313,7 @@ function closePopupMenu(restoreFocus = false) {
   if (restoreFocus) restore();
 }
 
-function menuItems(menu) { return [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')]; }
+function menuItems(menu) { return [...menu.querySelectorAll(':is([role="menuitem"], [role="menuitemradio"]):not(:disabled)')]; }
 
 function showPopupMenu(menu, trigger, { last = false, restore = () => trigger?.focus() } = {}) {
   closePopupMenu();
@@ -304,8 +378,7 @@ function renderAppMenu() {
     ['편집', [
       ['읽기·편집 전환', () => Editing.changeMode(), 'E', !hasDoc],
       ['문서에서 찾기', () => Editing.findInDocument(), 'F', !hasDoc],
-      ['빠른 열기', () => P4.openQuickOpen(), 'K'],
-      ['폴더 내용 검색', () => P4.openWorkspaceSearch(), '⇧F'],
+      ['파일, 문서 검색', () => P4.openQuickOpen(), 'K'],
     ]],
     ['보기', [
       ['파일 트리 표시/숨기기', toggleSidebar, '\\'],
@@ -369,6 +442,16 @@ function renderAppMenu() {
     }
   }
 
+  function menuIcon(id, cls) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    if (cls) svg.setAttribute('class', cls);
+    const use = document.createElementNS(svg.namespaceURI, 'use');
+    use.setAttribute('href', '#i-' + id);
+    svg.append(use);
+    return svg;
+  }
+  const categoryIcons = { 파일: 'folder', 편집: 'code', 보기: 'eye', 이동: 'arrow-right' };
   for (const [label, commands] of groups) {
     const category = document.createElement('button');
     category.type = 'button';
@@ -377,7 +460,7 @@ function renderAppMenu() {
     category.setAttribute('aria-controls', actions.id);
     category.setAttribute('aria-expanded', 'false');
     category.tabIndex = -1;
-    category.textContent = label;
+    category.append(menuIcon(categoryIcons[label]), label, menuIcon('chevron', 'menu-chevron'));
     const select = () => renderActions(category, label, commands);
     category.addEventListener('pointerenter', select);
     category.addEventListener('focus', select);
@@ -385,6 +468,20 @@ function renderAppMenu() {
     categories.appendChild(category);
   }
 
+  const settings = document.createElement('button');
+  settings.type = 'button';
+  settings.className = 'app-menu-item menu-settings';
+  settings.setAttribute('role', 'menuitem');
+  settings.setAttribute('aria-haspopup', 'dialog');
+  settings.setAttribute('aria-controls', 'settingsPanel');
+  settings.tabIndex = -1;
+  settings.append(menuIcon('settings'), '설정');
+  const shortcut = document.createElement('kbd');
+  shortcut.className = 'app-menu-kbd';
+  shortcut.textContent = shortcutLabel(',');
+  settings.append(shortcut);
+  settings.onclick = openSettings;
+  categories.append(settings);
 }
 function toggleAppMenu(last = false) {
   const menu = $('#appMenu');
@@ -559,6 +656,7 @@ function showActiveDoc(d, opts = {}) {
   setLinksOpen(false);
   $('#timelineDialog').close();
   d.externalBadge = false;
+  $('#docToc').open = false;
   state.writing = !!d.writing;
   $('#writing').hidden = !state.writing;
   state.missing = !!d.missing;
@@ -626,6 +724,7 @@ function renderDoc(anchorInfo, opts = {}) {
 
   const body = $('#docBody');
   const meta = $('#docMeta');
+  const toc = $('#docToc');
   const propertyEdits = !d.textInfo?.readOnly && !state.missing ? {text:d.previewText ?? d.text,
     apply:(key, index, expected, next) => Editing.editProperty(d, key, index, expected, next)} : null;
   const metadata = Viewer.frontmatterNode(d.frontmatter, propertyEdits);
@@ -645,12 +744,15 @@ function renderDoc(anchorInfo, opts = {}) {
   printDisclosure = null;
   if (typeof Diagram !== 'undefined') Diagram.cleanup();
   body.replaceChildren(tpl.content);
+  // 문서 정보는 제목 위에 고정하고(§4.2), 본문 목차는 제목 아래에 둔다.
   const title = d.frontmatter?.entries?.find(([key, value]) => key.toLowerCase() === 'title' && typeof value === 'string')?.[1];
   if (title && !body.querySelector('h1')) {
     const heading = document.createElement('h1');
     heading.textContent = title;
     body.prepend(heading);
   }
+  if (body.firstElementChild?.tagName === 'H1') body.firstElementChild.after(toc);
+  else $('#viewerEditor').before(toc);
   if (typeof Enhance !== 'undefined') {
     lastRenderTask = Enhance.apply($('#docBody'), {
       doc: d,
@@ -700,8 +802,6 @@ function showEmpty() {
   if (typeof Diagram !== 'undefined') Diagram.cleanup();
   if (typeof Enhance !== 'undefined') Enhance.clear();
   $('#outlineRail').hidden = true;
-  $('#docTitle').textContent = APP_NAME;
-  $('#docTitle').removeAttribute('title');
   $('#docCrumb').textContent = '';
   $('#docCrumb').hidden = true;
   document.title = APP_NAME;
@@ -709,24 +809,34 @@ function showEmpty() {
   const meta = $('#docMeta');
   meta.replaceChildren();
   meta.hidden = true;
-  $('#viewerEditor').before(meta);
+  const toc = $('#docToc');
+  toc.hidden = true;
+  toc.open = false;
+  $('#docBanners').after(meta, toc);
   $('#docBody').replaceChildren($('#emptyTemplate').content.cloneNode(true));
   $('#emptyOpen').onclick = () => invoke('pick_open');
   $('#emptyFolder').onclick = () => invoke('pick_folder');
-  $('#emptyHint').textContent = `${shortcutLabel('O')} 파일 열기 · ${shortcutLabel('⇧O')} 폴더 열기 · ${shortcutLabel('K')} 빠른 열기`;
+  $('#emptyHint').textContent = `${shortcutLabel('O')} 파일 열기 · ${shortcutLabel('⇧O')} 폴더 열기 · ${shortcutLabel('K')} 파일, 문서 검색`;
   updateEmptyMessage();
   P4.renderRecentDocs();
-  $('#statusbar').replaceChildren();
+  renderStatusbar();
   if (typeof AgentTools !== 'undefined') AgentTools.refresh();
   DocTree.setActive('');
 }
 
 function renderStatusbar() {
   const d = state.doc;
-  const bar = $('#statusbar');
+  const bar = $('#fileStats');
+  const reading = $('#readingStats');
+  reading.replaceChildren();
+  const modified = $('#modifiedStatus');
   bar.replaceChildren();
+  modified.hidden = !d?.modifiedAt;
+  modified.textContent = P4.formatModifiedAt(d?.modifiedAt);
+  if (modified.hidden) modified.removeAttribute('datetime');
+  else modified.dateTime = new Date(d.modifiedAt * 1000).toISOString();
   if (!d) return;
-  const add = (text, cls) => { if (!text) return; const s = document.createElement('span'); s.textContent = text; if (cls) s.className = cls; bar.appendChild(s); };
+  const add = (text, cls, group = bar) => { if (!text) return; const s = document.createElement('span'); s.textContent = text; if (cls) s.className = cls; group.appendChild(s); };
   const ti = d.textInfo;
   const enc = ti.encoding === 'CP949' ? 'CP949 (추정)' : ti.encoding === 'unknown' ? '인코딩 알 수 없음' : ti.encoding;
   add(`${enc}${ti.bom ? ' BOM' : ''}`, ti.encoding === 'UTF-8' ? '' : 'warn');
@@ -734,12 +844,10 @@ function renderStatusbar() {
   if (ti.readOnly) add('읽기 전용', 'warn');
   if (typeof P4 !== 'undefined') {
     const words = P4.countWords(d.previewText ?? d.text ?? '');
-    add(`${words.toLocaleString()}단어`);
-    add(P4.formatReadTime(words));
-    if (d.modifiedAt) add(P4.formatModifiedAt(d.modifiedAt));
+    add(`${words.toLocaleString()}단어`, null, reading);
+    add(P4.formatReadTime(words), null, reading);
   }
   if (state.missing) add('파일 없음', 'warn');
-  else if (state.writing) add('작성 중', 'warn');
 }
 
 /** 상대 이미지 → mdlocal URL, 원격 이미지는 기본 차단 (SPEC §2.4). 차단한 원격 이미지 수를 반환 */
@@ -892,7 +1000,13 @@ function errText(err) { return err && err.message ? err.message : String(err); }
 
 /* ---------- 시작 ---------- */
 (async function init() {
+  initSettings();
   $('#btnSidebar').onclick = toggleSidebar;
+  $('#sideBackdrop').onclick = toggleSidebar;
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.defaultPrevented && $('#layout').classList.contains('side-overlay') &&
+        !modalOpen() && $('#workspaceMenu').hidden) toggleSidebar();
+  });
   $('#btnMenu').onclick = () => toggleAppMenu();
   window.addEventListener('beforeprint', () => {
     const details = $('#docMeta details:not([open])');
@@ -922,13 +1036,19 @@ function errText(err) { return err && err.message ? err.message : String(err); }
     if (!$('#linksPane').hidden && !event.target.closest('#linksPane, #btnLinks')) setLinksOpen(false);
   });
   const toolbarObserver = new ResizeObserver(() => {
-    const width = $('#sidebar').offsetWidth;
+    const width = $('#layout').classList.contains('compact-side') ? 0 : $('#sidebar').offsetWidth;
+    const navWidth = Math.max(innerWidth <= 600 ? 73 : 152, width);
+    const toolbar = $('.toolbar');
+    toolbar.style.setProperty('--nav-width', navWidth + 'px');
+    toolbar.classList.toggle('compact-search', toolbar.clientWidth - navWidth <= 700);
+    toolbar.classList.toggle('icon-search', toolbar.clientWidth - navWidth <= 400);
     const half = Math.min(520, innerWidth - 16) / 2;
-    const center = Math.min(innerWidth - half - 8, Math.max(half + 8, (width + innerWidth) / 2));
-    $('.toolbar').style.setProperty('--nav-width', `${width}px`);
+    const trigger = $('#btnWorkspaceSearch').getBoundingClientRect();
+    const center = Math.min(innerWidth - half - 8, Math.max(half + 8, trigger.left + half));
     $('#workspaceSearchDialog').style.setProperty('--search-center', `${center}px`);
   });
   toolbarObserver.observe($('#sidebar'));
+  toolbarObserver.observe($('#btnWorkspaceSearch'));
   toolbarObserver.observe($('#layout'));
   let savedTheme = 'system';
   try { savedTheme = localStorage.getItem('mdv.theme') || 'system'; } catch {}

@@ -40,6 +40,7 @@ fn main() {
             "session_load",
             "session_save",
             "session_open_recent",
+            "session_remove_recent_folder",
             "get_backlinks",
             "check_broken_links",
             "cancel_link_check",

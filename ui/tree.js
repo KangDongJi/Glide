@@ -11,10 +11,13 @@ const DocTree = (() => {
   let onToggleHidden = () => {};
   const collapsed = new Set();
   const nodeByRel = new Map();
-  const INDENT_BASE = 8, INDENT = 16;   // 행 들여쓰기(px)   // 접은 폴더 rel (기본: 모두 펼침)
+  const INDENT_BASE = 6, INDENT = 13;   // 행 들여쓰기(px)   // 접은 폴더 rel (기본: 모두 펼침)
 
   function init(opts) {
-    onOpen = opts.onOpen;
+    onOpen = (...args) => {
+      if ($('#layout').classList.contains('side-overlay')) toggleSidebar();
+      return opts.onOpen(...args);
+    };
     if (typeof opts.onToggleHidden === 'function') onToggleHidden = opts.onToggleHidden;
     const treeBox = document.getElementById('tree');
     treeBox.addEventListener('keydown', (e) => {
@@ -92,16 +95,35 @@ const DocTree = (() => {
     const menu = $('#workspaceMenu');
     const pickFolder = $('#workspacePickFolder');
     const toggleHidden = $('#workspaceToggleHidden');
+    const recentGroup = $('#workspaceRecentGroup');
+    const recentList = $('#workspaceRecentList');
+
+    async function removeRecentFolder(id) {
+      try {
+        await P4.removeRecentFolder(id);
+      } catch (err) {
+        setStatus(`최근 폴더 제거 실패: ${errText(err)}`);
+        return;
+      }
+      const row = [...recentList.children].find((item) => item.dataset.recentId === id);
+      if (!row) return;
+      if (row.contains(document.activeElement)) {
+        const neighbor = row.nextElementSibling ?? row.previousElementSibling;
+        (neighbor?.firstElementChild ?? toggleHidden).focus();
+      }
+      row.remove();
+      recentGroup.hidden = recentList.children.length === 0;
+    }
+
     function open(last = false) {
       const { activeFolderId, recent } = P4.getSessionView();
-      pickFolder.querySelector('span').textContent = activeFolderId ? '폴더 바꾸기…' : '폴더 열기…';
       pickFolder.querySelector('kbd').textContent = shortcutLabel('⇧O');
       toggleHidden.querySelector('span').textContent = showHidden ? '숨김 폴더 숨기기' : '숨김 폴더 표시';
       toggleHidden.querySelector('kbd').textContent = shortcutLabel('⇧.');
       const folders = recent.filter((entry) => entry.folder);
       const others = folders.filter((entry) => entry.id !== activeFolderId);
-      $('#workspaceRecentGroup').hidden = others.length === 0;
-      $('#workspaceRecentList').replaceChildren(...others.map((entry) => {
+      recentGroup.hidden = others.length === 0;
+      recentList.replaceChildren(...others.map((entry) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'app-menu-item workspace-recent-item';
@@ -119,7 +141,22 @@ const DocTree = (() => {
           button.title = `${entry.parentName} / ${entry.name}`;
         }
         button.onclick = () => { closePopupMenu(true); P4.openRecent(entry.id); };
-        return button;
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'icon-btn icon-sm workspace-recent-remove';
+        remove.setAttribute('role', 'menuitem');
+        remove.tabIndex = -1;
+        remove.title = '최근 목록에서 제거';
+        remove.setAttribute('aria-label', `최근 목록에서 ${button.title} 제거`);
+        remove.append(icon('i-close'));
+        remove.onclick = () => removeRecentFolder(entry.id);
+
+        const row = document.createElement('div');
+        row.className = 'workspace-recent-row';
+        row.dataset.recentId = entry.id;
+        row.append(button, remove);
+        return row;
       }));
       showPopupMenu(menu, trigger, { last });
     }
@@ -216,7 +253,7 @@ const DocTree = (() => {
     const ul = list(data.nodes, 0);
     if (ul.childElementCount === 0) {
       const p = document.createElement('p');
-      p.className = 'muted';
+      p.className = 'muted side-empty';
       p.textContent = 'Markdown 문서가 없습니다';
       box.appendChild(p);
     } else box.appendChild(ul);
@@ -241,7 +278,7 @@ const DocTree = (() => {
     if (dir) {
       if (collapsed.has(rel)) collapsed.delete(rel); else collapsed.add(rel);
       render();
-    } else onOpen(rel);
+    } else onOpen(rel, { newTab: true });
   }
 
   /** WAI-ARIA 트리 키보드 조작: ↑↓ 이동, → 펼치기/첫 자식, ← 접기/부모, Enter·Space 열기, Home·End */
@@ -294,23 +331,18 @@ const DocTree = (() => {
       if (n.dir) twisty.appendChild(icon('i-chevron', 'chev'));
       const label = document.createElement('span');
       label.className = 'label';
-      label.textContent = n.name;
-      row.title = n.dir ? n.rel : `${n.title ? `${n.title}\n` : ''}${n.rel}${n.status ? `\n상태: ${n.status}` : ''}`;
-      row.append(twisty, icon(n.dir ? (open ? 'i-folder-open' : 'i-folder') : 'i-file'), label);
-      if (n.dir) {
-        // 폴더 안 문서 수
-        const count = document.createElement('span');
-        count.className = 'count';
-        count.textContent = String(countFiles(n));
-        row.appendChild(count);
-      } else if (n.status) {
-        // 상태는 작은 점으로 (제목이 잘리지 않도록). 값은 툴팁에
-        const dot = document.createElement('span');
-        dot.className = `status-dot status-${n.status.toLowerCase().replace(/[^a-z0-9-]/g, '')}`;
-        dot.setAttribute('role', 'img');
-        dot.setAttribute('aria-label', `상태: ${n.status}`);
-        row.appendChild(dot);
+      const extension = !n.dir && n.name.match(/\.(?:md|markdown)$/i)?.[0];
+      label.textContent = extension ? n.name.slice(0, -extension.length) : n.name;
+      if (extension) {
+        const suffix = document.createElement('span');
+        suffix.className = 'tree-extension';
+        suffix.textContent = extension;
+        label.append(suffix);
       }
+      row.title = n.dir ? n.rel : `${n.title ? `${n.title}\n` : ''}${n.rel}${n.status ? `\n상태: ${n.status}` : ''}`;
+      row.append(twisty, icon(n.dir ? 'i-folder' : 'i-file'), label);
+      if (n.dir) row.title = `${n.rel} · 문서 ${countFiles(n)}개`;
+      row.setAttribute('aria-label', n.status ? `${n.name} · ${n.status}` : n.name);
       nodeByRel.set(n.rel, n);
       row.setAttribute('aria-haspopup', 'menu');
       li.appendChild(row);
@@ -397,7 +429,7 @@ const DocTree = (() => {
     const layout = document.getElementById('layout');
     const sidebar = $('#sidebar');
     const sideMax = parseFloat(getComputedStyle(layout).getPropertyValue('--side-max'));
-    const maxWidth = () => Math.max(160, Math.min(sideMax, layout.clientWidth - 346));
+    const maxWidth = () => Math.max(160, Math.min(sideMax, parseFloat(getComputedStyle(layout).getPropertyValue('--side-limit')) || sideMax));
     const setWidth = (width, persist) => {
       const css = `${Math.round(Math.min(maxWidth(), Math.max(160, width)))}px`;
       layout.style.setProperty('--side-w', css);
