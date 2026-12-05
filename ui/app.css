@@ -18,6 +18,10 @@
   --shell-sidebar:#f3f3f3;
   --shell-panel:#e8e8e8;
   --shell-elev:#ffffff;
+  /* 세그먼트 전환(보기 모드) 홈과 선택 칸 */
+  --seg-track:#ececec;
+  --seg-thumb:#ffffff;
+  --seg-thumb-shadow:0 1px 2px rgb(0 0 0 / .12);
   --toc-bg:#ffffff;
   --toc-line:#e1e1e1;
   --toc-rule:#ececec;
@@ -109,6 +113,9 @@
     --shell-sidebar:#232323;
     --shell-panel:#3c3c3c;
     --shell-elev:#212121;
+    --seg-track:#323232;
+    --seg-thumb:#4a4a4a;
+    --seg-thumb-shadow:none;
 
     --doc-bg:#212121;
     --doc-text:#edf1f8;
@@ -170,6 +177,9 @@
   --shell-sidebar:#232323;
   --shell-panel:#3c3c3c;
   --shell-elev:#212121;
+  --seg-track:#323232;
+  --seg-thumb:#4a4a4a;
+  --seg-thumb-shadow:none;
 
   --doc-bg:#212121;
   --doc-text:#edf1f8;
@@ -733,8 +743,12 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .window-controls .icon-btn{width:41px;height:100%;border-radius:0}
 .window-controls svg{width:13px;height:13px;stroke-width:1.5}
 #btnWindowClose:hover{background:var(--shell-panel);color:var(--doc-text)}
-.mode-tools{display:flex;gap:2px;flex:none}
-.mode-tools .icon-btn[aria-pressed="true"],#btnLinks[aria-expanded="true"]{background:var(--shell-panel);color:var(--doc-text)}
+/* 보기 모드: 둥근 홈 안에서 선택 칸이 떠 있는 세그먼트 전환 */
+.mode-tools{display:flex;gap:2px;flex:none;padding:3px;border-radius:10px;background:var(--seg-track)}
+.toolbar .mode-tools .icon-btn{width:34px;height:27px;border-radius:7px;background:transparent}
+.toolbar .mode-tools .icon-btn:not(:disabled):hover{background:color-mix(in srgb,var(--doc-text) 6%,transparent);color:var(--doc-text)}
+.toolbar .mode-tools .icon-btn[aria-pressed="true"],.toolbar .mode-tools .icon-btn[aria-pressed="true"]:hover{background:var(--seg-thumb);color:var(--doc-text);box-shadow:var(--seg-thumb-shadow)}
+#btnLinks[aria-expanded="true"]{background:var(--shell-panel);color:var(--doc-text)}
 #appMenu{left:0;right:auto;display:grid;grid-template-columns:148px minmax(0,1fr);width:min(408px,calc(100vw - 16px));padding:0;gap:0;border:0;overflow:hidden}
 #appMenu :is(.menu-categories,.menu-actions){min-width:0;height:min(207px,calc(100dvh - 52px));overflow:auto;padding:6px}
 #appMenu .app-menu-item{min-height:31px;padding:0 8px;font-size:var(--fs-md);border-radius:5px}
