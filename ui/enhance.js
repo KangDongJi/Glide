@@ -745,7 +745,7 @@ const Enhance = (() => {
       arrivedTimer = setTimeout(() => {
         el.classList.remove('heading-arrived');
         if (arrivedEl === el) arrivedEl = null;
-      }, 1800);
+      }, 1200);
     }
     if (headingLevel(el) > 0) {
       lockedHeading = el;

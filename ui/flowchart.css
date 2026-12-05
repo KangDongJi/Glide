@@ -5,7 +5,7 @@
   gap:8px;
   border-bottom:var(--doc-rule-width) solid var(--doc-border);
   background:var(--shell-sidebar);
-  font-size:12.5px;
+  font-size:var(--fs-md);
 }
 .flowchart-tools[hidden]{display:none}
 .flowchart-filter,.flowchart-results{

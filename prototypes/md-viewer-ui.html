@@ -7,30 +7,30 @@
 <style>
 :root {
   color-scheme: light;
-  --paper: #fff;
-  --shell: #f8f9fb;
-  --nav: #f2f3f5;
-  --selected: #e6e8ed;
+  --paper: #ffffff;
+  --shell: #f9f9f9;
+  --nav: #f3f3f3;
+  --selected: #e8e8e8;
   --ink: #1d293b;
   --body: #354359;
   --muted: #536177;
-  --line: #dce2eb;
-  --hairline: #e8ecf2;
+  --line: #e1e1e1;
+  --hairline: #ececec;
   --accent: #2953b5;
   --accent-soft: #e9efff;
   --on-accent: #fff;
-  --code: #f2f3f5;
-  --table-head: #edf0f4;
-  --source-bg: #fcfdff;
+  --code: #f3f3f3;
+  --table-head: #f0f0f0;
+  --source-bg: #fdfdfd;
   --caution-ink: #805218;
   --green: #24664e;
   --danger: #933b35;
-  --map-bg: #f5f6f8;
+  --map-bg: #f6f6f6;
   --map-line: #858fa4;
   --map-title: #4d68a3;
   --map-code: #8a669e;
   --map-data: #53837c;
-  --map-block: #dce3ef;
+  --map-block: #e2e2e2;
   --map-change: #aa581b;
   --shadow: 0 12px 34px #18274223, 0 2px 7px #18274214;
   --sans: "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
@@ -39,30 +39,30 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #1c212b;
-  --shell: #222936;
-  --nav: #1b232f;
-  --selected: #343d4c;
+  --paper: #212121;
+  --shell: #292929;
+  --nav: #232323;
+  --selected: #3c3c3c;
   --ink: #edf1f8;
   --body: #d0d9e8;
   --muted: #a8b5ca;
-  --line: #3d495c;
-  --hairline: #313b4b;
+  --line: #484848;
+  --hairline: #3a3a3a;
   --accent: #a2baff;
   --accent-soft: #2f3f65;
   --on-accent: #182747;
-  --code: #282d36;
-  --table-head: #293444;
-  --source-bg: #202734;
+  --code: #2d2d2d;
+  --table-head: #333333;
+  --source-bg: #272727;
   --caution-ink: #f2c68c;
   --green: #8ed4b4;
   --danger: #f2a9a4;
-  --map-bg: #222b39;
+  --map-bg: #2a2a2a;
   --map-line: #68778e;
   --map-title: #98aff1;
   --map-code: #a08bbc;
   --map-data: #719e95;
-  --map-block: #36445a;
+  --map-block: #434343;
   --map-change: #f3aa60;
   --shadow: 0 12px 36px #0007;
 }
@@ -114,12 +114,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .tab-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tab-zone { grid-row: 1; display: flex; align-items: center; gap: 3px; min-width: 0; min-height: 42px; padding: 2px 10px; background: var(--shell); border-bottom: 1px solid var(--hairline); }
 .doc-tabs { display: flex; flex: 1 1 auto; align-items: center; gap: 3px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px; }
-.doc-tab { height: 34px; flex: 0 1 auto; min-width: 90px; max-width: 208px; display: flex; align-items: center; border-radius: 5px; }
+.doc-tab { height: 34px; flex: 0 1 auto; min-width: 90px; max-width: 208px; display: flex; align-items: center; border-radius: 5px; transition: background .12s; }
 .doc-tab:hover, .doc-tab:focus-within { background: var(--nav); }
 .doc-tab:has([aria-selected="true"]) { background: var(--selected); }
 .tab-label { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; align-self: stretch; padding: 0 3px 0 10px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); text-align: left; font-size: 13px; }
+.doc-tab:is(:hover, :focus-within) .tab-label { color: var(--ink); }
 .tab-label[aria-selected="true"] { color: var(--ink); font-weight: 650; }
-.tab-close:hover { color: var(--accent); }
+.tab-close.button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
 .tab-label:focus-visible { outline-offset: -3px; }
 .tab-dot { width: 6px; height: 6px; flex: 0 0 6px; background: var(--accent); border-radius: 50%; }
 .tab-close { width: 24px; min-height: 24px; flex-basis: 24px; margin: 0 3px 0 1px; color: var(--muted); visibility: hidden; }
@@ -132,6 +133,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .doc-tab[data-drop-side="after"]::after { inset-inline-end: 0; }
 .tab-close .icon { width: 13px; height: 13px; }
 .open-tabs-button { width: 28px; flex-basis: 28px; color: var(--muted); }
+.open-tabs-button.button:hover:not(:disabled), .open-tabs-button.button[aria-expanded="true"] { background: var(--selected); color: var(--ink); }
 .open-tabs-button .icon { width: 14px; height: 14px; }
 .tools { gap: 4px; }
 .mode-control { display: flex; align-items: center; gap: 2px; margin-inline-start: 4px; }
@@ -248,11 +250,11 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .reading.has-minimap { scrollbar-width: none; scrollbar-gutter: auto; }
 .reading.has-minimap::-webkit-scrollbar { display: none; }
 .reading-content { grid-column: 1; min-width: 0; }
-.article { --doc-width: 780px; --doc-gutter: 44px; width: min(100%, var(--doc-width)); padding: 27px var(--doc-gutter) 110px; margin: 0 auto; color: var(--body); font-size: 15.5px; line-height: 1.76; word-break: keep-all; overflow-wrap: anywhere; }
+.article { --doc-width: 780px; --doc-gutter: 44px; width: min(100%, var(--doc-width)); padding: 27px var(--doc-gutter) 110px; margin: 0 auto; color: var(--ink); font-size: 16px; line-height: 1.76; word-break: keep-all; overflow-wrap: anywhere; }
 .article h1, .article h2, .article h3, .article h4 { color: var(--ink); line-height: 1.28; letter-spacing: -.027em; }
-.article h1 { font-size: clamp(27px, 3.1vw, 38px); margin: 0 0 9px; font-weight: 750; }
-.article h2 { font-size: 23px; margin: 36px 0 13px; padding-bottom: 9px; border-bottom: 1px solid var(--hairline); }
-.article h3 { font-size: 18px; margin: 25px 0 8px; }
+.article h1 { font-size: 32px; margin: 0 0 9px; font-weight: 750; }
+.article h2 { font-size: 24px; margin: 36px 0 13px; padding-bottom: 9px; border-bottom: 1px solid var(--hairline); }
+.article h3 { font-size: 19px; margin: 25px 0 8px; }
 .article h4 { font-size: 16px; margin: 20px 0 6px; }
 .article p { margin: 13px 0; }
 .article .doc-path { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 1.55; }
@@ -281,7 +283,10 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .article tbody tr:last-child td { border-bottom: 0; }
 .article [data-heading] { scroll-margin-top: 20px; }
 .article [data-heading].external-change { padding-inline-start: 9px; border-inline-start: 1px solid var(--accent); }
-.article [data-heading].arrived { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
+.article [data-heading].arrived { --arrive-bg: color-mix(in srgb, var(--accent) 11%, transparent); background: var(--arrive-bg); border-radius: 4px; margin-inline: -6px; padding-inline: 6px; animation: heading-arrive 1.2s ease-out forwards; }
+:root[data-theme="dark"] .article [data-heading].arrived { --arrive-bg: color-mix(in srgb, var(--accent) 16%, transparent); }
+@keyframes heading-arrive { 0%, 35% { background: var(--arrive-bg); } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .article [data-heading].arrived { animation: none; } }
 .doc-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 17px; padding: 10px 12px; border-radius: 6px; background: color-mix(in srgb, var(--alert-tone) 7%, var(--paper)); --alert-tone: var(--caution-ink); }
 .doc-alert[data-kind="error"] { --alert-tone: var(--danger); }
 .doc-alert-copy { display: grid; flex: 1 1 210px; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 2px 8px; font-size: 13px; }
@@ -344,7 +349,7 @@ details[open] summary .chev { transform: rotate(180deg); }
 .map-marker::before { content: ""; width: min(var(--mark-width, 12px), 12px); height: 2px; background: var(--muted); opacity: .58; border-radius: 1px; }
 .map-marker[data-changed]::before { background: var(--map-change); opacity: 1; }
 .map-marker:hover::before, .map-marker[aria-current]::before { background: var(--accent); opacity: 1; }
-.statusbar { grid-area: statusbar; min-width: 0; min-height: 27px; display: flex; align-items: center; gap: clamp(5px, 1vw, 12px); padding: 0 clamp(8px, 1vw, 12px); background: var(--shell); border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+.statusbar { grid-area: statusbar; min-width: 0; min-height: 27px; display: flex; align-items: center; gap: clamp(5px, 1vw, 12px); padding: 0 clamp(8px, 1vw, 12px); background: var(--shell); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .statusbar span { white-space: nowrap; }
 .status-controls, .change-tools { display: flex; align-items: center; min-width: 0; gap: 4px; }
 .statusbar #fileState:empty, .statusbar #status:empty, .statusbar .status-controls:not(:has(#fileState:not(:empty), .change-tools:not([hidden]))) { position: absolute; }
@@ -374,7 +379,7 @@ details[open] summary .chev { transform: rotate(180deg); }
 .open-tabs-menu .button:focus-visible { outline-offset: -2px; }
 .open-tab-copy { display: grid; min-width: 0; gap: 1px; }
 .open-tab-copy > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.open-tab-path { color: var(--muted); font-size: 11.5px; font-weight: 400; }
+.open-tab-path { color: var(--muted); font-size: 12px; font-weight: 400; }
 .open-tab-status { display: flex; flex: none; align-items: center; gap: 7px; }
 .open-tab-status .icon { width: 14px; height: 14px; color: var(--accent); }
 .group-title { margin: 0; padding: 7px 9px 3px; color: var(--muted); font-size: 11px; font-weight: 650; }
@@ -403,7 +408,7 @@ details[open] summary .chev { transform: rotate(180deg); }
 .cascade-settings::before { content: ""; display: block; margin: 0 3px 4px; border-top: 1px solid var(--line); }
 .cascade-actions button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cascade-actions button .icon { width: 14px; height: 14px; color: var(--accent); }
-.cascade-menu kbd { flex: 0 0 auto; border: 0; padding: 0; background: transparent; font: 11.5px/1.4 var(--sans); }
+.cascade-menu kbd { flex: 0 0 auto; border: 0; padding: 0; background: transparent; font: 12px/1.4 var(--sans); }
 .cascade-settings kbd { margin-inline-start: auto; }
 .settings-popup[open] {
   --settings-top: clamp(16px, 12dvh, 96px);
@@ -528,6 +533,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   <symbol id="i-sidebar-collapsed" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8.5 12h7m-3-3 3 3-3 3"/></symbol>
   <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></symbol>
   <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
@@ -552,8 +559,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   <button type="button" class="button icon-button" id="appMenuButton" aria-label="앱 메뉴" aria-haspopup="menu" aria-controls="menu" aria-expanded="false" title="앱 메뉴"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
   <button type="button" class="button icon-button sidebar-toggle" id="sidebarToggle" aria-label="파일 트리" aria-controls="sidebar" aria-expanded="true" title="파일 트리 접기"><svg class="icon" aria-hidden="true"><use id="sidebarToggleIcon" href="#i-sidebar"/></svg></button>
   <nav class="history" aria-label="문서 이동 기록">
-    <button type="button" class="button icon-button" id="back" aria-label="뒤로" title="뒤로"><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
-    <button type="button" class="button icon-button" id="forward" aria-label="앞으로" title="앞으로"><svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
+    <button type="button" class="button icon-button" id="back" aria-label="뒤로" title="뒤로"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+    <button type="button" class="button icon-button" id="forward" aria-label="앞으로" title="앞으로"><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
   </nav>
  </div>
  <div class="topbar">
@@ -1420,7 +1427,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     article.querySelector('.arrived')?.classList.remove('arrived');
     heading.classList.add('arrived');
     heading.focus({ preventScroll: true });
-    jumpTimer = setTimeout(() => heading.classList.remove('arrived'), 850);
+    jumpTimer = setTimeout(() => heading.classList.remove('arrived'), 1200);
     scheduleNavigation();
   }
 
