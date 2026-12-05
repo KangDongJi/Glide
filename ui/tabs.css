@@ -1,35 +1,35 @@
 /* 문서 탭 (SPEC §14.5) */
 :root{
-  --tab-bg:#f8f9fb;
-  --tab-hover:#f2f3f5;
-  --tab-selected:#e6e8ed;
-  --tab-border:#e8ecf2;
+  --tab-bg:#f9f9f9;
+  --tab-hover:#f3f3f3;
+  --tab-selected:#e8e8e8;
+  --tab-border:#ececec;
   --tab-text:#1d293b;
   --tab-muted:#536177;
   --tab-accent:#2953b5;
-  --tab-menu-bg:#fff;
+  --tab-menu-bg:#ffffff;
 }
 @media screen and (prefers-color-scheme:dark){
   :root:not([data-theme="light"]){
-    --tab-bg:#222936;
-    --tab-hover:#1b232f;
-    --tab-selected:#343d4c;
-    --tab-border:#313b4b;
+    --tab-bg:#292929;
+    --tab-hover:#232323;
+    --tab-selected:#3c3c3c;
+    --tab-border:#3a3a3a;
     --tab-text:#edf1f8;
     --tab-muted:#a8b5ca;
     --tab-accent:#a2baff;
-    --tab-menu-bg:#1c212b;
+    --tab-menu-bg:#212121;
   }
 }
 :root[data-theme="dark"]{
-  --tab-bg:#222936;
-  --tab-hover:#1b232f;
-  --tab-selected:#343d4c;
-  --tab-border:#313b4b;
+  --tab-bg:#292929;
+  --tab-hover:#232323;
+  --tab-selected:#3c3c3c;
+  --tab-border:#3a3a3a;
   --tab-text:#edf1f8;
   --tab-muted:#a8b5ca;
   --tab-accent:#a2baff;
-  --tab-menu-bg:#1c212b;
+  --tab-menu-bg:#212121;
 }
 #tabZone,#openTabsMenu{font:var(--fs-lg)/1.5 "Segoe UI","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}
 #tabZone{grid-area:tabs;display:flex;align-items:center;gap:3px;min-width:0;min-height:42px;padding:2px 10px;background:var(--tab-bg);border-bottom:1px solid var(--tab-border)}

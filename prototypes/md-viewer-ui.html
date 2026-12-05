@@ -7,30 +7,30 @@
 <style>
 :root {
   color-scheme: light;
-  --paper: #fff;
-  --shell: #f8f9fb;
-  --nav: #f2f3f5;
-  --selected: #e6e8ed;
+  --paper: #ffffff;
+  --shell: #f9f9f9;
+  --nav: #f3f3f3;
+  --selected: #e8e8e8;
   --ink: #1d293b;
   --body: #354359;
   --muted: #536177;
-  --line: #dce2eb;
-  --hairline: #e8ecf2;
+  --line: #e1e1e1;
+  --hairline: #ececec;
   --accent: #2953b5;
   --accent-soft: #e9efff;
   --on-accent: #fff;
-  --code: #f2f3f5;
-  --table-head: #edf0f4;
-  --source-bg: #fcfdff;
+  --code: #f3f3f3;
+  --table-head: #f0f0f0;
+  --source-bg: #fdfdfd;
   --caution-ink: #805218;
   --green: #24664e;
   --danger: #933b35;
-  --map-bg: #f5f6f8;
+  --map-bg: #f6f6f6;
   --map-line: #858fa4;
   --map-title: #4d68a3;
   --map-code: #8a669e;
   --map-data: #53837c;
-  --map-block: #dce3ef;
+  --map-block: #e2e2e2;
   --map-change: #aa581b;
   --shadow: 0 12px 34px #18274223, 0 2px 7px #18274214;
   --sans: "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
@@ -39,30 +39,30 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #1c212b;
-  --shell: #222936;
-  --nav: #1b232f;
-  --selected: #343d4c;
+  --paper: #212121;
+  --shell: #292929;
+  --nav: #232323;
+  --selected: #3c3c3c;
   --ink: #edf1f8;
   --body: #d0d9e8;
   --muted: #a8b5ca;
-  --line: #3d495c;
-  --hairline: #313b4b;
+  --line: #484848;
+  --hairline: #3a3a3a;
   --accent: #a2baff;
   --accent-soft: #2f3f65;
   --on-accent: #182747;
-  --code: #282d36;
-  --table-head: #293444;
-  --source-bg: #202734;
+  --code: #2d2d2d;
+  --table-head: #333333;
+  --source-bg: #272727;
   --caution-ink: #f2c68c;
   --green: #8ed4b4;
   --danger: #f2a9a4;
-  --map-bg: #222b39;
+  --map-bg: #2a2a2a;
   --map-line: #68778e;
   --map-title: #98aff1;
   --map-code: #a08bbc;
   --map-data: #719e95;
-  --map-block: #36445a;
+  --map-block: #434343;
   --map-change: #f3aa60;
   --shadow: 0 12px 36px #0007;
 }
@@ -248,7 +248,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .reading.has-minimap { scrollbar-width: none; scrollbar-gutter: auto; }
 .reading.has-minimap::-webkit-scrollbar { display: none; }
 .reading-content { grid-column: 1; min-width: 0; }
-.article { --doc-width: 780px; --doc-gutter: 44px; width: min(100%, var(--doc-width)); padding: 27px var(--doc-gutter) 110px; margin: 0 auto; color: var(--body); font-size: 16px; line-height: 1.76; word-break: keep-all; overflow-wrap: anywhere; }
+.article { --doc-width: 780px; --doc-gutter: 44px; width: min(100%, var(--doc-width)); padding: 27px var(--doc-gutter) 110px; margin: 0 auto; color: var(--ink); font-size: 16px; line-height: 1.76; word-break: keep-all; overflow-wrap: anywhere; }
 .article h1, .article h2, .article h3, .article h4 { color: var(--ink); line-height: 1.28; letter-spacing: -.027em; }
 .article h1 { font-size: 32px; margin: 0 0 9px; font-weight: 750; }
 .article h2 { font-size: 24px; margin: 36px 0 13px; padding-bottom: 9px; border-bottom: 1px solid var(--hairline); }
