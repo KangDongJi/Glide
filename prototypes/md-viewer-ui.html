@@ -248,11 +248,11 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .reading.has-minimap { scrollbar-width: none; scrollbar-gutter: auto; }
 .reading.has-minimap::-webkit-scrollbar { display: none; }
 .reading-content { grid-column: 1; min-width: 0; }
-.article { --doc-width: 780px; --doc-gutter: 44px; width: min(100%, var(--doc-width)); padding: 27px var(--doc-gutter) 110px; margin: 0 auto; color: var(--body); font-size: 15.5px; line-height: 1.76; word-break: keep-all; overflow-wrap: anywhere; }
+.article { --doc-width: 780px; --doc-gutter: 44px; width: min(100%, var(--doc-width)); padding: 27px var(--doc-gutter) 110px; margin: 0 auto; color: var(--body); font-size: 16px; line-height: 1.76; word-break: keep-all; overflow-wrap: anywhere; }
 .article h1, .article h2, .article h3, .article h4 { color: var(--ink); line-height: 1.28; letter-spacing: -.027em; }
-.article h1 { font-size: clamp(27px, 3.1vw, 38px); margin: 0 0 9px; font-weight: 750; }
-.article h2 { font-size: 23px; margin: 36px 0 13px; padding-bottom: 9px; border-bottom: 1px solid var(--hairline); }
-.article h3 { font-size: 18px; margin: 25px 0 8px; }
+.article h1 { font-size: 32px; margin: 0 0 9px; font-weight: 750; }
+.article h2 { font-size: 24px; margin: 36px 0 13px; padding-bottom: 9px; border-bottom: 1px solid var(--hairline); }
+.article h3 { font-size: 19px; margin: 25px 0 8px; }
 .article h4 { font-size: 16px; margin: 20px 0 6px; }
 .article p { margin: 13px 0; }
 .article .doc-path { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 1.55; }
@@ -344,7 +344,7 @@ details[open] summary .chev { transform: rotate(180deg); }
 .map-marker::before { content: ""; width: min(var(--mark-width, 12px), 12px); height: 2px; background: var(--muted); opacity: .58; border-radius: 1px; }
 .map-marker[data-changed]::before { background: var(--map-change); opacity: 1; }
 .map-marker:hover::before, .map-marker[aria-current]::before { background: var(--accent); opacity: 1; }
-.statusbar { grid-area: statusbar; min-width: 0; min-height: 27px; display: flex; align-items: center; gap: clamp(5px, 1vw, 12px); padding: 0 clamp(8px, 1vw, 12px); background: var(--shell); border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+.statusbar { grid-area: statusbar; min-width: 0; min-height: 27px; display: flex; align-items: center; gap: clamp(5px, 1vw, 12px); padding: 0 clamp(8px, 1vw, 12px); background: var(--shell); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .statusbar span { white-space: nowrap; }
 .status-controls, .change-tools { display: flex; align-items: center; min-width: 0; gap: 4px; }
 .statusbar #fileState:empty, .statusbar #status:empty, .statusbar .status-controls:not(:has(#fileState:not(:empty), .change-tools:not([hidden]))) { position: absolute; }
@@ -374,7 +374,7 @@ details[open] summary .chev { transform: rotate(180deg); }
 .open-tabs-menu .button:focus-visible { outline-offset: -2px; }
 .open-tab-copy { display: grid; min-width: 0; gap: 1px; }
 .open-tab-copy > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.open-tab-path { color: var(--muted); font-size: 11.5px; font-weight: 400; }
+.open-tab-path { color: var(--muted); font-size: 12px; font-weight: 400; }
 .open-tab-status { display: flex; flex: none; align-items: center; gap: 7px; }
 .open-tab-status .icon { width: 14px; height: 14px; color: var(--accent); }
 .group-title { margin: 0; padding: 7px 9px 3px; color: var(--muted); font-size: 11px; font-weight: 650; }
@@ -403,7 +403,7 @@ details[open] summary .chev { transform: rotate(180deg); }
 .cascade-settings::before { content: ""; display: block; margin: 0 3px 4px; border-top: 1px solid var(--line); }
 .cascade-actions button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cascade-actions button .icon { width: 14px; height: 14px; color: var(--accent); }
-.cascade-menu kbd { flex: 0 0 auto; border: 0; padding: 0; background: transparent; font: 11.5px/1.4 var(--sans); }
+.cascade-menu kbd { flex: 0 0 auto; border: 0; padding: 0; background: transparent; font: 12px/1.4 var(--sans); }
 .cascade-settings kbd { margin-inline-start: auto; }
 .settings-popup[open] {
   --settings-top: clamp(16px, 12dvh, 96px);
