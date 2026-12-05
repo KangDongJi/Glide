@@ -11,6 +11,10 @@
   --shell: #f9f9f9;
   --nav: #f3f3f3;
   --selected: #e8e8e8;
+  /* 세그먼트 전환(문서 모드) 홈과 선택 칸 */
+  --seg-track: #ececec;
+  --seg-thumb: #ffffff;
+  --seg-thumb-shadow: 0 1px 2px rgb(0 0 0 / .12);
   --ink: #1d293b;
   --body: #354359;
   --muted: #536177;
@@ -43,6 +47,9 @@
   --shell: #292929;
   --nav: #232323;
   --selected: #3c3c3c;
+  --seg-track: #323232;
+  --seg-thumb: #4a4a4a;
+  --seg-thumb-shadow: none;
   --ink: #edf1f8;
   --body: #d0d9e8;
   --muted: #a8b5ca;
@@ -136,9 +143,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .open-tabs-button.button:hover:not(:disabled), .open-tabs-button.button[aria-expanded="true"] { background: var(--selected); color: var(--ink); }
 .open-tabs-button .icon { width: 14px; height: 14px; }
 .tools { gap: 4px; }
-.mode-control { display: flex; align-items: center; gap: 2px; margin-inline-start: 4px; }
-.mode-control .mode-choice { color: var(--muted); }
-.windowbar .button:hover:not(:disabled), .windowbar .button[aria-expanded="true"]:not(.sidebar-toggle), .mode-control .mode-choice[aria-pressed="true"] { background: var(--selected); color: var(--ink); }
+/* 문서 모드: 둥근 홈 안에서 선택 칸이 떠 있는 세그먼트 전환 */
+.mode-control { display: flex; align-items: center; gap: 2px; margin-inline-start: 4px; padding: 3px; border-radius: 10px; background: var(--seg-track); }
+.mode-control .mode-choice { width: 34px; height: 27px; min-height: 27px; border-radius: 7px; background: transparent; color: var(--muted); }
+.windowbar .button:hover:not(:disabled), .windowbar .button[aria-expanded="true"]:not(.sidebar-toggle) { background: var(--selected); color: var(--ink); }
+.windowbar .mode-control .mode-choice:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+.windowbar .mode-control .mode-choice[aria-pressed="true"], .windowbar .mode-control .mode-choice[aria-pressed="true"]:hover { background: var(--seg-thumb); color: var(--ink); box-shadow: var(--seg-thumb-shadow); }
 kbd { font: 11px/1.45 var(--mono); color: var(--muted); background: var(--shell); border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; white-space: nowrap; }
 .layout { grid-area: workspace; --map-width: 0px; --outline-width: 0px; --outline-trigger-width: 30px; --outline-scroll-gap: 4px; --reading-height: 0px; --edit: 50%; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .sidebar, .minimap { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
