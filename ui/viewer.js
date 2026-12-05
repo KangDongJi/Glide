@@ -16,9 +16,6 @@ const Viewer = (() => {
   /** 화면 최상단 블록의 시작 줄과 블록 안 위치 비율 */
   function captureAnchor() {
     const c = content();
-    if (!document.getElementById('viewerEditor').hidden) {
-      return {line:Editing.inlineAnchorLine(), ratio:0, atTop:c.scrollTop <= 0};
-    }
     const top = c.getBoundingClientRect().top;
     for (const el of blocks()) {
       const r = el.getBoundingClientRect();
@@ -76,7 +73,12 @@ const Viewer = (() => {
     // 블록이 삭제됐으면 다음 블록의 맨 위로
     const ratio = exact && startLine(el) === line ? anchor.ratio : 0;
     // 이전 렌더링의 요소(이미 DOM에서 빠짐)로 보정하면 스크롤이 엉뚱하게 움직인다
-    const apply = () => { if (gen === generation && el.isConnected) scrollToBlock(el, ratio); };
+    // 문서 맨 위에서 다시 그리면 문서 정보까지 보이도록 맨 위를 유지한다.
+    const apply = () => {
+      if (gen !== generation || !el.isConnected) return;
+      if (anchor.atTop) content().scrollTop = 0;
+      else scrollToBlock(el, ratio);
+    };
     apply();
     requestAnimationFrame(apply);
     for (const img of body().querySelectorAll('img')) {

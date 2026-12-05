@@ -188,5 +188,5 @@ const StructuredEdit = (() => {
   }
 
   return {frontmatterRange, properties, yamlValue, tableCell, tableValue, openField,
-    busy:() => !!active, flush:() => active?.finish() ?? pending ?? Promise.resolve(true), cancel:() => active?.finish(true)};
+    busy:() => !!active, idle:() => !active && !pending, flush:() => active?.finish() ?? pending ?? Promise.resolve(true), cancel:() => active?.finish(true)};
 })();

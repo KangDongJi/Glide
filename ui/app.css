@@ -342,7 +342,7 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .doc pre{background:var(--doc-code-block-bg);border:var(--doc-rule-width) solid var(--doc-border);padding:16px 18px;border-radius:8px;overflow:auto;font-size:var(--fs-md);line-height:1.65}
 .doc pre code{background:none;border:0;padding:0;font-size:inherit;color:var(--doc-text)}
 .doc table{border-collapse:separate;border-spacing:0;display:block;overflow:auto;width:max-content;max-width:100%;border:var(--doc-rule-width) solid var(--doc-border);border-radius:10px;font-size:var(--fs-lg)}
-.doc th,.doc td,.doc .vditor-reset :is(th,td){padding:9px 14px;border-bottom:var(--doc-rule-width) solid var(--doc-border);text-align:left}
+.doc th,.doc td{padding:9px 14px;border-bottom:var(--doc-rule-width) solid var(--doc-border);text-align:left}
 .doc th{background:var(--doc-table-head-bg);color:var(--doc-text);font-weight:600;font-size:var(--fs-md)}
 .doc tr:last-child td{border-bottom:0}
 .doc td code{white-space:nowrap}
@@ -534,10 +534,8 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .property-value{display:inline-block;max-width:100%;vertical-align:middle}
 .property-value:has(.structured-value-input){display:block}
 .property-edit{min-height:24px;max-width:100%;padding:1px 6px;border:0;border-radius:4px;color:inherit;text-align:start;white-space:normal;overflow-wrap:anywhere}
-.property-edit:hover,.property-edit:focus-visible,.viewer-editor-preview :is(th,td):hover{background:var(--accent-soft)}
+.property-edit:hover,.property-edit:focus-visible{background:var(--accent-soft)}
 .structured-value-input{width:100%;min-width:0;min-height:27px;padding:2px 6px;border:1px solid var(--accent);border-radius:4px;background:var(--doc-bg);color:var(--doc-text);font:inherit}
-.viewer-editor-preview :is(th,td)[tabindex]{cursor:text}
-.viewer-editor-preview :is(th,td)[tabindex]:focus-visible{outline:2px solid var(--accent-line);outline-offset:-2px}
 .chip{display:inline-block;font-size:var(--fs-sm);line-height:20px;padding:0 9px;margin:1px 5px 1px 0;border-radius:999px;background:var(--accent-soft);color:var(--doc-text)}
 .chip.status{font-weight:600}
 .chip.status-draft{background:color-mix(in srgb,var(--warning) 16%,transparent);color:var(--warning)}
@@ -619,65 +617,16 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 #editorInput:has(textarea){display:flex}
 #editor textarea{flex:1;min-width:0;overscroll-behavior:contain}
 #editor .line-numbers{padding-inline:8px 10px;text-align:right;overflow:hidden;color:var(--doc-text-muted);border-inline-end:var(--doc-rule-width) solid var(--doc-border)}
-.viewer-editor{min-width:0}
-.viewer-editor .format-tools{position:sticky;top:0;z-index:2;background:var(--doc-bg);padding:2px 0 5px;border-bottom:1px solid var(--doc-border)}
-/* 문서 안에서 편집할 때 읽기 본문의 줄 높이와 왼쪽 기준선을 사용한다. */
-#viewerRichEditorInput .vditor {
-  --border-color:var(--doc-border);--panel-background-color:var(--doc-bg);
-  --toolbar-icon-color:var(--doc-text-secondary);--toolbar-icon-hover-color:var(--accent);
-  --textarea-background-color:var(--doc-bg);--textarea-text-color:var(--doc-text);
-  border:0;background:transparent;font:inherit;
-}
-#viewerRichEditorInput .vditor-toolbar {
-  top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:2px;
-  padding:2px 0 5px;padding-inline-start:0!important;
-  margin:0 0 12px;background:var(--doc-bg);border-color:var(--doc-border);
-}
-#viewerRichEditorInput .vditor-toolbar__item > .vditor-icon {
-  display:grid;place-items:center;width:28px;height:28px;padding:0;border-radius:6px;
-}
-#viewerRichEditorInput .vditor-toolbar__item > .vditor-icon:focus-visible {
-  outline:2px solid var(--accent-line);outline-offset:-2px;
-}
-#viewerRichEditorInput .vditor-toolbar__divider {
-  height:16px;margin:0 4px;border-color:var(--doc-border);
-}
-#viewerRichEditorInput .vditor-wysiwyg > .vditor-reset {
-  margin:0;padding:0!important;min-height:4em;border:0;border-radius:0;box-shadow:none;
-  background:transparent;color:var(--doc-text);font:inherit;word-break:inherit;
-  overflow-wrap:inherit;caret-color:var(--accent);
-}
-#viewerRichEditorInput .vditor-reset :is(h1,h2) {padding-bottom:0;border-bottom:0}
-#viewerRichEditorInput .vditor-reset > :is(h1,h2,h3,h4,h5,h6)::before {content:none}
-#viewerRichEditorInput .vditor-reset :is(ul,ol) {margin-block:1em}
-#viewerRichEditorInput .vditor-reset table {display:table;width:100%;margin:1.15em 0;border-collapse:separate}
-#viewerRichEditorInput .vditor-reset table tr {border:0;background:transparent}
-#viewerRichEditorInput .vditor-reset :is(th,td) {
-  border:0;border-bottom:var(--doc-rule-width) solid var(--doc-border);
-  white-space:normal;word-break:inherit;overflow-wrap:anywhere;
-}
-#viewerRichEditorInput .vditor-reset tr:last-child td {border-bottom:0}
-#viewerRichEditorInput .vditor-reset :is(th,td):first-child::after {content:none}
-#viewerRichEditorInput .vditor-reset td:not(:has(code)) {max-width:300px}
-#viewerRichEditorInput .vditor-reset pre > code {padding:0;background:none;font:inherit;font-family:var(--mono)}
-#viewerRichEditorInput .vditor-reset :not(pre) > code {background:var(--doc-code-inline-bg)}
-.viewer-editor .cm-editor.cm-focused{outline:none}
-.viewer-editor .cm-scroller{font:inherit;overflow:visible}
-.viewer-editor .cm-content{min-width:0;padding:4px 0;word-break:keep-all;caret-color:var(--accent)}
-.viewer-editor .cm-gutters{display:none}
-.viewer-editor .cm-line{padding-inline:0}
-.viewer-editor .cm-activeLine{background:transparent}
-.viewer-editor-preview{white-space:normal;cursor:text}
-.viewer-editor :is(.writing-h1,.writing-h2,.writing-h3,.writing-h4,.writing-h5,.writing-h6){line-height:1.3;color:var(--doc-text);font-weight:650;padding-block:.3em}
-.viewer-editor .writing-h1{font-size:2em}
-.viewer-editor .writing-h2{font-size:1.4em}
-.viewer-editor .writing-h3{font-size:1.15em}
-.viewer-editor .writing-bold{font-weight:700}
-.viewer-editor .writing-italic{font-style:italic}
-.viewer-editor .writing-code{background:var(--doc-code-inline-bg);border-radius:4px;padding-inline:.2em;font:.9em var(--mono)}
-.viewer-editor .writing-link{color:var(--doc-link);text-decoration:underline}
-.viewer-editor .writing-bullet{color:var(--doc-text-muted)}
-.viewer-editor .writing-quote{padding-inline-start:.7em;border-inline-start:var(--doc-rule-width) solid var(--doc-quote-border);color:var(--doc-text-secondary)}
+/* 블록 편집: 렌더링된 블록 자리에서 같은 폭으로 원문을 고친다(§3.3). 본문 글자 기준선은 그대로 둔다. */
+.block-editor{margin:.5em -10px;padding:6px 10px;border-radius:6px;background:var(--doc-code-block-bg);box-shadow:inset 0 0 0 1px var(--accent-line)}
+.block-editor .cm-editor{background:transparent;color:var(--doc-text)}
+.block-editor .cm-editor.cm-focused{outline:none}
+.block-editor .cm-scroller{font:inherit;line-height:inherit;overflow:visible}
+.block-editor .cm-content{min-width:0;padding:0;word-break:keep-all;caret-color:var(--accent)}
+.block-editor .cm-line{padding:0}
+.block-editor .cm-selectionBackground,.block-editor .cm-focused .cm-selectionBackground{background:var(--doc-selection)!important}
+.block-editor-code .cm-scroller{font:var(--fs-md)/1.7 var(--mono)}
+@media(forced-colors:active){.block-editor{outline:1px solid Highlight}}
 @media(forced-colors:active){#editor .cm-editor.cm-focused{outline:1px solid Highlight;outline-offset:-1px}}
 
 /* ---------- 찾기·대화상자 ---------- */

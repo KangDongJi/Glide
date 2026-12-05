@@ -72,7 +72,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (!mod(e)) return;
   const k = e.key.toLowerCase();
-  const inEditor = e.target.closest('#editor,#viewerEditor');
+  const inEditor = e.target.closest('#editor,.block-editor');
   if (state.platform === 'macos' && e.metaKey && !e.shiftKey && !e.altKey && !inEditor && (e.key === '[' || e.key === ']')) {
     e.preventDefault();
     e.stopPropagation();
@@ -171,7 +171,6 @@ function applyTheme(t, persist = true) {
     if (typeof P4 !== 'undefined') P4.saveSession({ theme: t });
   }
   if (typeof Diagram !== 'undefined') Diagram.onThemeChange();
-  if (typeof Editing !== 'undefined') Editing.refreshRichTheme();
   Enhance.updateMinimapViewport();
 }
 function openSettings() {
@@ -740,7 +739,7 @@ function renderBanners(remoteCount = lastRemoteBlockedCount) {
 
 function renderDoc(anchorInfo, opts = {}) {
   const d = state.doc;
-  if (!opts.keepInline) Editing.closeInline(false);
+  Editing.closeInline(false);
   Editing.refresh();
 
   // template에서 먼저 파싱: 이미지가 잘못된 주소로 먼저 요청되지 않도록 src를 바꾼 뒤 삽입
@@ -779,7 +778,7 @@ function renderDoc(anchorInfo, opts = {}) {
     body.prepend(heading);
   }
   if (body.firstElementChild?.tagName === 'H1') body.firstElementChild.after(toc);
-  else $('#viewerEditor').before(toc);
+  else body.before(toc);
   if (typeof Enhance !== 'undefined') {
     lastRenderTask = Enhance.apply($('#docBody'), {
       doc: d,
@@ -788,20 +787,18 @@ function renderDoc(anchorInfo, opts = {}) {
       resetDiff: !!opts.resetDiff,
       isExternal: !!opts.isExternal,
       onDiagramsReady: () => {
-        if (opts.keepInline) Editing.refreshInline(d);
         Editing.refreshFind('preview');
-        if (!opts.keepInline && anchorInfo && !(typeof Enhance !== 'undefined' && Enhance.isTailFollow())) {
+        if (anchorInfo && !(typeof Enhance !== 'undefined' && Enhance.isTailFollow())) {
           Viewer.restoreAnchor(anchorInfo.anchor, anchorInfo.lineMap);
         }
       },
     });
   }
   if (typeof P5 !== 'undefined') P5.applyGitMarkers();
-  if (opts.keepInline) Editing.refreshInline(d);
   Editing.refreshFind('preview');
   if (typeof AgentTools !== 'undefined') AgentTools.refresh();
   renderStatusbar();
-  if (!opts.keepInline && anchorInfo && !(typeof Enhance !== 'undefined' && Enhance.isTailFollow())) {
+  if (anchorInfo && !(typeof Enhance !== 'undefined' && Enhance.isTailFollow())) {
     return Viewer.restoreAnchor(anchorInfo.anchor, anchorInfo.lineMap);
   }
   return null;
@@ -960,8 +957,7 @@ function onExternalChange(ch, conflict = false) {
     return;
   }
   const doc = state.doc;
-  const synced = Editing.flushRich();
-  if (ch.html == null && synced && !Editing.dirty(doc) && !doc.conflict && !doc.confirmOverwrite && !doc.saving) {
+  if (ch.html == null && !Editing.dirty(doc) && !doc.conflict && !doc.confirmOverwrite && !doc.saving) {
     doc.anchor = Viewer.captureAnchor();
     Tabs.backgroundChange(ch, false);
     void Editing.exclusive(async () => {
@@ -983,7 +979,7 @@ function onExternalChange(ch, conflict = false) {
     state.missing = false;
     renderBanners();
   }
-  if (!Editing.external(ch, synced)) return;
+  if (!Editing.external(ch)) return;
   const receivedAt = Date.now() / 1000;
   const anchor = Viewer.captureAnchor();
   Object.assign(state.doc, { html: ch.html, frontmatter: ch.frontmatter, diskHash: ch.diskHash, textInfo: ch.textInfo, previewText: ch.text, modifiedAt: ch.modifiedAt ?? state.doc.modifiedAt });

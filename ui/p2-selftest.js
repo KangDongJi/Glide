@@ -8,6 +8,10 @@ const P2SelfTest = (() => {
     const report = data => invoke('debug_report',{report:data});
     try {
       const d = state.doc;
+      if (test === 'block') {
+        await report({test, ok:await blockCase(d), text:Editing.value(d), status:$('#status').textContent});
+        return;
+      }
       await Editing.toggle();
       if (!Editor.isCM()) throw Error('CodeMirror를 불러오지 못했습니다');
       const original = Editor.getValue();
@@ -109,12 +113,37 @@ const P2SelfTest = (() => {
       await report({test,ok,original,text:state.doc && Editing.value(state.doc),status:$('#status').textContent});
     } catch(e) { await report({test,ok:false,error:errText(e)}); }
   }
-  async function waitFor(condition) {
+  // 읽기 화면에서 문단 블록과 표 셀을 더블클릭으로 고치고, Rust 렌더링 반영 뒤 저장한다(§3.3, §4.6).
+  async function blockCase(d) {
+    const dblclick = (target, at = null) => target.dispatchEvent(new MouseEvent('dblclick', {bubbles:true, button:0, ...at}));
+    await waitFor(() => $('#docBody > p[data-sourcepos]'), '본문이 렌더링되지 않았습니다');
+    dblclick($('#docBody > p[data-sourcepos]'));
+    await waitFor(() => document.activeElement?.closest('.block-editor'), '블록 편집기가 열리지 않았습니다');
+    // 좌표 없는 더블클릭은 블록 맨 앞에 커서를 둔다.
+    document.execCommand('insertText', false, '블록 ');
+    // 편집기는 DOM 입력을 비동기로 읽으므로 문서 버퍼에 들어올 때까지 기다린다.
+    await waitFor(() => Editing.value(d).includes('블록 첫 문단'), '블록 입력이 문서 원문에 반영되지 않았습니다');
+    const buffered = Editing.dirty(d) && $('#docBody > p[data-sourcepos]').hidden;
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+    // 다시 그리기를 기다리지 않고 바로 셀을 더블클릭해, 렌더링 뒤 같은 위치의 새 셀이 열리는지 확인한다.
+    const cell = $('#docBody table').rows[1].cells[1];
+    const box = cell.getBoundingClientRect();
+    dblclick(cell, {clientX:box.left + box.width / 2, clientY:box.top + box.height / 2});
+    await waitFor(() => $('.structured-value-input') && !d.needsPreview, `표 셀 입력란이 열리지 않았습니다 (원문 반영 ${buffered})`);
+    const rendered = $('#docBody').textContent.includes('블록 첫 문단') && !cell.isConnected;
+    const input = $('.structured-value-input');
+    input.value = '2 | 3';
+    input.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
+    await waitFor(() => !d.needsPreview && $('#docBody table').rows[1].cells[1].textContent === '2 | 3',
+      '표 셀 수정 뒤 본문이 다시 렌더링되지 않았습니다');
+    return buffered && rendered && await Editing.save() && !Editing.isEditing();
+  }
+  async function waitFor(condition, message = '선택 대화상자가 열리지 않았습니다') {
     for (let i=0;i<200;i++) {
       if (condition()) return;
       await new Promise(resolve => setTimeout(resolve,25));
     }
-    throw Error('선택 대화상자가 열리지 않았습니다');
+    throw Error(message);
   }
   return {run};
 })();

@@ -97,6 +97,8 @@ def run_case(root, name, case, original, stage=None):
                 ok = ok and raw == original
             if case == 'dirty_delete_recreate':
                 ok = ok and raw == '미저장 '.encode() + original
+            if case == 'block':
+                ok = ok and raw == BLOCK_SAVED
             if case == 'paste':
                 files = list((work/'assets').glob('*.png'))
                 ok = ok and len(files) == 2 and all(p.read_bytes().startswith(b'\x89PNG\r\n\x1a\n') for p in files)
@@ -114,6 +116,10 @@ def run_case(root, name, case, original, stage=None):
                     proc.kill()
 
 
+BLOCK_ORIGINAL = '---\ntitle: 시험\ntags: [a, b]\n---\n# 제목\n\n첫 문단입니다.\n\n| 이름 | 값 |\n|---|---|\n| a | 1 |\n'.encode()
+BLOCK_SAVED = '---\ntitle: 시험\ntags: [a, b]\n---\n# 제목\n\n블록 첫 문단입니다.\n\n| 이름 | 값 |\n|---|---|\n| a | 2 \\| 3 |\n'.encode()
+
+
 def main():
     original = '# 원본\n'.encode()
     cp949 = '# 한글\r\n'.encode('cp949')
@@ -125,7 +131,8 @@ def main():
              ('⑦ 연속 이미지','paste',original),
              ('⑧ 충돌 후 내 변경 유지 시 저장 형식 유지','keepformat',original),
              ('⑨ 형식만 다른 내 변경 유지 시 실제 디스크 교체','keepformat_same_text',original),
-             ('⑩ 미저장 문서 삭제→재생성 시 Missing 해제·충돌 해결·저장','dirty_delete_recreate',original)]
+             ('⑩ 미저장 문서 삭제→재생성 시 Missing 해제·충돌 해결·저장','dirty_delete_recreate',original),
+             ('⑪ 읽기 화면 블록·표 셀 편집 저장','block',BLOCK_ORIGINAL)]
     if os.name == 'nt':
         cases.append(('⑥ 공유 위반 복구','locked',original))
     passed = 0

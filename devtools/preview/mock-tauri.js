@@ -195,6 +195,7 @@
     return background ? { ...disk, html:null, frontmatter:null } : { ...disk };
   }
 
+  const renderDelay = Number(new URLSearchParams(location.search).get('renderDelay')) || 0;
   async function invoke(cmd, args = {}) {
     select(args.docId ?? activeId);
     switch (cmd) {
@@ -263,6 +264,8 @@
         return loaded(base.join('/'), args.replaceDocId);
       }
       case 'render_preview':
+        // ?renderDelay=400처럼 지정하면 느린 렌더링을 흉내 낸다.
+        if (renderDelay) await new Promise(resolve => setTimeout(resolve, renderDelay));
         return {
           docId: args.docId,
           rev: args.rev,
