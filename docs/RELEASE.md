@@ -24,7 +24,9 @@
 (cd src-tauri && cargo tauri build --bundles app,dmg)  # 앱과 DMG
 ```
 
-배포 빌드에서 `APPLE_SIGNING_IDENTITY`에 Developer ID Application 인증서를 지정한다. Apple 공증 자격 증명은 `APPLE_ID`·`APPLE_PASSWORD`(앱 전용 암호)·`APPLE_TEAM_ID` 또는 `APPLE_API_KEY`·`APPLE_API_ISSUER`·`APPLE_API_KEY_PATH` 세트를 사용한다. [Tauri macOS 서명·공증 안내](https://v2.tauri.app/distribute/sign/macos/)
+기본 설정은 임시(ad-hoc) 서명(`signingIdentity: "-"`)이다. 배포할 DMG에는 `--no-sign`을 쓰지 않는다. 번들 서명이 빠진 앱은 내려받았을 때 "손상됨"으로 차단된다. 임시 서명 빌드는 아래 `codesign` 검증만 통과하고 `spctl`과 `stapler`는 실패한다. 받는 사람은 첫 실행이 차단된 뒤 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 눌러야 한다.
+
+정식 배포 빌드에서는 `APPLE_SIGNING_IDENTITY`가 기본 설정보다 우선한다. 여기에 Developer ID Application 인증서를 지정한다. Apple 공증 자격 증명은 `APPLE_ID`·`APPLE_PASSWORD`(앱 전용 암호)·`APPLE_TEAM_ID` 또는 `APPLE_API_KEY`·`APPLE_API_ISSUER`·`APPLE_API_KEY_PATH` 세트를 사용한다. [Tauri macOS 서명·공증 안내](https://v2.tauri.app/distribute/sign/macos/)
 
 ```bash
 app=src-tauri/target/release/bundle/macos/Glide.app

@@ -14,7 +14,10 @@
     'README.md': samples[2],
     'docs/onboarding.md': samples[3],
     'docs/adr/008-outbox.md': samples[4],
+    'docs/preview-cases.md': samples[5],
   };
+  const architectureRel = 'docs/architecture.md';
+  const initialRel = params.get('sample') === 'cases' ? 'docs/preview-cases.md' : architectureRel;
   const tree = {
     rootName: 'payments-docs',
     rootGen: 1,
@@ -27,6 +30,7 @@
         ] },
         { name: 'architecture.md', rel: 'docs/architecture.md', dir: false, title: '결제 서비스 아키텍처 설계서', status: 'review' },
         { name: 'onboarding.md', rel: 'docs/onboarding.md', dir: false, title: '온보딩 가이드' },
+        { name: 'preview-cases.md', rel: 'docs/preview-cases.md', dir: false, title: 'Glide 미리보기 검증 샘플', status: 'review' },
       ] },
       { name: 'README.md', rel: 'README.md', dir: false, title: '결제 서비스 문서' },
     ],
@@ -48,11 +52,11 @@
   }
   function saveVersion() { tabs.get(docId).version = docVersion; }
   let docVersion = 0;
-  let current = 'docs/architecture.md';
+  let current = initialRel;
   let workspace = tree;
   let activeFolderId = null;
   let requestSeq = 1;
-  const openRequests = new Map([[1, current]]);
+  const openRequests = new Map([[1, initialRel]]);
   const paymentsFolder = { id: 'preview-payments-folder', name: tree.rootName, folder: true };
   const supportFolder = { id: 'preview-support-folder', name: params.get('folder') === 'empty' ? '빈 폴더' : 'support-docs', folder: true };
   const supportNodes = [];
@@ -65,7 +69,7 @@
     ...(sessionPatch.recentFolderIds ?? folders.map((folder) => folder.id))
       .map((id) => folders.find((folder) => folder.id === id)).filter(Boolean),
   ];
-  const recentRel = new Map([[recent[0].id, current], [recent[1].id, 'docs/adr/007-idempotency.md']]);
+  const recentRel = new Map([[recent[0].id, architectureRel], [recent[1].id, 'docs/adr/007-idempotency.md']]);
   const savedDocuments = new Map();
   let disk, history;
 
@@ -180,8 +184,8 @@
     const replacedDocId = tabs.has(replaceDocId) ? replaceDocId : null;
     if (tabs.size >= 20 && !replacedDocId) throw {code:'TabLimit', message:'탭을 닫아 주세요'};
     if (replacedDocId) tabs.delete(replacedDocId);
-    const s = savedDocuments.get(rel) || byRel[rel] || byRel['docs/architecture.md'];
-    current = byRel[rel] ? rel : 'docs/architecture.md';
+    const s = savedDocuments.get(rel) || byRel[rel] || byRel[architectureRel];
+    current = byRel[rel] ? rel : architectureRel;
     docId = ++nextDocId;
     docVersion = 0;
     const parts = current.split('/');
@@ -214,7 +218,7 @@
         if (params.has('startupError')) throw new Error('시작 실패 시험');
         return {
           localBase: `${location.origin}/mdlocal`, platform: params.get('platform') || 'macos',
-          pending: params.get('empty') ? [] : [{ requestId: 1, name: 'architecture.md', folder: false }],
+          pending: params.get('empty') ? [] : [{ requestId: 1, name: initialRel.split('/').at(-1), folder: false }],
           selftest: false, p2Case: null, p11Case: null, recoveries: [],
         };
       case 'open_doc':
@@ -475,7 +479,7 @@
       case 'debug_report':
         return null;
       case 'pick_open':
-        openRequests.set(++requestSeq, 'docs/architecture.md');
+        openRequests.set(++requestSeq, architectureRel);
         emit('open://request', { requestId: requestSeq, name: 'architecture.md', folder: false });
         return null;
       case 'pick_folder':

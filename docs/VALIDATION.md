@@ -4,17 +4,22 @@
 
 ## 기본 검증
 
-저장소 루트에서 Rust 테스트를 실행한 뒤, 해당 OS의 디버그 앱을 다시 빌드하고 P02 기본 수용 시험을 실행한다. 수용 시험에는 GUI 세션이 필요하다.
+평소 작업에서는 **변경 범위에 해당하는 시험만** 실행한다.
+
+- 문서·스펙·미리보기만 수정: 필요 시 미리보기 샘플 재생성(`render_md`) 또는 브라우저 확인만 수행한다.
+- Rust 코드 수정: 저장소 루트에서 `cargo test`를 실행하고, 동작 변화가 있으면 영향받는 단계의 수용 시험만 추가 실행한다.
+- 앱 UI·동작 수정: 해당 OS의 디버그 앱을 빌드한 뒤 **변경된 기능에 해당하는 단계의 수용 시험만** 실행한다(수용 시험에는 GUI 세션이 필요하다).
+- 공통 코어(렌더러·상태·감시·탭 기반) 대폭 변경이나 릴리스·머지 전처럼 **전체 회귀 시험이 필요하다고 판단되면, 바로 전부 실행하지 않고 사용자에게 먼저 알린다.**
 
 ```sh
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-macOS
+macOS (감시·뷰어 코어 등 P02 범위 확인 예시)
 
 ```sh
 (cd src-tauri && cargo tauri build --debug --bundles app) && \
-  python3 -I scripts/p1b_acceptance.py
+  python3 -I scripts/p02_acceptance.py
 ```
 
 Windows PowerShell
@@ -28,10 +33,10 @@ try {
 }
 ```
 
-빌드가 성공하면 저장소 루트에서 실행한다.
+빌드가 성공하면 저장소 루트에서 변경 범위에 해당하는 스크립트를 실행한다(예: P02).
 
 ```powershell
-python -I scripts/p1b_acceptance.py
+python -I scripts/p02_acceptance.py
 ```
 
 ## 수용 시험
@@ -40,14 +45,14 @@ python -I scripts/p1b_acceptance.py
 
 | 단계 | 실행 대상 |
 |---|---|
-| P01 앱 셸 | [디버그 앱 자체 보고서](#디버그-앱-자체-보고서) |
-| P02 뷰어 코어 | [p1b_acceptance.py](../scripts/p1b_acceptance.py), 기본 20초 연속 쓰기. 수용 기준의 2분 연속 쓰기는 `--burst-seconds 120`으로 실행 |
-| P03 편집 | [p2_acceptance.py](../scripts/p2_acceptance.py) |
-| P04 렌더링 확장 | [p3a_acceptance.py](../scripts/p3a_acceptance.py) |
-| P05 읽기 화면 보강 | [p3a_plus_acceptance.py](../scripts/p3a_plus_acceptance.py). 스크립트는 640·780·1080px를 판정하므로 **아주 넓게**(1360px)의 화면 폭·재시작 복원·인쇄 시 용지 폭 제한은 앱에서 추가 확인 |
-| P06 ERD | [p3b_acceptance.py](../scripts/p3b_acceptance.py) |
-| P07 편의·배포 | [p4_acceptance.py](../scripts/p4_acceptance.py), 설치 검증은 [배포 안내](RELEASE.md) 참고 |
-| P08 문서 연결·내보내기 | [p5_acceptance.py](../scripts/p5_acceptance.py) |
+| P01 앱 셸 | [p01_acceptance.py](../scripts/p01_acceptance.py). 네트워크 원격 이미지 허용까지 확인하려면 `--with-network` 추가 |
+| P02 뷰어 코어 | [p02_acceptance.py](../scripts/p02_acceptance.py), 기본 20초 연속 쓰기. 수용 기준의 2분 연속 쓰기는 `--burst-seconds 120`으로 실행 |
+| P03 편집 | [p03_acceptance.py](../scripts/p03_acceptance.py) |
+| P04 렌더링 확장 | [p04_acceptance.py](../scripts/p04_acceptance.py) |
+| P05 읽기 화면 보강 | [p05_acceptance.py](../scripts/p05_acceptance.py). 화면 폭 4단계(640·780·1080·1360px)와 인쇄 CSS 규칙을 자동 판정하며, 재시작 복원과 인쇄 용지 폭 제한은 앱에서 추가 확인 |
+| P06 ERD | [p06_acceptance.py](../scripts/p06_acceptance.py) |
+| P07 편의·배포 | [p07_acceptance.py](../scripts/p07_acceptance.py), 설치 검증은 [배포 안내](RELEASE.md) 참고 |
+| P08 문서 연결·내보내기 | [p08_acceptance.py](../scripts/p08_acceptance.py) |
 | P09 에이전트 문서 도구 | [변경 기록·체크박스·외부 편집기 수동 시험](#p09-변경-기록체크박스외부-편집기) |
 | P10 플로차트 도구 | [플로차트 수동 시험](#p10-플로차트-탐색과-성능) |
 | P11 문서 탭 | [p11_acceptance.py](../scripts/p11_acceptance.py), [탭 수동 시험](#p11-탭-전환복원일괄-갱신) |
@@ -141,8 +146,16 @@ python3 -I devtools/preview/serve.py
 
 앱 적용 이후에는 `/app-preview`로 실제 `ui/` 파일과 [모의 Tauri API](../devtools/preview/mock-tauri.js)를 검증한다. 빈 화면은 `/app-preview?empty=1`, Windows 동작은 `/app-preview?platform=windows`, 느린 렌더링은 `/app-preview?renderDelay=400`(밀리초)에서 확인한다. 네이티브 IPC·파일 연결·저장·감시는 디버그 앱에서 확인한다.
 
+`/app-preview?sample=cases`를 열거나 파일 트리에서 `docs/preview-cases.md`를 선택하면 [종합 샘플](../devtools/preview/workspace/docs/preview-cases.md)을 볼 수 있다. 문서의 목차에서 서식·이미지·링크·표·수식·다이어그램·편집 케이스로 이동한다. 문서 끝의 P01~P11 표에는 디버그 앱에서 확인하는 항목을 모아 둔다.
+
 샘플 문서나 렌더링 결과를 갱신할 때는 `src-tauri/`에서 아래 명령을 실행한다. 앱과 같은 렌더러가 출력한 JSON을 확인한 뒤 [미리보기 샘플](../devtools/preview/sample-docs.json)에 반영한다.
 
 ```sh
-cargo run -q --example render_md -- ../devtools/preview/workspace/docs/architecture.md ../devtools/preview/workspace/docs/adr/007-idempotency.md ../devtools/preview/workspace/README.md ../devtools/preview/workspace/docs/onboarding.md ../devtools/preview/workspace/docs/adr/008-outbox.md
+cargo run -q --example render_md -- \
+  ../devtools/preview/workspace/docs/architecture.md \
+  ../devtools/preview/workspace/docs/adr/007-idempotency.md \
+  ../devtools/preview/workspace/README.md \
+  ../devtools/preview/workspace/docs/onboarding.md \
+  ../devtools/preview/workspace/docs/adr/008-outbox.md \
+  ../devtools/preview/workspace/docs/preview-cases.md
 ```

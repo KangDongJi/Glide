@@ -1,96 +1,31 @@
-"""P5 확장 수용 시험 (SPEC §10 P5 ①~④, macOS 디버그 빌드).
+"""P08 문서 연결·내보내기 수용 시험 (SPEC §10 P08 ①~④, macOS·Windows 디버그 빌드).
 
 검증 항목:
   ① 1,000문서·총 100MB 성능: 초기 인덱스 구축+검색 < 10초, 변경 증분 반영 < 1초,
-     구축·검색 중 UI 응답 유지(rAF 틱 유지), 검색·깨진 링크 검사 취소 가능
+     구축·검색 중 UI 응답 유지(이벤트 최대 간격 < 250ms), 검색·깨진 링크 검사 취소 가능
   ② 깨진 링크 검사(없는 파일·없는 앵커 `#h-…`·루트 밖 링크·심볼릭 탈출) +
      백링크 표시·클릭 이동 + 파일 이름 변경 시 기대 목록 증분 갱신
-  ③ Git HEAD 변경 표시(기본안):
-     - Git 저장소: 추가·수정·삭제 블록 우측 여백 표시(P3a 좌측 하이라이트와 색·위치 분리), 미추적 파일 "새 파일"
+  ③ Git HEAD 변경 표시:
+     - Git 저장소: 추가·수정·삭제 여백 표시(외부 변경 하이라이트와 색·간격 분리), 미추적 파일 "새 파일"
      - 비저장소: 기능 조용히 숨김
   ④ 단일 HTML 내보내기:
      - 앱 종료 후 오프라인 단독 파일 검증: 로컬 PNG data URI, 정화 Mermaid SVG, KaTeX HTML+CSS/woff2 폰트, 라이트 테마
      - `<script>`, `mdlocal`, grant 토큰, 절대 경로, 이벤트 핸들러, 외부 자원 참조 0건
 """
-import atexit
+from __future__ import annotations
+
 import base64
-import json
 import os
+from pathlib import Path
 import re
-import signal
 import struct
 import subprocess
 import sys
-import tempfile
 import time
 import zlib
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-APP_BIN = ROOT / (
-    "src-tauri/target/debug/md-viewer.exe"
-    if os.name == "nt"
-    else "src-tauri/target/debug/bundle/macos/Glide.app/Contents/MacOS/md-viewer"
-)
-REPORT = Path(tempfile.gettempdir()) / f"mdv-p5-report-{os.getpid()}.json"
-
-results = []
-_proc = None
-
-
-def check(name, ok, detail=""):
-    results.append((name, ok, detail))
-    print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}", flush=True)
-
-
-def stop_app():
-    """이 시험이 직접 띄운 프로세스 PID만 종료한다 (pkill 금지)."""
-    global _proc
-    if _proc is not None:
-        if _proc.poll() is None:
-            try:
-                _proc.send_signal(signal.SIGTERM)
-                _proc.wait(3)
-            except (ProcessLookupError, subprocess.TimeoutExpired):
-                try:
-                    _proc.kill()
-                    _proc.wait(2)
-                except OSError:
-                    pass
-        _proc = None
-
-
-atexit.register(stop_app)
-
-
-def launch(cli_args, data_dir: Path):
-    global _proc
-    stop_app()
-    REPORT.unlink(missing_ok=True)
-    env = dict(os.environ, MDV_SELFTEST=str(REPORT), MDV_SELFTEST_DATA=str(data_dir))
-    _proc = subprocess.Popen(
-        [str(APP_BIN), *cli_args],
-        env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-
-
-def read_report():
-    try:
-        return json.loads(REPORT.read_text(encoding="utf-8"))
-    except (FileNotFoundError, PermissionError, json.JSONDecodeError):
-        return None
-
-
-def wait_report(pred, timeout=30.0):
-    end = time.time() + timeout
-    while time.time() < end:
-        r = read_report()
-        if r is not None and pred(r):
-            return r
-        time.sleep(0.04)
-    return read_report()
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from acceptance_lib import AcceptanceRunner, temporary_workspace
 
 
 def make_tiny_png() -> bytes:
@@ -108,17 +43,16 @@ def make_tiny_png() -> bytes:
 def git_run(cwd: Path, *args: str):
     env = dict(
         os.environ,
-        GIT_AUTHOR_NAME="P5 Tester",
-        GIT_AUTHOR_EMAIL="p5@example.com",
-        GIT_COMMITTER_NAME="P5 Tester",
-        GIT_COMMITTER_EMAIL="p5@example.com",
+        GIT_AUTHOR_NAME="P08 Tester",
+        GIT_AUTHOR_EMAIL="p08@example.com",
+        GIT_COMMITTER_NAME="P08 Tester",
+        GIT_COMMITTER_EMAIL="p08@example.com",
     )
     subprocess.run(["git", *args], cwd=cwd, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def generate_1000_docs_100mb(ws: Path) -> tuple[int, int]:
     """1,000문서·총 ~100MB 시험용 워크스페이스를 생성한다."""
-    # 문서당 약 105KB (총 ~105MB > 100MB)
     para = (
         "아키텍처 설계서 본문: 멱등성(idempotency) 키 저장소, 분산 트랜잭션 outbox 패턴, "
         "스트리밍 감시와 스크롤 앵커 유지 검증 문단입니다. "
@@ -154,8 +88,9 @@ def generate_1000_docs_100mb(ws: Path) -> tuple[int, int]:
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="mdv-p5-") as tmp:
-        root = Path(tmp).resolve()
+    runner = AcceptanceRunner("p08")
+
+    with temporary_workspace("mdv-p08-", on_exit=runner.stop_app) as root:
         data_dir = root / "data"
 
         # =====================================================================
@@ -167,10 +102,10 @@ def main():
         total_mb = total_bytes / (1024 * 1024)
         print(f"[준비] 성능 시험 집합 생성 완료: {doc_count}개 문서, {total_mb:.1f} MiB", flush=True)
 
-        launch(["--root", str(perf_ws), str(perf_ws / "p5-perf.md")], data_dir)
-        r_perf = wait_report(lambda x: x.get("phase") == "p5-perf-ready", 45.0) or {}
+        runner.launch(["--root", perf_ws, perf_ws / "p5-perf.md"], data_dir=data_dir)
+        r_perf = runner.wait_report(lambda x: x.get("phase") == "p5-perf-ready", timeout=45.0, interval=0.04) or {}
         if r_perf.get("phase") != "p5-perf-ready":
-            check("① 1,000문서·100MB 인덱스 구축·검색 성능 및 취소", False, f"시간 초과: {r_perf}")
+            runner.check("① 1,000문서·100MB 인덱스 구축·검색 성능 및 취소", False, f"시간 초과: {r_perf}")
         else:
             build_ms = r_perf.get("buildSearchMs", 999999)
             ui_ticks = r_perf.get("uiTicks", 0)
@@ -179,7 +114,6 @@ def main():
             hit_rels = r_perf.get("hitRels") or []
             cancel_hits = r_perf.get("cancelSearchHits", -1)
 
-            # 증분 갱신 측정: doc-0500.md에 새 토큰 + p5-perf.md 링크 추가
             t_mod = time.time()
             target_500 = perf_ws / "sub0" / "doc-0500.md"
             old_500 = target_500.read_text(encoding="utf-8")
@@ -187,7 +121,7 @@ def main():
                 "# 문서 500\n\nP5_INC_TOKEN_999\n\n[진입문서](/p5-perf.md#h-개요)\n\n" + old_500,
                 encoding="utf-8",
             )
-            r_inc = wait_report(lambda x: x.get("phase") == "p5-perf-incremental", 15.0) or {}
+            r_inc = runner.wait_report(lambda x: x.get("phase") == "p5-perf-incremental", timeout=15.0, interval=0.04) or {}
             inc_wall_ms = round((r_inc.get("ts", time.time()) - t_mod) * 1000) if r_inc.get("phase") == "p5-perf-incremental" else 999999
             inc_search_ms = r_inc.get("incSearchMs", 999999)
 
@@ -204,12 +138,12 @@ def main():
                 and r_inc.get("backlinkFrom500") is True
                 and len(r_perf.get("cspViolations") or []) == 0
             )
-            check(
+            runner.check(
                 "① 1,000문서·100MB 초기 구축(<10s)·증분 반영(<1s)·UI 응답·취소",
                 perf_ok,
                 f"size={total_mb:.1f}MiB build+search={build_ms}ms incWall={inc_wall_ms}ms incSearch={inc_search_ms}ms uiTicks={ui_ticks} maxUiGap={max_gap}ms rafTicks={raf_ticks}",
             )
-        stop_app()
+        runner.stop_app()
 
         # =====================================================================
         # ② 깨진 링크(없는 파일·없는 앵커·루트 밖) + 백링크 + 이동 + 이름 변경
@@ -242,16 +176,15 @@ def main():
         if os.name != "nt":
             os.symlink(links_outer / "outside-secret.md", links_ws / "docs" / "escape-link.md")
 
-        launch(["--root", str(links_ws), str(links_ws / "docs" / "p5-links-b.md")], data_dir)
-        r_lk = wait_report(lambda x: x.get("phase") == "p5-links-ready", 25.0) or {}
+        runner.launch(["--root", links_ws, links_ws / "docs" / "p5-links-b.md"], data_dir=data_dir)
+        r_lk = runner.wait_report(lambda x: x.get("phase") == "p5-links-ready", timeout=25.0, interval=0.04) or {}
         if r_lk.get("phase") != "p5-links-ready":
-            check("② 깨진 링크·백링크·줄 이동·이름 변경 갱신", False, f"시간 초과: {r_lk}")
+            runner.check("② 깨진 링크·백링크·줄 이동·이름 변경 갱신", False, f"시간 초과: {r_lk}")
         else:
             broken_init = r_lk.get("brokenInit") or []
             b_backlinks = r_lk.get("bBacklinksInit") or []
             c_before = [x["sourceRel"] for x in (r_lk.get("cBacklinksBefore") or [])]
 
-            # Windows에서는 심볼릭 링크를 생성하지 않으므로 그 경로도 없는 파일로 보고한다.
             reasons = {(x["sourceRel"], x["line"], x["reason"]) for x in broken_init}
             expected_init = {
                 ("docs/a.md", 5, "missingFile"),
@@ -261,9 +194,8 @@ def main():
                 ("docs/a.md", 10, "missingFile" if os.name == "nt" else "outsideRoot"),
             }
 
-            # 파일 이름 변경: p5-links-b.md → p5-links-b-renamed.md
             os.rename(links_ws / "docs" / "p5-links-b.md", links_ws / "docs" / "p5-links-b-renamed.md")
-            r_ren = wait_report(lambda x: x.get("phase") == "p5-links-renamed", 15.0) or {}
+            r_ren = runner.wait_report(lambda x: x.get("phase") == "p5-links-renamed", timeout=15.0, interval=0.04) or {}
             c_after = [x["sourceRel"] for x in (r_ren.get("cBacklinksAfter") or [])]
             broken_after = {(x["sourceRel"], x["line"], x["reason"]) for x in (r_ren.get("brokenAfter") or [])}
 
@@ -278,12 +210,12 @@ def main():
                 and ("docs/a.md", 3, "missingFile") in broken_after
                 and len(r_lk.get("cspViolations") or []) == 0
             )
-            check(
+            runner.check(
                 "② 깨진 링크(파일·앵커·루트 밖)·백링크·클릭 이동·이름 변경 기대 목록 일치",
                 links_ok,
                 f"initBroken={len(reasons)} jump={r_lk.get('jumpedDoc')} cBefore={c_before} cAfter={c_after}",
             )
-        stop_app()
+        runner.stop_app()
 
         # =====================================================================
         # ③ Git HEAD 변경 표시 (저장소 vs 비저장소)
@@ -299,24 +231,23 @@ def main():
         git_run(git_ws, "add", "p5-git-tracked.md")
         git_run(git_ws, "commit", "-q", "-m", "initial")
 
-        # 작업 트리 수정(3행), 삭제(7행), 추가(9행) + 미추적 새 파일
         tracked.write_text(
             "# Git 시험\n\n첫째 문단 수정됨\n\n고정 문단\n\n유지 문단\n\n새로 추가된 블록\n",
             encoding="utf-8",
         )
         (git_ws / "p5-git-untracked.md").write_text("# 미추적 새 파일\n\n내용\n", encoding="utf-8")
 
-        launch(["--root", str(git_ws), str(tracked)], data_dir)
-        r_git = wait_report(lambda x: x.get("phase") == "p5-git", 25.0) or {}
-        stop_app()
+        runner.launch(["--root", git_ws, tracked], data_dir=data_dir)
+        r_git = runner.wait_report(lambda x: x.get("phase") == "p5-git", timeout=25.0, interval=0.04) or {}
+        runner.stop_app()
 
         nongit_ws = root / "nongit-ws"
         nongit_ws.mkdir()
         nongit_doc = nongit_ws / "p5-nongit.md"
         nongit_doc.write_text("# 비저장소 문서\n\n일반 폴더입니다.\n", encoding="utf-8")
-        launch(["--root", str(nongit_ws), str(nongit_doc)], data_dir)
-        r_ng = wait_report(lambda x: x.get("phase") == "p5-nongit", 25.0) or {}
-        stop_app()
+        runner.launch(["--root", nongit_ws, nongit_doc], data_dir=data_dir)
+        r_ng = runner.wait_report(lambda x: x.get("phase") == "p5-nongit", timeout=25.0, interval=0.04) or {}
+        runner.stop_app()
 
         t_diff = r_git.get("trackedDiff") or {}
         t_ui = r_git.get("trackedUi") or {}
@@ -342,8 +273,8 @@ def main():
             and len(r_git.get("cspViolations") or []) == 0
             and len(r_ng.get("cspViolations") or []) == 0
         )
-        check(
-            "③ Git HEAD 변경 표시(추가·수정·삭제 여백·P3a 색 분리·새 파일) 및 비저장소 조용히 숨김",
+        runner.check(
+            "③ Git HEAD 변경 표시(추가·수정·삭제 여백·외부 변경 색 분리·새 파일) 및 비저장소 조용히 숨김",
             git_ok,
             f"trackedUi={t_ui} untracked={u_ui} nonGitHidden={r_ng.get('toolsHidden')}",
         )
@@ -399,10 +330,10 @@ fn main() {
             encoding="utf-8",
         )
 
-        launch(["--root", str(exp_ws), str(exp_doc)], data_dir)
-        r_exp = wait_report(lambda x: x.get("phase") == "p5-export", 30.0) or {}
-        # 앱을 완전히 종료한 상태에서 단독 HTML 파일 오프라인 검증 (SPEC §10 P5 ④)
-        stop_app()
+        runner.launch(["--root", exp_ws, exp_doc], data_dir=data_dir)
+        r_exp = runner.wait_report(lambda x: x.get("phase") == "p5-export", timeout=30.0, interval=0.04) or {}
+        # 앱을 완전히 종료한 상태에서 단독 HTML 파일 오프라인 검증 (SPEC §10 P08 ④)
+        runner.stop_app()
 
         html = r_exp.get("html") or ""
         out_html = root / "exported-offline.html"
@@ -450,7 +381,7 @@ fn main() {
             and not has_rel_font
             and len(r_exp.get("cspViolations") or []) == 0
         )
-        check(
+        runner.check(
             "④ 단일 HTML 내보내기(오프라인 단독·이미지 data URI·Mermaid SVG·KaTeX+폰트·라이트·보안 누출 0건)",
             export_ok,
             f"bytes={len(offline_text)} img={r_exp.get('embeddedImages')} skip={r_exp.get('skippedImages')} "
@@ -458,11 +389,7 @@ fn main() {
             f"leaks={{script:{has_script},mdlocal:{has_mdlocal},grant:{has_grant},abs:{has_abs_path},on:{has_handler},ext:{has_ext_resource}}}",
         )
 
-        REPORT.unlink(missing_ok=True)
-
-    failed = [r for r in results if not r[1]]
-    print(f"\n결과: {len(results) - len(failed)}/{len(results)} 통과")
-    sys.exit(1 if failed else 0)
+    runner.finish()
 
 
 if __name__ == "__main__":
