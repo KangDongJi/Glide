@@ -114,19 +114,25 @@ const Editor = (() => {
   }
   // 라이브 프리뷰는 설정에서 켜고 끌 수 있도록 별도 칸(Compartment)에 둔다. 바꿔도 실행 취소 기록은 유지된다.
   let liveCompartment;
+  const stateLiveMode = new WeakMap();
   function liveSlot() { return liveCompartment ??= new api.Compartment(); }
+  function isLiveOn() { return typeof LivePreview !== 'undefined' && LivePreview.enabled() && !!api?.markdown && !!api?.syntaxTree; }
   function liveExtensions() {
-    return typeof LivePreview !== 'undefined' && LivePreview.enabled() && api.markdown && api.syntaxTree
+    return isLiveOn()
       ? [api.markdown({base:api.markdownLanguage, extensions:[Writing.math]}), LivePreview.extension(api)] : [];
   }
   function refreshLive() {
-    if (view && api?.Compartment) view.dispatch({effects:liveSlot().reconfigure(liveExtensions())});
+    if (view && api?.Compartment) {
+      view.dispatch({effects:liveSlot().reconfigure(liveExtensions())});
+      stateLiveMode.set(view.state, isLiveOn());
+    }
   }
   function createState(text) {
     const { EditorView, basicSetup } = api;
       // 단일 번들이 공개하는 뷰에서 같은 모듈의 상태 타입과 번역 facet을 얻는다.
       const State = view.state.constructor;
-      return State.create({
+      const liveOn = isLiveOn();
+      const created = State.create({
         doc:text,
         extensions: [State.phrases.of(phrases), basicSetup, liveSlot().of(liveExtensions()), EditorView.lineWrapping, EditorView.contentAttributes.of({'aria-label':'Markdown 편집기'}),
           EditorView.updateListener.of((u) => {
@@ -136,9 +142,14 @@ const Editor = (() => {
               tr.isUserEvent('undo') || tr.isUserEvent('redo')));
           })],
       });
+      stateLiveMode.set(created, liveOn);
+      return created;
   }
   function snapshot() {
-    if (view) return {state: view.state, scroll: view.scrollDOM.scrollTop, left: view.scrollDOM.scrollLeft};
+    if (view) {
+      stateLiveMode.set(view.state, isLiveOn());
+      return {state: view.state, scroll: view.scrollDOM.scrollTop, left: view.scrollDOM.scrollLeft};
+    }
     if (area) return {text: area.value, from: area.selectionStart, to: area.selectionEnd, scroll: area.scrollTop, left: area.scrollLeft};
     return null;
   }
@@ -149,11 +160,12 @@ const Editor = (() => {
       if (!view) {
         dispose();
         view = new api.EditorView({parent:host});
-        view.scrollDOM.addEventListener('scroll', scrolled);
+        view.scrollDOM.addEventListener('scroll', scrolled, {passive:true});
       }
       previous = initial;
       view.setState(saved?.state ?? createState(initial));
-      if (saved?.state) refreshLive();
+      // 탭 전환 시 라이브 프리뷰 설정이 바뀐 경우에만 Compartment를 재구성해 위젯·캐시를 유지한다.
+      if (saved?.state && stateLiveMode.get(saved.state) !== isLiveOn()) refreshLive();
       const next = view.state;
       view.scrollDOM.scrollTop = saved?.scroll ?? 0;
       view.scrollDOM.scrollLeft = saved?.left ?? 0;

@@ -264,11 +264,13 @@ fn collect_event_paths(
         }
         let is_md = crate::paths::is_markdown(p);
         let no_ext = p.extension().is_none();
-        // 열린 문서 경로 일치를 제외 규칙보다 먼저 검사할 수 있게 관심 경로는 모두 수집한다 (SPEC §6.2)
-        if is_md || p.is_dir() || no_ext {
+        let excluded = crate::tree::is_excluded_with_hidden(root, p, show_hidden);
+        // 열린 문서 경로 일치를 제외 규칙보다 먼저 검사할 수 있게 관심 경로는 수집하되,
+        // 제외 경로의 일반 파일(target/*.o, node_modules/*.js 등)에는 불필요한 stat(is_dir)을 호출하지 않는다 (SPEC §6.2).
+        if is_md || no_ext || (!excluded && p.is_dir()) {
             changed_paths.push(p.clone());
         }
-        if crate::tree::is_excluded_with_hidden(root, p, show_hidden) {
+        if excluded {
             continue;
         }
         if structural && (is_md || no_ext) {
@@ -449,7 +451,8 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant, ti
                 {
                     return RecheckOutcome::Ignored; // 내용 변화 없음 또는 자기 저장
                 }
-                let d = fileio::decode(&bytes);
+                let blen = bytes.len();
+                let d = fileio::decode_owned(bytes);
                 let is_utf16_bom = matches!(d.info.encoding, TextEncoding::Utf16Le | TextEncoding::Utf16Be);
                 let suspicious = if old_encoding != TextEncoding::Utf8 || d.info.encoding == TextEncoding::Utf8 || is_utf16_bom {
                     // UTF-16 BOM은 잘린 UTF-8이 될 수 없으므로 즉시 정상 인코딩 전환으로 수락한다 (SPEC §6.2).
@@ -468,7 +471,7 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant, ti
                     true
                 };
                 bytes_hash = h;
-                byte_len = bytes.len();
+                byte_len = blen;
                 decoded = Some(d);
                 if !suspicious {
                     break;
@@ -530,12 +533,22 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant, ti
         let started = sess.writing.record(now);
         (old, dirty, sess.version, sess.timeline.clone(), started, sess.writing.active)
     };
-    let timeline_event = timeline.lock().unwrap().record(
-        doc_id, crate::timeline::Source::External, &bytes_hash, shared_text, byte_len, now, writing_active,
+    // 줄 대응표와 타임라인 줄 증감을 단 한 번의 TextDiff로 함께 계산한다.
+    let (line_map, precomputed) = match old_text.as_ref() {
+        Some(old) => {
+            let (map, added, removed) = crate::anchor::line_map_with_counts(old, &d.text);
+            (Some(map), Some((old, added, removed)))
+        }
+        None => (None, None),
+    };
+    timing.line_map_done_at = Some(epoch_now());
+    let timeline_event = timeline.lock().unwrap().record_with_precomputed(
+        doc_id, crate::timeline::Source::External, &bytes_hash, shared_text, byte_len, now, writing_active, precomputed,
     );
     timing.timeline_done_at = Some(epoch_now());
-    let line_map = old_text.as_deref().map(|old| crate::anchor::line_map(old, &d.text));
-    timing.line_map_done_at = Some(epoch_now());
+    let modified_at = crate::commands::file_mtime_secs(path);
+    // 디스크 기준본과 변경 기록을 함께 확정한 뒤 HTML 렌더링 전에 잠금을 놓는다.
+    drop(_guard);
     let (html, frontmatter) = old_text.map_or((None, None), |_| {
         let (result, times) = crate::render::render_timed(&d.text);
         timing.parse_ms = Some(times.parse_ms);
@@ -544,7 +557,6 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant, ti
         (Some(result.html), result.frontmatter)
     });
     timing.render_done_at = Some(epoch_now());
-    let modified_at = crate::commands::file_mtime_secs(path);
     RecheckOutcome::Changed {
         conflict: dirty,
         change: ExternalChange {
@@ -599,10 +611,10 @@ fn process_doc_timed(
 
 /// 열린 문서를 다시 읽어, 실제로 바뀌었으면 렌더링 결과와 줄 대응표를 보낸다.
 fn recheck_doc(app: &AppHandle, doc_id: u64) {
+    let trigger = app.state::<WatchState>().triggers.lock().unwrap().remove(&doc_id);
     let state = app.state::<AppState>();
     let path = state.0.lock().unwrap().docs.get(&doc_id).map(|doc| doc.path.clone());
     let Some(path) = path else { return };
-    let trigger = app.state::<WatchState>().triggers.lock().unwrap().remove(&doc_id);
     let mut timing = RecheckTiming {
         raw_event_at: trigger.map(|t| t.0),
         callback_at: trigger.map(|t| t.1),
@@ -635,33 +647,44 @@ fn status(app: &AppHandle, doc_id: u64, message: String) {
 fn spawn_writing_idle(app: &AppHandle, doc_id: u64) {
     let _ = app.emit_to("main", "doc://writing", Writing { doc_id, active: true });
     let app = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(250));
-        let (done, should_recheck) = {
-            let state = app.state::<AppState>();
-            let mut inner = state.0.lock().unwrap();
-            let Some(doc) = inner.docs.get_mut(&doc_id) else { break };
-            let w = &mut doc.writing;
-            if !w.active {
+    std::thread::spawn(move || {
+        let mut last_checked_write: Option<Instant> = None;
+        let mut last_meta: Option<(u64, Option<std::time::SystemTime>)> = None;
+        loop {
+            std::thread::sleep(Duration::from_millis(250));
+            let (done, quiet_check) = {
+                let state = app.state::<AppState>();
+                let mut inner = state.0.lock().unwrap();
+                let Some(doc) = inner.docs.get_mut(&doc_id) else { break };
+                let path = doc.path.clone();
+                let w = &mut doc.writing;
+                if !w.active {
+                    break;
+                }
+                if w.last.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)) {
+                    w.active = false;
+                    w.recent.clear();
+                    (true, None)
+                } else {
+                    // macOS FSEvents가 긴 연속 쓰기 도중 이벤트를 지연·병합해도
+                    // 작성 중에는 250ms 이상 조용하면 한 번 재확인해 1초 안에 최종본으로 수렴한다 (SPEC §6.2).
+                    let quiet = w.last.filter(|t| t.elapsed() >= Duration::from_millis(250));
+                    (false, quiet.map(|t| (t, path)))
+                }
+            };
+            if done {
+                let _ = app.emit_to("main", "doc://writing", Writing { doc_id, active: false });
                 break;
             }
-            if w.last.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)) {
-                w.active = false;
-                w.recent.clear();
-                (true, false)
-            } else {
-                // macOS FSEvents가 긴 연속 쓰기 도중 이벤트를 지연·병합해도
-                // 작성 중에는 250ms 이상 조용하면 한 번 재확인해 1초 안에 최종본으로 수렴한다 (SPEC §6.2).
-                let quiet = w.last.is_some_and(|t| t.elapsed() >= Duration::from_millis(250));
-                (false, quiet)
+            if let Some((write_at, path)) = quiet_check {
+                // 직전 쓰기 이후 첫 조용한 구간이거나 파일 크기·수정 시각이 바뀌었을 때만 재읽기를 요청한다.
+                let cur_meta = std::fs::metadata(&path).ok().map(|m| (m.len(), m.modified().ok()));
+                if last_checked_write != Some(write_at) || cur_meta != last_meta {
+                    last_checked_write = Some(write_at);
+                    last_meta = cur_meta;
+                    enqueue_rechecks(&app, [doc_id]);
+                }
             }
-        };
-        if done {
-            let _ = app.emit_to("main", "doc://writing", Writing { doc_id, active: false });
-            break;
-        }
-        if should_recheck {
-            enqueue_rechecks(&app, [doc_id]);
         }
     });
 }
@@ -724,6 +747,49 @@ mod tests {
         inner.close_doc(bg);
         assert!(!inner.doc_paths.contains_key(&background));
         assert_eq!(inner.docs.len(), 1);
+    }
+
+    #[test]
+    fn external_change_holds_document_gate_until_timeline_is_recorded() {
+        let ws = TempRoot::new();
+        let path = ws.0.join("note.md");
+        let state = AppState::default();
+        let original = b"# Before\n";
+        fs::write(&path, original).unwrap();
+        let (doc_id, gate, timeline) = {
+            let mut inner = state.0.lock().unwrap();
+            inner.set_root(ws.0.clone());
+            let hash = blake3::hash(original).to_hex().to_string();
+            let decoded = fileio::decode(original);
+            let id = inner.new_doc(path.clone(), hash, decoded.text, decoded.info, original.len());
+            (id, inner.docs[&id].gate.clone(), inner.docs[&id].timeline.clone())
+        };
+        let changed = "# After\n";
+        fs::write(&path, changed).unwrap();
+
+        std::thread::scope(|scope| {
+            let timeline_guard = timeline.lock().unwrap();
+            let worker = scope.spawn(|| process_doc(&state, doc_id, &path, Instant::now()));
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let observed = loop {
+                if state.0.lock().unwrap().docs[&doc_id].text.as_ref() == changed {
+                    break true;
+                }
+                if Instant::now() >= deadline {
+                    break false;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            // 변경 기록이 밀린 동안에도 저장 요청이 같은 문서 잠금을 얻으면 안 된다.
+            let gate_held = observed && (0..10).all(|_| {
+                std::thread::sleep(Duration::from_millis(1));
+                matches!(gate.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+            });
+            drop(timeline_guard);
+            let (outcome, _) = worker.join().unwrap();
+            assert!(observed && gate_held);
+            assert!(matches!(outcome, RecheckOutcome::Changed { conflict:false, .. }));
+        });
     }
 
     #[test]

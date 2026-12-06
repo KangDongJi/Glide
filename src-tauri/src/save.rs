@@ -97,11 +97,17 @@ pub fn persist(
     }
     let bytes = encode(text, &doc.info, options)?;
     replace(root, &doc.path, base, &bytes, checkpoint)?;
-    let mut info = fileio::decode(&bytes).info;
-    // ASCII만 남은 CP949 문서도 현재 세션에서는 선택한 인코딩을 유지한다.
-    if doc.info.encoding == TextEncoding::Cp949 && !options.utf8 {
-        info.encoding = TextEncoding::Cp949;
-    }
+    // 저장 직후 바이트 전체를 다시 String으로 디코딩하지 않고 인코딩·BOM·개행 정보만 직접 산출한다.
+    let cp949 = doc.info.encoding == TextEncoding::Cp949 && !options.utf8;
+    let bom = !cp949 && bytes.starts_with(&[0xEF, 0xBB, 0xBF]);
+    let (eol, trailing_newline) = fileio::detect_eol_bytes(&bytes);
+    let info = TextInfo {
+        encoding: if cp949 { TextEncoding::Cp949 } else { TextEncoding::Utf8 },
+        bom,
+        eol,
+        trailing_newline,
+        read_only: None,
+    };
     Ok((blake3::hash(&bytes).to_hex().to_string(), info, Some(bytes.len())))
 }
 

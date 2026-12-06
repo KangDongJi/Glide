@@ -37,7 +37,9 @@ const LivePreview = (() => {
     });
   }
 
+  const extensionCache = new WeakMap();
   function extension(api) {
+    if (extensionCache.has(api)) return extensionCache.get(api);
     const {Decoration, EditorView, StateField, ViewPlugin, WidgetType, isolateHistory, syntaxTree} = api;
 
     class ListLabel extends WidgetType {
@@ -58,10 +60,10 @@ const LivePreview = (() => {
         return span;
       }
     }
-    // 체크 상자를 누르면 원문의 [ ]와 [x]만 바꾼다.
+    // 체크 상자를 누르면 원문의 [ ]와 [x]만 바꾼다. pos를 eq에서 제외해 위쪽 타이핑 시 위젯을 재사용한다.
     class Check extends WidgetType {
       constructor(pos, checked) { super(); this.pos = pos; this.checked = checked; }
-      eq(other) { return other.pos === this.pos && other.checked === this.checked; }
+      eq(other) { return other.checked === this.checked; }
       toDOM(view) {
         const box = document.createElement('input');
         box.type = 'checkbox';
@@ -71,7 +73,11 @@ const LivePreview = (() => {
         box.addEventListener('mousedown', e => e.preventDefault());
         box.addEventListener('click', e => {
           e.preventDefault();
-          view.dispatch({changes:{from:this.pos + 1, to:this.pos + 2, insert:this.checked ? ' ' : 'x'}, userEvent:'input.toggle'});
+          const pos = view.posAtDOM(box);
+          const at = pos >= 0 ? pos : this.pos;
+          if (/^\[[ xX]\]$/.test(view.state.doc.sliceString(at, at + 3))) {
+            view.dispatch({changes:{from:at + 1, to:at + 2, insert:this.checked ? ' ' : 'x'}, userEvent:'input.toggle'});
+          }
         });
         return box;
       }
@@ -89,17 +95,33 @@ const LivePreview = (() => {
     // 수식은 KaTeX가 직접 DOM을 만든다(trust 끔). 실패하면 원문을 그대로 보인다.
     class MathWidget extends WidgetType {
       constructor(source, display, pos) { super(); this.source = source; this.display = display; this.pos = pos; }
-      eq(other) { return other.source === this.source && other.display === this.display && other.pos === this.pos; }
+      eq(other) { return other.source === this.source && other.display === this.display; }
       toDOM(view) {
         const el = document.createElement(this.display ? 'div' : 'span');
         el.className = this.display ? 'cm-lp-math-block' : 'cm-lp-math';
-        try {
-          if (typeof katex === 'undefined') throw Error('KaTeX 없음');
-          katex.render(this.source, el, {displayMode:this.display, throwOnError:false, trust:false});
-        } catch { el.textContent = this.source; }
+        const render = () => {
+          try {
+            if (typeof katex === 'undefined') throw Error('KaTeX 없음');
+            katex.render(this.source, el, {displayMode:this.display, throwOnError:false, trust:false});
+          } catch { el.textContent = this.source; }
+        };
+        if (typeof katex !== 'undefined') {
+          render();
+        } else {
+          el.textContent = this.source;
+          if (typeof Vendor !== 'undefined') {
+            Vendor.katex().then(() => {
+              if (el.isConnected) {
+                render();
+                view.requestMeasure();
+              }
+            }).catch(() => {});
+          }
+        }
         el.addEventListener('mousedown', e => {
           e.preventDefault();
-          view.dispatch({selection:{anchor:this.pos}});
+          const pos = view.posAtDOM(el);
+          view.dispatch({selection:{anchor:pos >= 0 ? pos : this.pos}});
           view.focus();
         });
         return el;
@@ -342,13 +364,31 @@ const LivePreview = (() => {
     // 읽기 화면(enhance.js)과 같은 이름표를 쓴다.
     const calloutLabels = {note:'참고', tip:'팁', important:'중요', warning:'주의', caution:'주의'};
     // 구문 강조: 읽기 화면과 같이 등록된 언어만 hljs로 나누고, 결과는 장식 범위로만 쓴다(HTML을 넣지 않는다).
+    const MAX_HL_CACHE_ENTRIES = 200;
+    const MAX_HL_CACHE_BYTES = 2 * 1024 * 1024;
     const highlightCache = new Map();
+    let highlightCacheBytes = 0;
+    let hljsLoading = false;
     function highlight(code, lang, offset, out, start = 0, end = Infinity) {
-      if (typeof hljs === 'undefined' || !hljs.getLanguage(lang) || code.length > 200_000) return;
+      if (code.length > 200_000) return;
+      if (typeof hljs === 'undefined') {
+        if (!hljsLoading && typeof Vendor !== 'undefined') {
+          hljsLoading = true;
+          Vendor.highlight().then(() => {
+            if (typeof Editor !== 'undefined' && enabled()) Editor.refreshLive();
+          }).catch(() => { hljsLoading = false; });
+        }
+        return;
+      }
+      if (!hljs.getLanguage(lang)) return;
       const key = lang + '\n' + code;
-      let tokens = highlightCache.get(key);
-      if (!tokens) {
-        tokens = [];
+      let entry = highlightCache.get(key);
+      if (entry) {
+        // LRU 갱신
+        highlightCache.delete(key);
+        highlightCache.set(key, entry);
+      } else {
+        let tokens = [];
         try {
           const html = hljs.highlight(code, {language:lang, ignoreIllegals:true}).value;
           // 화면에 붙이지 않는 별도 문서에서 읽어 글자 위치와 class만 뽑는다.
@@ -368,10 +408,18 @@ const LivePreview = (() => {
           walk(parsed, '');
           if (at !== code.length) tokens = [];
         } catch { tokens = []; }
-        if (highlightCache.size > 200) highlightCache.clear();
-        highlightCache.set(key, tokens);
+        const bytes = key.length * 2 + tokens.length * 32;
+        entry = { tokens, bytes };
+        highlightCache.set(key, entry);
+        highlightCacheBytes += bytes;
+        while (highlightCache.size > MAX_HL_CACHE_ENTRIES || (highlightCache.size > 1 && highlightCacheBytes > MAX_HL_CACHE_BYTES)) {
+          const oldestKey = highlightCache.keys().next().value;
+          const oldest = highlightCache.get(oldestKey);
+          highlightCache.delete(oldestKey);
+          highlightCacheBytes -= oldest.bytes;
+        }
       }
-      for (const [a, b, cls] of tokens) {
+      for (const [a, b, cls] of entry.tokens) {
         if (offset + b >= start && offset + a <= end) out.push(mark(cls).range(offset + a, offset + b));
       }
     }
@@ -379,7 +427,7 @@ const LivePreview = (() => {
     // Mermaid 위젯: 읽기 화면과 같은 렌더러로 그리고, 실패하면 오류 문구를 보인다.
     class Mermaid extends WidgetType {
       constructor(source, pos) { super(); this.source = source; this.pos = pos; }
-      eq(other) { return other.source === this.source && other.pos === this.pos; }
+      eq(other) { return other.source === this.source; }
       toDOM(view) {
         const wrap = document.createElement('div');
         wrap.className = 'cm-lp-mermaid';
@@ -398,7 +446,8 @@ const LivePreview = (() => {
         }
         wrap.addEventListener('mousedown', e => {
           e.preventDefault();
-          view.dispatch({selection:{anchor:this.pos}});
+          const pos = view.posAtDOM(wrap);
+          view.dispatch({selection:{anchor:pos >= 0 ? pos : this.pos}});
           view.focus();
         });
         return wrap;
@@ -418,7 +467,7 @@ const LivePreview = (() => {
       }
       eq(other) {
         return other.src === this.src && other.alt === this.alt && other.docId === this.docId &&
-          other.pos === this.pos && other.remoteBase === this.remoteBase;
+          other.remoteBase === this.remoteBase;
       }
       toDOM(view) {
         const wrap = document.createElement('span');
@@ -439,7 +488,8 @@ const LivePreview = (() => {
         wrap.querySelector('img')?.addEventListener('load', () => view.requestMeasure(), {once:true});
         wrap.addEventListener('mousedown', e => {
           e.preventDefault();
-          view.dispatch({selection:{anchor:this.pos}});
+          const pos = view.posAtDOM(wrap);
+          view.dispatch({selection:{anchor:pos >= 0 ? pos : this.pos}});
           view.focus();
         });
         return wrap;
@@ -450,14 +500,19 @@ const LivePreview = (() => {
     const line = cls => Decoration.line({class:cls});
     const mark = cls => Decoration.mark({class:cls});
 
-    /** 문서 맨 앞 frontmatter의 끝 위치 (없으면 0) */
+    const fmCache = new WeakMap();
+    /** 문서 맨 앞 frontmatter의 끝 위치 (없으면 0). 불변 CM6 Text 객체 기준으로 캐시한다. */
     function frontmatterEnd(doc) {
-      if (doc.lines < 2 || doc.line(1).text !== '---') return 0;
-      for (let n = 2; n <= doc.lines; n++) {
-        const text = doc.line(n).text;
-        if (text === '---' || text === '...') return doc.line(n).to;
+      if (fmCache.has(doc)) return fmCache.get(doc);
+      let end = 0;
+      if (doc.lines >= 2 && doc.line(1).text === '---') {
+        for (let n = 2; n <= doc.lines; n++) {
+          const text = doc.line(n).text;
+          if (text === '---' || text === '...') { end = doc.line(n).to; break; }
+        }
       }
-      return 0;
+      fmCache.set(doc, end);
+      return end;
     }
 
     function tableModel(doc, node) {
@@ -837,7 +892,9 @@ const LivePreview = (() => {
         }
       }
     }, {decorations:v => v.decorations});
-    return [blockField, inlinePlugin, EditorView.contentAttributes.of({class:'cm-live'})];
+    const ext = [blockField, inlinePlugin, EditorView.contentAttributes.of({class:'cm-live'})];
+    extensionCache.set(api, ext);
+    return ext;
   }
 
   document.addEventListener('DOMContentLoaded', () => {

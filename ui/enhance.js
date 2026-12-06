@@ -33,6 +33,13 @@ const Enhance = (() => {
   let activeHeading = null;
   let tocDirty = true;
   let outlineOffsets = [];
+  let cachedMapPalette = null;
+  let cachedSourceStyle = null;
+
+  function invalidateMapStyles() {
+    cachedMapPalette = null;
+    cachedSourceStyle = null;
+  }
 
   async function copyText(text, okMsg) {
     try {
@@ -86,8 +93,54 @@ const Enhance = (() => {
     return m ? (m[1] ?? m[2] ?? m[3] ?? '') : '';
   }
 
+  function renderCodeLines(code, rawLines, highlightedHtmlLines, isDiff) {
+    const lineCount = rawLines.length;
+    if (highlightedHtmlLines) {
+      // hljs.highlight 출력은 원문을 HTML 이스케이프하고 <span class="hljs-*">만 감싼 결과이므로
+      // 줄마다 innerHTML을 파싱하지 않고 단일 문자열로 한 번만 파싱한다.
+      const rows = new Array(lineCount);
+      for (let i = 0; i < lineCount; i++) {
+        let cls = 'code-line';
+        if (isDiff) {
+          const ln = rawLines[i];
+          if (ln.startsWith('+') && !ln.startsWith('+++')) cls += ' diff-add';
+          else if (ln.startsWith('-') && !ln.startsWith('---')) cls += ' diff-del';
+          else if (ln.startsWith('@@')) cls += ' diff-hunk';
+        }
+        const bodyHtml = highlightedHtmlLines[i] !== undefined ? (highlightedHtmlLines[i] || ' ') : ' ';
+        rows[i] = `<span class="${cls}"><span class="code-ln" aria-hidden="true">${i + 1}</span><span class="code-txt">${bodyHtml}</span></span>`;
+      }
+      code.innerHTML = rows.join('');
+    } else {
+      const linesFrag = document.createDocumentFragment();
+      for (let i = 0; i < lineCount; i++) {
+        const row = document.createElement('span');
+        row.className = 'code-line';
+        if (isDiff) {
+          const ln = rawLines[i];
+          if (ln.startsWith('+') && !ln.startsWith('+++')) row.classList.add('diff-add');
+          else if (ln.startsWith('-') && !ln.startsWith('---')) row.classList.add('diff-del');
+          else if (ln.startsWith('@@')) row.classList.add('diff-hunk');
+        }
+        const num = document.createElement('span');
+        num.className = 'code-ln';
+        num.setAttribute('aria-hidden', 'true');
+        num.textContent = String(i + 1);
+
+        const body = document.createElement('span');
+        body.className = 'code-txt';
+        body.textContent = rawLines[i] || ' ';
+        row.append(num, body);
+        linesFrag.appendChild(row);
+      }
+      code.replaceChildren(linesFrag);
+    }
+    code.classList.add('hljs', 'code-numbered');
+  }
+
   /* ---------- 1. 코드 블록 도구 (SPEC §4.5) ---------- */
   function enhanceCodeBlocks(root) {
+    const pendingHighlight = [];
     for (const pre of [...root.querySelectorAll('pre')]) {
       const code = pre.querySelector(':scope > code');
       if (!code || code.classList.contains('language-mermaid')) continue;
@@ -109,37 +162,11 @@ const Enhance = (() => {
           const res = window.hljs.highlight(trimmedEnd, { language: lang, ignoreIllegals: true });
           highlightedHtmlLines = splitHighlightedLines(res.value);
         } catch {}
+      } else if (lang && typeof window.hljs === 'undefined' && typeof Vendor !== 'undefined') {
+        pendingHighlight.push({ code, lang, trimmedEnd, rawLines, isDiff });
       }
 
-      // 줄 번호(자체 구현) + diff 줄 배경색
-      const linesFrag = document.createDocumentFragment();
-      for (let i = 0; i < lineCount; i++) {
-        const row = document.createElement('span');
-        row.className = 'code-line';
-        if (isDiff) {
-          const ln = rawLines[i];
-          if (ln.startsWith('+') && !ln.startsWith('+++')) row.classList.add('diff-add');
-          else if (ln.startsWith('-') && !ln.startsWith('---')) row.classList.add('diff-del');
-          else if (ln.startsWith('@@')) row.classList.add('diff-hunk');
-        }
-        const num = document.createElement('span');
-        num.className = 'code-ln';
-        num.setAttribute('aria-hidden', 'true');
-        num.textContent = String(i + 1);
-
-        const body = document.createElement('span');
-        body.className = 'code-txt';
-        if (highlightedHtmlLines && highlightedHtmlLines[i] !== undefined) {
-          // hljs.highlight 출력은 원문을 HTML 이스케이프하고 <span class="hljs-*">만 감싼 결과
-          body.innerHTML = highlightedHtmlLines[i] || ' ';
-        } else {
-          body.textContent = rawLines[i] || ' ';
-        }
-        row.append(num, body);
-        linesFrag.appendChild(row);
-      }
-      code.replaceChildren(linesFrag);
-      code.classList.add('hljs', 'code-numbered');
+      renderCodeLines(code, rawLines, highlightedHtmlLines, isDiff);
 
       const card = document.createElement('div');
       card.className = 'code-card';
@@ -195,6 +222,17 @@ const Enhance = (() => {
         Erd.enhanceSqlCodeCard(card, pre, raw, actions);
       }
     }
+    if (!pendingHighlight.length) return Promise.resolve();
+    return Vendor.highlight().then(() => {
+      if (typeof window.hljs === 'undefined') return;
+      for (const item of pendingHighlight) {
+        if (!item.code.isConnected || !window.hljs.getLanguage(item.lang)) continue;
+        try {
+          const res = window.hljs.highlight(item.trimmedEnd, { language: item.lang, ignoreIllegals: true });
+          renderCodeLines(item.code, item.rawLines, splitHighlightedLines(res.value), item.isDiff);
+        } catch {}
+      }
+    }).catch(() => {});
   }
 
   /** hljs HTML 문자열을 줄 단위로 나눌 때 여러 줄에 걸친 <span> 태그를 안전하게 닫고 다시 연다 */
@@ -220,28 +258,34 @@ const Enhance = (() => {
 
   /* ---------- 2. KaTeX 수식 (SPEC §4.3, §5.2) ---------- */
   function enhanceMath(root, opts = {}) {
-    if (typeof window.katex === 'undefined') return;
-    const labels = { note: '참고', tip: '팁', important: '중요', warning: '주의', caution: '주의' };
-    for (const title of root.querySelectorAll('.markdown-alert-title')) {
-      const kind = title.textContent.trim().toLowerCase();
-      if (Object.hasOwn(labels, kind)) title.textContent = labels[kind];
-    }
-    const isWriting = !!opts.isWriting;
-    const lastBlock = opts.lastBlock || null;
-    for (const el of root.querySelectorAll('[data-math-style]')) {
-      const inLast = !!(lastBlock && (el === lastBlock || lastBlock.contains(el)));
-      const raw = el.dataset.mathRaw ?? el.textContent ?? '';
-      el.dataset.mathRaw = raw;
-      if (isWriting && inLast) {
-        el.dataset.mathDeferred = '1';
-        el.classList.add('math-deferred');
-        el.textContent = raw;
-        continue;
+    const mathNodes = [...root.querySelectorAll('[data-math-style]')];
+    if (!mathNodes.length) return Promise.resolve();
+    const run = () => {
+      if (typeof window.katex === 'undefined') return;
+      const isWriting = !!opts.isWriting;
+      const lastBlock = opts.lastBlock || null;
+      for (const el of mathNodes) {
+        if (!el.isConnected) continue;
+        const inLast = !!(lastBlock && (el === lastBlock || lastBlock.contains(el)));
+        const raw = el.dataset.mathRaw ?? el.textContent ?? '';
+        el.dataset.mathRaw = raw;
+        if (isWriting && inLast) {
+          el.dataset.mathDeferred = '1';
+          el.classList.add('math-deferred');
+          el.textContent = raw;
+          continue;
+        }
+        delete el.dataset.mathDeferred;
+        el.classList.remove('math-deferred');
+        renderMathEl(el, raw);
       }
-      delete el.dataset.mathDeferred;
-      el.classList.remove('math-deferred');
-      renderMathEl(el, raw);
+    };
+    if (typeof window.katex !== 'undefined') {
+      run();
+      return Promise.resolve();
     }
+    if (typeof Vendor === 'undefined') return Promise.resolve();
+    return Vendor.katex().then(() => { run(); scheduleRightRefresh(); }).catch(() => {});
   }
 
   function renderMathEl(el, raw) {
@@ -280,14 +324,21 @@ const Enhance = (() => {
   }
 
   function flushDeferredMath() {
-    if (typeof window.katex === 'undefined') return;
     const body = document.getElementById('docBody');
     if (!body) return;
-    for (const el of body.querySelectorAll('[data-math-deferred]')) {
-      delete el.dataset.mathDeferred;
-      el.classList.remove('math-deferred');
-      renderMathEl(el, el.dataset.mathRaw || el.textContent || '');
-    }
+    const deferred = [...body.querySelectorAll('[data-math-deferred]')];
+    if (!deferred.length) return;
+    const applyAll = () => {
+      if (typeof window.katex === 'undefined') return;
+      for (const el of deferred) {
+        if (!el.isConnected) continue;
+        delete el.dataset.mathDeferred;
+        el.classList.remove('math-deferred');
+        renderMathEl(el, el.dataset.mathRaw || el.textContent || '');
+      }
+    };
+    if (typeof window.katex !== 'undefined') applyAll();
+    else if (typeof Vendor !== 'undefined') Vendor.katex().then(applyAll).catch(() => {});
   }
 
   /* ---------- 3. 표 복사 (SPEC §4.6) ---------- */
@@ -927,10 +978,16 @@ const Enhance = (() => {
       return;
     }
     const top = content.getBoundingClientRect().top + 64;
-    let activeIdx = 0;
-    for (let i = 0; i < headings.length; i++) {
-      if (headings[i].getBoundingClientRect().top <= top) activeIdx = i;
-      else break;
+    // 제목은 문서 순서대로 단조 증가하므로 이진 탐색으로 현재 제목을 O(log H)에 찾는다.
+    let lo = 0, hi = headings.length - 1, activeIdx = 0;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1;
+      if (headings[mid].getBoundingClientRect().top <= top) {
+        activeIdx = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
     }
     setActiveTocHeading(headings[activeIdx]);
   }
@@ -983,6 +1040,15 @@ const Enhance = (() => {
   // 본문 레이아웃이 바뀔 때만 줄과 블록을 측정하고 스크롤 중에는 좌표를 재사용한다.
   function measurePage(article, page, origin) {
     const fragments = [];
+    const containerRects = new Map();
+    const getContainerRect = (el) => {
+      let rect = containerRects.get(el);
+      if (!rect) {
+        rect = el.getBoundingClientRect();
+        containerRects.set(el, rect);
+      }
+      return rect;
+    };
     function add(rect, tone, clip = page) {
       const left = Math.max(page.left, clip.left, rect.left);
       const right = Math.min(page.right, clip.right, rect.right);
@@ -998,20 +1064,20 @@ const Enhance = (() => {
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!node.nodeValue.trim()) continue;
       const parent = node.parentElement;
-      if (parent.closest('[hidden],button,svg,.sec-tools,.blk-bar,.table-bar,.git-marker,details:not([open]) > :not(summary)')) continue;
+      if (!parent || parent.closest('[hidden],button,svg,.code-ln,.sec-tools,.blk-bar,.table-bar,.git-marker,.code-card.is-folded .code-line:nth-child(n+31),details:not([open]) > :not(summary)')) continue;
       const container = parent.closest('pre,.table-scroll');
       const tone = parent.closest('h1,h2,h3,h4,h5,h6') ? 'title' : !container ? 'line' : container.matches('pre') ? 'code' : 'data';
-      const clip = container?.getBoundingClientRect() || page;
+      const clip = container ? getContainerRect(container) : page;
       range.selectNodeContents(node);
       for (const rect of range.getClientRects()) add(rect, tone, clip);
     }
     return fragments;
   }
 
-  function drawPage(frame) {
+  function drawPage(frame, trackWidth) {
     const canvas = $('#minimapContent canvas');
     if (!canvas) return;
-    const width = $('#minimapTrack').clientWidth;
+    const width = trackWidth ?? $('#minimapTrack').clientWidth;
     const height = frame.visibleMapH;
     const dpr = Math.min(2, devicePixelRatio || 1);
     const pixels = Math.max(1, Math.round(width * dpr));
@@ -1023,8 +1089,11 @@ const Enhance = (() => {
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    const style = getComputedStyle(canvas);
-    const palette = Object.fromEntries(['block','title','line','code','data'].map(tone => [tone, style.getPropertyValue('--map-' + tone).trim()]));
+    if (!cachedMapPalette) {
+      const style = getComputedStyle(canvas);
+      cachedMapPalette = Object.fromEntries(['block','title','line','code','data'].map(tone => [tone, style.getPropertyValue('--map-' + tone).trim()]));
+    }
+    const palette = cachedMapPalette;
     for (const fragment of mapFragments) {
       const y = fragment.y * mapScale - frame.mapOffset;
       const h = fragment.h * mapScale;
@@ -1051,8 +1120,10 @@ const Enhance = (() => {
     const maxScroll = Math.max(0, docH - viewH);
     const scrollRatio = maxScroll > 0 ? Math.min(1, Math.max(0, content.scrollTop / maxScroll)) : 0;
     const paneH = Math.max(1, surface.clientHeight);
+    const trackWidth = Math.max(1, $('#minimapTrack').clientWidth);
+    const contentWidth = Math.max(1, content.clientWidth);
     const sourceScale = isSourceMinimapMode()
-      ? Math.min(MINIMAP_SCALE, Math.max(1, $('#minimapTrack').clientWidth) / Math.max(1, content.clientWidth))
+      ? Math.min(MINIMAP_SCALE, trackWidth / contentWidth)
       : null;
     const isPage = mm.classList.contains('minimap-page');
     const mapH = Math.max(1, sourceScale ? docH * sourceScale : isPage ? docH * mapScale : mm.scrollHeight);
@@ -1062,13 +1133,13 @@ const Enhance = (() => {
     const mapOffset = scrollRatio * overflow;
     const trackH = Math.max(0, visibleMapH - vpH);
     const vpTop = MINIMAP_PAD + scrollRatio * trackH;
-    return { docH, viewH, maxScroll, scrollRatio, paneH, mapH, visibleMapH, vpH, overflow, mapOffset, trackH, vpTop, sourceScale };
+    return { docH, viewH, maxScroll, scrollRatio, paneH, mapH, visibleMapH, vpH, overflow, mapOffset, trackH, vpTop, sourceScale, trackWidth, contentWidth };
   }
 
   function drawSourceMinimap(frame) {
     const canvas = $('#minimapContent canvas');
     if (!canvas) return;
-    const width = canvas.parentElement.clientWidth;
+    const width = frame.trackWidth || canvas.parentElement.clientWidth;
     const height = Math.max(1, frame.paneH - MINIMAP_PAD * 2);
     if (width <= 0) return;
     const dpr = window.devicePixelRatio || 1;
@@ -1084,11 +1155,18 @@ const Enhance = (() => {
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    const style = getComputedStyle(minimapScrollElement());
-    const size = Math.max(1, Number.parseFloat(style.fontSize) * frame.sourceScale);
-    const muted = style.getPropertyValue('--map-line').trim();
-    const heading = style.getPropertyValue('--map-title').trim();
-    ctx.font = `${size}px ${style.fontFamily}`;
+    if (!cachedSourceStyle) {
+      const style = getComputedStyle(minimapScrollElement());
+      cachedSourceStyle = {
+        fontSize: Number.parseFloat(style.fontSize) || 15,
+        fontFamily: style.fontFamily,
+        muted: style.getPropertyValue('--map-line').trim(),
+        heading: style.getPropertyValue('--map-title').trim(),
+      };
+    }
+    const size = Math.max(1, cachedSourceStyle.fontSize * frame.sourceScale);
+    const { muted, heading, fontFamily } = cachedSourceStyle;
+    ctx.font = `${size}px ${fontFamily}`;
     ctx.textBaseline = 'top';
 
     const start = frame.mapOffset / frame.sourceScale;
@@ -1166,30 +1244,35 @@ const Enhance = (() => {
   function updateMinimapViewport() {
     const vp = document.getElementById('minimapViewport');
     const track = document.getElementById('minimapTrack');
-    if (!vp || !state.doc || !isRightVisible()) return null;
+    const mm = document.getElementById('minimapContent');
+    if (!vp || !track || !mm || !state.doc || !isRightVisible()) return null;
+    // 읽기(레이아웃 측정)를 먼저 끝낸 뒤 쓰기(스타일·캔버스)를 일괄 적용해 강제 리플로우를 방지한다.
     const m = computeMinimapMetrics();
     if (!m) return null;
-    if (!$('#minimapContent').classList.contains('minimap-page')) {
+    const pageMode = mm.classList.contains('minimap-page');
+    if (!pageMode) {
       vp.style.left = '0px';
-      vp.style.width = m.sourceScale ? `${minimapScrollElement().clientWidth * m.sourceScale + 4}px` : `${track.clientWidth + 4}px`;
+      vp.style.width = m.sourceScale ? `${m.contentWidth * m.sourceScale + 4}px` : `${m.trackWidth + 4}px`;
     }
     vp.style.top = `${m.vpTop}px`;
     vp.style.height = `${m.vpH}px`;
-    const pageMode = $('#minimapContent').classList.contains('minimap-page');
     track.style.transform = m.sourceScale || pageMode ? '' : `translateY(${-m.mapOffset}px)`;
-    if (pageMode) drawPage(m);
+    if (pageMode) drawPage(m, m.trackWidth);
     if (m.sourceScale) {
       drawSourceMinimap(m);
       return m;
     }
     const rail = $('#outlineRail');
     rail.style.setProperty('--rail-height', `${m.paneH}px`);
-    const scale = $('#minimapContent').classList.contains('minimap-page') ? mapScale : m.mapH / m.docH;
-    [...$('#btnOutline').children].forEach((mark, i) => {
+    const scale = pageMode ? mapScale : m.mapH / m.docH;
+    const marks = $('#btnOutline').children;
+    for (let i = 0; i < marks.length; i++) {
+      const mark = marks[i];
       const y = MINIMAP_PAD + outlineOffsets[i] * scale - m.mapOffset;
-      mark.hidden = Number(mark.dataset.depth) > 1 || !Number.isFinite(y) || y < MINIMAP_PAD || y > MINIMAP_PAD + m.visibleMapH;
-      if (!mark.hidden) mark.style.top = `${y}px`;
-    });
+      const hidden = Number(mark.dataset.depth) > 1 || !Number.isFinite(y) || y < MINIMAP_PAD || y > MINIMAP_PAD + m.visibleMapH;
+      mark.hidden = hidden;
+      if (!hidden) mark.style.top = `${y}px`;
+    }
     return m;
   }
 
@@ -1231,8 +1314,8 @@ const Enhance = (() => {
     const blocks = [...root.children].filter((el) => el.dataset && el.dataset.sourcepos);
     const lastBlock = blocks[blocks.length - 1] || null;
 
-    enhanceCodeBlocks(root);
-    enhanceMath(root, { isWriting, lastBlock });
+    const hljsPromise = enhanceCodeBlocks(root);
+    const mathPromise = enhanceMath(root, { isWriting, lastBlock });
     enhanceTables(root);
     enhanceSections(root, opts.doc);
 
@@ -1253,7 +1336,7 @@ const Enhance = (() => {
 
     if (tailFollow && opts.isExternal) scrollToBottom();
     scheduleRightRefresh();
-    return mermaidPromise;
+    return Promise.all([hljsPromise, mathPromise, mermaidPromise]).then(([, , stats]) => stats);
   }
 
   function clear() {
@@ -1439,7 +1522,10 @@ const Enhance = (() => {
     }
 
     // 전역 단축키(F7, Cmd/Ctrl+Shift+\, Cmd/Ctrl+Shift+B)는 app.js의 캡처 단계 핸들러에서 일원화해 처리한다 (SPEC §7).
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateMinimapViewport);
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      invalidateMapStyles();
+      updateMinimapViewport();
+    });
     syncRightPanel();
   }
 
@@ -1477,6 +1563,7 @@ const Enhance = (() => {
     setRightWidth,
     refreshNavigation: scheduleRightRefresh,
     refreshSourceMinimap,
+    invalidateMapStyles,
     updateMinimapViewport,
     syncRightPanel,
     isRightVisible,

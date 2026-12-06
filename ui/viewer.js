@@ -13,18 +13,28 @@ const Viewer = (() => {
     return parseInt(el.dataset.sourcepos, 10) || 0;
   }
 
-  /** 화면 최상단 블록의 시작 줄과 블록 안 위치 비율 */
+  /** 화면 최상단 블록의 시작 줄과 블록 안 위치 비율 (이진 탐색으로 O(log N) 측정) */
   function captureAnchor() {
     const c = content();
+    const list = blocks();
+    if (!list.length) return null;
     const top = c.getBoundingClientRect().top;
-    for (const el of blocks()) {
-      const r = el.getBoundingClientRect();
+    let lo = 0, hi = list.length - 1, found = -1, foundRect = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1;
+      const r = list[mid].getBoundingClientRect();
       if (r.bottom > top + 1) {
-        const ratio = r.height > 0 ? Math.min(1, Math.max(0, (top - r.top) / r.height)) : 0;
-        return { line: startLine(el), ratio, atTop: c.scrollTop <= 0 };
+        found = mid;
+        foundRect = r;
+        hi = mid - 1;
+      } else {
+        lo = mid + 1;
       }
     }
-    return null;
+    if (found < 0 || !foundRect) return null;
+    const el = list[found];
+    const ratio = foundRect.height > 0 ? Math.min(1, Math.max(0, (top - foundRect.top) / foundRect.height)) : 0;
+    return { line: startLine(el), ratio, atTop: c.scrollTop <= 0 };
   }
 
   /** anchor.rs::map_line과 같은 규칙: 이전 줄 → 새 줄 (삭제됐으면 다음 생존 줄) */

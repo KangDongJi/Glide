@@ -3,7 +3,7 @@
 use crate::open_queue::OpenRequest;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, atomic::AtomicU64};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_OPEN_GRANTS: usize = 128;
@@ -35,6 +35,8 @@ pub struct DocSession {
     pub editing: bool,
     pub timeline: Arc<Mutex<crate::timeline::Timeline>>,
     pub writing: crate::watcher::WritingTracker,
+    /// 마지막으로 접수된 미리보기 rev (더 최신 요청이 들어오면 이전 요청의 파싱을 건너뜀)
+    pub preview_rev: Arc<AtomicU64>,
 }
 
 /// 디스크에서 읽은 새 내용을 세션에 반영할 때, 저장 형식(`info`)을 바꿀지 정한다.
@@ -177,6 +179,7 @@ impl Inner {
             editing: false,
             timeline: Arc::new(Mutex::new(timeline)),
             writing: Default::default(),
+            preview_rev: Arc::new(AtomicU64::new(0)),
         });
         id
     }
@@ -216,7 +219,7 @@ mod tests {
             path: PathBuf::from("/w/a.md"), disk_hash: "h0".into(), text: Arc::from(d.text), disk_info: d.info.clone(), info: d.info,
             gate: Default::default(), saves: Default::default(),
             saved_rev: 0, edited_rev: 0, save_gen: 0, version: 0, last_change_by_self: false, missing: false, must_write: false, allow_remote: false,
-            editing: false, timeline: Default::default(), writing: Default::default(),
+            editing: false, timeline: Default::default(), writing: Default::default(), preview_rev: Arc::new(AtomicU64::new(0)),
         }
     }
 

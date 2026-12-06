@@ -99,7 +99,7 @@ def print_change_stages(st, write_t, stop_t):
     print(f"    구간 분해(ms): 쓰기 소요={round((stop_t - write_t) * 1000)} "
           f"쓰기종료→원시이벤트={since(at.get('rawEvent'))} 디바운스={st.get('debounceMs')} "
           f"큐={st.get('queueMs')} 잠금={st.get('gateMs')} 읽기={st.get('readMs')}(시도 {st.get('readAttempts')}회, {st.get('byteLen')}B) "
-          f"타임라인={st.get('timelineMs')} 줄대응={st.get('lineMapMs')} "
+          f"줄대응={st.get('lineMapMs')} 타임라인={st.get('timelineMs')} "
           f"렌더링={st.get('renderMs')}(파싱 {st.get('parseMs')}·출력 {st.get('formatMs')}·정화 {st.get('sanitizeMs')}) "
           f"이벤트구성={st.get('buildMs')} IPC={st.get('ipcMs')}({st.get('payloadChars')}자) "
           f"리스너→편집기={st.get('preEditorMs')} 편집기={st.get('editorMs')} DOM={st.get('domMs')}")
@@ -337,7 +337,19 @@ def main():
         perf_bytes = len(perf_text.encode("utf-8"))
         perf_doc.write_text(perf_text, encoding="utf-8")
         launch(perf_doc)
-        r_init = wait_report(lambda x: x.get("phase") == "ready", 40.0) or {}
+        next_focus_at = 0.0
+
+        def perf_ready(report):
+            nonlocal next_focus_at
+            phase = report.get("phase")
+            if (sys.platform == "darwin" and phase == "p04-perf-background"
+                    and _proc is not None and _proc.poll() is None and time.monotonic() >= next_focus_at):
+                print("    비활성 시험 창을 전면으로 가져옵니다.", flush=True)
+                bring_to_front(_proc.pid)
+                next_focus_at = time.monotonic() + 1.0
+            return phase == "ready"
+
+        r_init = wait_report(perf_ready, 40.0) or {}
         if r_init.get("phase") != "ready":
             check("⑪ 1MB·30다이어그램 초기 로드", False, f"초기 로드 실패: {r_init}")
         else:

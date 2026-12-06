@@ -151,8 +151,13 @@ const docFontOptions = [...docFontList.querySelectorAll('[role="option"]')];
 const docFontInstallResults = new Map();
 let preferredDocFont = 'system';
 let installingDocFont = null;
+let cachedInstalledDocFonts = null;
+let cachedDocFontPlatform = null;
 
-function measureInstalledDocFonts() {
+function measureInstalledDocFonts(force = false) {
+  if (!force && cachedInstalledDocFonts && cachedDocFontPlatform === state.platform) {
+    return cachedInstalledDocFonts;
+  }
   const installed = new Set(['system']);
   const ctx = document.createElement('canvas').getContext('2d');
   if (!ctx) return installed;
@@ -169,6 +174,8 @@ function measureInstalledDocFonts() {
       installed.add(font);
     }
   }
+  cachedInstalledDocFonts = installed;
+  cachedDocFontPlatform = state.platform;
   return installed;
 }
 
@@ -240,11 +247,11 @@ async function installDocFont(option) {
   let installed;
   try {
     await invoke('font_install', { font });
-    installed = measureInstalledDocFonts();
+    installed = measureInstalledDocFonts(true);
     for (const delay of [150, 300, 600]) {
       if (installed.has(font)) break;
       await new Promise((resolve) => setTimeout(resolve, delay));
-      installed = measureInstalledDocFonts();
+      installed = measureInstalledDocFonts(true);
     }
     if (!installed.has(font)) {
       docFontInstallResults.set(font, { message: '다시 시작 필요', detail: '앱을 다시 시작하면 적용돼요' });
@@ -438,7 +445,10 @@ function applyTheme(t, persist = true) {
     if (typeof P4 !== 'undefined') P4.saveSession({ theme: t });
   }
   if (typeof Diagram !== 'undefined') Diagram.onThemeChange();
-  Enhance.updateMinimapViewport();
+  if (typeof Enhance !== 'undefined') {
+    Enhance.invalidateMapStyles?.();
+    Enhance.updateMinimapViewport();
+  }
 }
 function openSettings() {
   const panel = $('#settingsPanel');
@@ -935,7 +945,9 @@ async function loadDoc(cmd, args, label, opts = {}) {
   setStatus(`여는 중… ${label}`);
   try {
     if (cmd === 'open_in_root' && opts.background) args = { ...args, background:true };
-    const result = await invoke(cmd, { ...args, replaceDocId: Tabs.slot(!!opts.newTab) });
+    const invokeTask = invoke(cmd, { ...args, replaceDocId: Tabs.slot(!!opts.newTab) });
+    // 문서 I/O·렌더링과 CodeMirror 번들 로드를 병렬로 기다려 기동 지연 없이 즉시 편집기를 마운트한다.
+    const result = opts.background ? await invokeTask : (await Promise.all([invokeTask, Editor.load()]))[0];
     if (seq !== openSeq) return false;
     finishStartup();
     const doc = await Tabs.opened(result, opts);
@@ -968,7 +980,18 @@ function showActiveDoc(d, opts = {}) {
   state.missing = !!d.missing;
   Enhance.setTailFollow(!!d.tailFollow);
   Viewer.resetAnchor();
-  renderDoc(null, { resetDiff:true });
+  const deferBody = !state.selftest && !opts.fragment && !opts.jumpLine &&
+    typeof LivePreview !== 'undefined' && LivePreview.enabled() &&
+    Editing.isEditing() && !$('#layout').classList.contains('split-edit');
+  if (deferBody) {
+    d._bodyDeferred = true;
+    Editing.closeInline(false);
+    renderBanners(0);
+    renderStatusbar();
+    if (typeof AgentTools !== 'undefined') AgentTools.refresh();
+  } else {
+    renderDoc(null, { resetDiff:true });
+  }
   if (opts.fragment && typeof Enhance !== 'undefined') {
       let sourceJumped = false;
       const navigate = highlight => {
@@ -997,15 +1020,15 @@ function showActiveDoc(d, opts = {}) {
         $('#content').scrollTop = 0;
       }
     } else if (opts.restoreAnchor) {
-      Viewer.restoreAnchor(opts.restoreAnchor, null);
+      if (!deferBody) Viewer.restoreAnchor(opts.restoreAnchor, null);
       if (LivePreview.enabled() && Editing.isEditing() && !d.editorState && !opts.restoreAnchor.atTop) {
         Editor.revealLine(opts.restoreAnchor.line);
       }
     } else if (!state.selftest && typeof P4 !== 'undefined' && P4.savedAnchorFor(d.rel)) {
       const anchor = P4.savedAnchorFor(d.rel);
-      Viewer.restoreAnchor(anchor, null);
+      if (!deferBody) Viewer.restoreAnchor(anchor, null);
       if (LivePreview.enabled() && Editing.isEditing() && !d.editorState && !anchor.atTop) Editor.revealLine(anchor.line);
-    } else {
+    } else if (!deferBody) {
       $('#content').scrollTop = 0;
     }
     if (typeof P4 !== 'undefined') P4.recordDocVisit(d, opts);
@@ -1051,8 +1074,16 @@ function refreshDocMeta(preserveOpen = true) {
   }
 }
 
+function ensureDocBodyRendered() {
+  const d = state.doc;
+  if (!d || !d._bodyDeferred || d.html == null) return;
+  d._bodyDeferred = false;
+  renderDoc(null, { resetDiff: true });
+}
+
 function renderDoc(anchorInfo, opts = {}) {
   const d = state.doc;
+  if (d) d._bodyDeferred = false;
   Editing.closeInline(false);
   Editing.refresh();
 
@@ -1407,7 +1438,7 @@ function errText(err) { return err && err.message ? err.message : String(err); }
   toolbarObserver.observe($('#layout'));
   let savedTheme = 'system';
   try { savedTheme = localStorage.getItem('mdv.theme') || 'system'; } catch {}
-  applyTheme(THEMES.includes(savedTheme) ? savedTheme : 'system');
+  applyTheme(THEMES.includes(savedTheme) ? savedTheme : 'system', false);
   let savedWidth = 'normal';
   try { savedWidth = localStorage.getItem('mdv.docWidth') || 'normal'; } catch {}
   applyDocWidth(DOC_WIDTHS.includes(savedWidth) ? savedWidth : 'normal', false);
@@ -1436,61 +1467,63 @@ function errText(err) { return err && err.message ? err.message : String(err); }
   }
   DocTree.init({
     onOpen: openInRoot,
-    onToggleHidden: (show) => {
+    onToggleHidden: (show, persist = true) => {
       invoke('set_show_hidden', { show });
-      if (typeof P4 !== 'undefined') P4.saveSession({ showHidden: show });
+      if (persist && typeof P4 !== 'undefined') P4.saveSession({ showHidden: show });
     },
   });
 
-  // 리스너를 먼저 등록한 뒤 app_ready를 부른다: 준비 전 요청은 응답으로, 이후 요청은 이벤트로 정확히 한 번 (SPEC §8.1)
+  // 리스너를 병렬로 등록한 뒤 app_ready를 부른다: 준비 전 요청은 응답으로, 이후 요청은 이벤트로 정확히 한 번 (SPEC §8.1)
   const queued = [];
   let batchTimer;
-  await listen('open://request', ev => {
-    queued.push(ev.payload);
-    clearTimeout(batchTimer);
-    batchTimer = setTimeout(() => void openBatch(queued.splice(0)), 20);
-  });
-  await listen('menu://action', async ({ payload }) => {
-    const action = nativeMenuActions.get(payload);
-    if (!action || modalOpen()) return;
-    try { await action(); }
-    catch (err) { setStatus(errText(err)); }
-  });
-  await listen('workspace://tree', (ev) => {
-    const tree = ev.payload;
-    if (tree.rootGen < Math.max(workspaceTree?.rootGen ?? 0, folderView?.rootGen ?? 0)) return;
-    workspaceTree = tree;
-    DocTree.setData(tree);
-    P4.onTreeRoot(tree.rootName, tree.rootGen);
-    updateEmptyMessage();
-  });
-  await listen('workspace://status', (ev) => setStatus(ev.payload));
-  await listen('workspace://new-documents', ({payload}) => {
-    if (payload.rootGen === Tabs.getRoot()) void Editing.exclusive(() => Tabs.openCreated(payload.paths));
-  });
-  await listen('doc://conflict', (ev) => onExternalChange(ev.payload, true));
-  await listen('doc://external-change', (ev) => onExternalChange(ev.payload));
-  await listen('doc://status', (ev) => { if (state.doc && ev.payload.docId === state.doc.docId) setStatus(ev.payload.message); });
-  await listen('doc://missing', (ev) => {
-    Tabs.flag(ev.payload.docId, 'missing', true);
-    if (!state.doc || ev.payload.docId !== state.doc.docId) return;
-    state.missing = true;
-    const anchor = Editing.syncAvailability() ?? Viewer.captureAnchor();
-    renderDoc({ anchor, lineMap: null });
-    if (state.selftest && !state.p2Case) SelfTest.onMissing();
-  });
-  await listen('doc://writing', (ev) => {
-    Tabs.flag(ev.payload.docId, 'writing', !!ev.payload.active);
-    if (state.doc && ev.payload.docId === state.doc.docId) {
-      state.writing = !!ev.payload.active;
-      $('#writing').hidden = !state.writing;
-      if (typeof Enhance !== 'undefined') Enhance.onWritingChange(state.writing);
-      if (typeof P5 !== 'undefined') P5.applyGitMarkers();
-      if (typeof AgentTools !== 'undefined') AgentTools.refresh();
-      renderStatusbar();
-    }
-    if (state.selftest && !state.p2Case) SelfTest.onWriting();
-  });
+  await Promise.all([
+    listen('open://request', ev => {
+      queued.push(ev.payload);
+      clearTimeout(batchTimer);
+      batchTimer = setTimeout(() => void openBatch(queued.splice(0)), 20);
+    }),
+    listen('menu://action', async ({ payload }) => {
+      const action = nativeMenuActions.get(payload);
+      if (!action || modalOpen()) return;
+      try { await action(); }
+      catch (err) { setStatus(errText(err)); }
+    }),
+    listen('workspace://tree', (ev) => {
+      const tree = ev.payload;
+      if (tree.rootGen < Math.max(workspaceTree?.rootGen ?? 0, folderView?.rootGen ?? 0)) return;
+      workspaceTree = tree;
+      DocTree.setData(tree);
+      P4.onTreeRoot(tree.rootName, tree.rootGen);
+      updateEmptyMessage();
+    }),
+    listen('workspace://status', (ev) => setStatus(ev.payload)),
+    listen('workspace://new-documents', ({payload}) => {
+      if (payload.rootGen === Tabs.getRoot()) void Editing.exclusive(() => Tabs.openCreated(payload.paths));
+    }),
+    listen('doc://conflict', (ev) => onExternalChange(ev.payload, true)),
+    listen('doc://external-change', (ev) => onExternalChange(ev.payload)),
+    listen('doc://status', (ev) => { if (state.doc && ev.payload.docId === state.doc.docId) setStatus(ev.payload.message); }),
+    listen('doc://missing', (ev) => {
+      Tabs.flag(ev.payload.docId, 'missing', true);
+      if (!state.doc || ev.payload.docId !== state.doc.docId) return;
+      state.missing = true;
+      const anchor = Editing.syncAvailability() ?? Viewer.captureAnchor();
+      renderDoc({ anchor, lineMap: null });
+      if (state.selftest && !state.p2Case) SelfTest.onMissing();
+    }),
+    listen('doc://writing', (ev) => {
+      Tabs.flag(ev.payload.docId, 'writing', !!ev.payload.active);
+      if (state.doc && ev.payload.docId === state.doc.docId) {
+        state.writing = !!ev.payload.active;
+        $('#writing').hidden = !state.writing;
+        if (typeof Enhance !== 'undefined') Enhance.onWritingChange(state.writing);
+        if (typeof P5 !== 'undefined') P5.applyGitMarkers();
+        if (typeof AgentTools !== 'undefined') AgentTools.refresh();
+        renderStatusbar();
+      }
+      if (state.selftest && !state.p2Case) SelfTest.onWriting();
+    }),
+  ]);
 
   const info = await invoke('app_ready');
   state.localBase = info.localBase;
@@ -1500,6 +1533,12 @@ function errText(err) { return err && err.message ? err.message : String(err); }
   state.selftest = info.selftest;
   state.p2Case = info.p2Case;
   state.p11Case = info.p11Case;
+  // 자체 시험 스크립트는 디버그 자체 시험 실행 시에만 동적 로드해 일반 실행 파싱 비용을 제거한다.
+  if (state.p2Case && typeof P2SelfTest === 'undefined') {
+    await Vendor.loadScript('p2-selftest.js');
+  } else if (state.selftest && typeof SelfTest === 'undefined') {
+    await Vendor.loadScript('app-selftest.js');
+  }
   if (info.recoveries.length) {
     const lines = info.recoveries.map((r) => `${r.date} — ${r.name}`).join('\n');
     Editing.ask('복구 사본', lines, [['reveal', '최근 복구 사본 보기'], ['', '확인']]).then((ans) => {

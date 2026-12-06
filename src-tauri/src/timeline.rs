@@ -61,6 +61,14 @@ impl Timeline {
         &mut self, doc_id: u64, source: Source, hash: &str, text: impl Into<Arc<str>>, bytes: usize,
         now: Instant, writing: bool,
     ) -> Option<TimelineEvent> {
+        self.record_with_precomputed(doc_id, source, hash, text, bytes, now, writing, None)
+    }
+
+    /// `precomputed`가 직전 스냅샷(`Arc::ptr_eq`)과 일치하면 중복 diff 없이 추가·삭제 줄 수를 재사용한다.
+    pub fn record_with_precomputed(
+        &mut self, doc_id: u64, source: Source, hash: &str, text: impl Into<Arc<str>>, bytes: usize,
+        now: Instant, writing: bool, precomputed: Option<(&Arc<str>, usize, usize)>,
+    ) -> Option<TimelineEvent> {
         if bytes > MAX_DOCUMENT_BYTES {
             self.entries.clear();
             self.last_external = None;
@@ -81,6 +89,11 @@ impl Timeline {
             self.next_seq
         };
         let (added, removed) = self.entries.last().map_or((0, 0), |previous| {
+            if let Some((base, a, r)) = precomputed {
+                if Arc::ptr_eq(&previous.text, base) {
+                    return (a, r);
+                }
+            }
             edit::line_changes(&previous.text, &text)
         });
         self.last_external = (source == Source::External).then_some(now);

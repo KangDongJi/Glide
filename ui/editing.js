@@ -90,6 +90,7 @@ const Editing = (() => {
     $('#btnEdit').setAttribute('aria-pressed', String(visible));
     updateModeButtons();
     if (visible && !mounted) { Editor.setValue(d.text, d.editorState); mounted = true; }
+    if (!visible && d?._bodyDeferred && typeof ensureDocBodyRendered === 'function') ensureDocBodyRendered();
     $('#formatTools').hidden = !visible || !Editor.isCM();
     Enhance.syncRightPanel();
     invoke('set_native_menu_state', { hasDoc: !!d, editEnabled: !$('#btnEdit').disabled, editing: visible })
@@ -246,6 +247,7 @@ const Editing = (() => {
     const split = visible && splitRequested && layout.clientWidth - dockedWidth >= 780;
     if (layout.classList.contains('split-edit') !== split) {
       layout.classList.toggle('split-edit', split);
+      if (split && state.doc?._bodyDeferred && typeof ensureDocBodyRendered === 'function') ensureDocBodyRendered();
       if (split && state.doc?.needsPreview) void ensurePreview(state.doc);
       Enhance.syncRightPanel();
     }
@@ -492,9 +494,11 @@ const Editing = (() => {
   function saveAs() { return exclusive(() => save(true)); }
   function changed(structured = false) {
     const d = state.doc;
+    const wasDirty = dirty(d);
     d.rev++;
     if (d.rev === d.savedRev + 1 || d.saving) invoke('mark_edited',{docId:d.docId,rev:d.rev}).catch(e => setStatus(errText(e)));
-    refresh();
+    // 이미 미저장 상태이고 다른 상태 플래그가 바뀌지 않았으면 매 키 입력마다 탭 스트립·상태바 DOM을 재구성하지 않는다.
+    if (!wasDirty || d.saving || d.saveError || d.conflict || d.confirmOverwrite || d.savedHere) refresh();
     d.needsPreview = true;
     if ($('#layout').classList.contains('split-edit')) schedulePreview(d);
     else if (structured && !visible) scheduleStructuredPreview(d);
@@ -885,14 +889,19 @@ const Editing = (() => {
     }
   }
   async function init() {
-    const editorReady = Editor.load();
+    // CodeMirror 번들은 백그라운드로 병렬 선로드해 app_ready 및 첫 화면 표시를 차단하지 않는다.
+    void Editor.load();
     Editor.init($('#editorInput'),changed,() => { Enhance.refreshSourceMinimap(); scroll(true); });
     for (const [selector, side] of [['#editor','editor'],['#content','preview']]) {
       for (const event of ['pointerdown','wheel','touchstart','focusin','keydown']) {
         $(selector).addEventListener(event,() => scrollOwner = side,{passive:true});
       }
     }
-    $('#content').addEventListener('scroll',() => scroll(false));
+    let syncScrollRaf = 0;
+    $('#content').addEventListener('scroll',() => {
+      if (syncScrollRaf) return;
+      syncScrollRaf = requestAnimationFrame(() => { syncScrollRaf = 0; scroll(false); });
+    }, {passive:true});
     // 블록 밖을 누르면 블록 편집을 마친다. 대화상자와 찾기 막대는 제외한다.
     document.addEventListener('pointerdown', e => {
       if (inline && !inline.host.contains(e.target) && !e.target.closest('dialog,#findBar')) closeInline();
@@ -922,8 +931,9 @@ const Editing = (() => {
       const command = e.target.closest('[data-format]')?.dataset.format;
       if (command) applyFormat(command);
     });
-    new ResizeObserver(syncSplit).observe($('#layout'));
-    new ResizeObserver(syncSplit).observe($('#sidebar'));
+    const splitObserver = new ResizeObserver(syncSplit);
+    splitObserver.observe($('#layout'));
+    splitObserver.observe($('#sidebar'));
     $('#btnConflict').onclick = () => {
       const action = $('#saveError button');
       if (action?.getClientRects().length) action.focus();
@@ -953,7 +963,6 @@ const Editing = (() => {
       if (key === 's') { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) saveAs(); else save(); }
       if (key === 'y' && e.shiftKey && visible) { e.preventDefault(); e.stopPropagation(); sync = !sync; $('#btnSync').setAttribute('aria-pressed', String(sync)); }
     },true);
-    await editorReady;
   }
 
   function clearFindHighlights() {

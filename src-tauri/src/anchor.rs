@@ -30,25 +30,36 @@ pub struct LineMap {
 }
 
 pub fn line_map(old: &str, new: &str) -> LineMap {
+    line_map_with_counts(old, new).0
+}
+
+/// 이전·새 원문을 한 번만 diff해 줄 대응표(`LineMap`)와 타임라인용 `(추가 줄 수, 삭제 줄 수)`를 함께 계산한다.
+pub fn line_map_with_counts(old: &str, new: &str) -> (LineMap, usize, usize) {
     let diff = TextDiff::configure().timeout(std::time::Duration::from_millis(200)).diff_lines(old, new);
     let mut equal = Vec::new();
     let mut changed = Vec::new();
     let mut changed_ranges = Vec::new();
+    let (mut added, mut removed) = (0usize, 0usize);
     for op in diff.ops() {
         match *op {
             DiffOp::Equal { old_index, new_index, len } => equal.push((old_index + 1, new_index + 1, len)),
             DiffOp::Insert { new_index, new_len, .. } => {
+                added += new_len;
                 changed.push((new_index + 1, new_len));
                 changed_ranges.push(ChangedRange { start: new_index + 1, len: new_len, kind: "add" });
             }
-            DiffOp::Replace { new_index, new_len, .. } => {
+            DiffOp::Replace { old_len, new_index, new_len, .. } => {
+                added += new_len;
+                removed += old_len;
                 changed.push((new_index + 1, new_len));
                 changed_ranges.push(ChangedRange { start: new_index + 1, len: new_len, kind: "mod" });
             }
-            DiffOp::Delete { .. } => {}
+            DiffOp::Delete { old_len, .. } => {
+                removed += old_len;
+            }
         }
     }
-    LineMap { equal, changed, changed_ranges, new_line_count: new.lines().count() }
+    (LineMap { equal, changed, changed_ranges, new_line_count: new.lines().count() }, added, removed)
 }
 
 /// 이전 줄 → 새 줄. 그 줄이 삭제·변경됐으면 다음으로 살아남은 줄, 없으면 마지막으로 살아남은 줄의 다음.

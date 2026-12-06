@@ -176,14 +176,27 @@ const DocTree = (() => {
     };
   }
 
-  function setShowHidden(on, notify = true) {
+  function setShowHidden(on, notify = true, persist = true) {
     showHidden = !!on;
     try { localStorage.setItem('mdv.showHidden', showHidden ? '1' : '0'); } catch {}
-    if (notify) onToggleHidden(showHidden);
+    if (notify) onToggleHidden(showHidden, persist);
   }
 
   function toggleShowHidden() {
-    setShowHidden(!showHidden, true);
+    setShowHidden(!showHidden, true, true);
+  }
+
+  function annotateFileCounts(nodes) {
+    let total = 0;
+    for (const n of nodes) {
+      if (n.dir) {
+        n._fileCount = annotateFileCounts(n.children || []);
+        total += n._fileCount;
+      } else {
+        total += 1;
+      }
+    }
+    return total;
   }
 
   function setData(tree) {
@@ -191,6 +204,7 @@ const DocTree = (() => {
       collapsed.clear();
       if (!$('#treeCtxMenu').hidden) closePopupMenu(true);
     }
+    annotateFileCounts(tree.nodes || []);
     data = tree;
     loadingRoot = null;
     render();
@@ -353,7 +367,9 @@ const DocTree = (() => {
   }
 
   function countFiles(n) {
-    return n.children.reduce((sum, c) => sum + (c.dir ? countFiles(c) : 1), 0);
+    return typeof n._fileCount === 'number'
+      ? n._fileCount
+      : n.children.reduce((sum, c) => sum + (c.dir ? countFiles(c) : 1), 0);
   }
 
   function icon(id, cls = 'ico') {

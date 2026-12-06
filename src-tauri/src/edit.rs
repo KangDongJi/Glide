@@ -70,8 +70,16 @@ pub struct Preview {
 
 #[tauri::command]
 pub async fn render_preview(doc_id: u64, rev: u64, text: String, state: State<'_, AppState>) -> save::Result<Preview> {
-    if !state.0.lock().unwrap().docs.contains_key(&doc_id) { return Err(closed()); }
+    let preview_rev = {
+        let inner = state.0.lock().unwrap();
+        inner.docs.get(&doc_id).ok_or_else(closed)?.preview_rev.clone()
+    };
+    preview_rev.fetch_max(rev, std::sync::atomic::Ordering::AcqRel);
     blocking(move || {
+        // 더 최신 rev 요청이 이미 도착했으면 비용이 큰 파싱·정화를 건너뛴다.
+        if preview_rev.load(std::sync::atomic::Ordering::Acquire) > rev {
+            return Ok(Preview { doc_id, rev, html: String::new(), frontmatter: None });
+        }
         let r = render::render(&text);
         Ok(Preview {doc_id, rev, html:r.html, frontmatter:r.frontmatter})
     }).await

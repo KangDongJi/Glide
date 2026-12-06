@@ -99,6 +99,7 @@ const Tabs = (() => {
     for (const inactive of cached.slice(CACHE_SIZE)) {
       inactive.html = null;
       inactive.frontmatter = null;
+      if (clean(inactive) && inactive.previewText === inactive.text) inactive.previewText = null;
     }
   }
 

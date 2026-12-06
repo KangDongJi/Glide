@@ -67,9 +67,16 @@ def main():
         edited = run_case(exe, [first, second], env, report)
         env["MDV_P11_CASE"] = "restore"
         restored = run_case(exe, [root], env, report)
-        checks = {**edited["checks"], **restored["checks"]}
-        print(json.dumps({"checks": checks, "editError": edited.get("error")}, ensure_ascii=False))
-        names = {"twoTabs", "otherTabClean", "draft", "draftPreview", "sourceOnlyDeferred", "readAfterEdit", "undo", "duplicate", "restoredOrder", "restoredActive", "nativeCloseTab"}
+        saved_root = root / "saved-tabs"
+        saved_root.mkdir()
+        documents = [saved_root / f"tab-{number}.md" for number in range(1, 10)]
+        for document in documents:
+            document.write_text(f"# {document.stem}\n", encoding="utf-8")
+        env.update(MDV_P11_CASE="saved-tab", MDV_SELFTEST_DATA=str(root / "saved-data"))
+        saved_tab = run_case(exe, documents, env, report)
+        checks = {**edited["checks"], **restored["checks"], **saved_tab["checks"]}
+        print(json.dumps({"checks": checks, "editError": edited.get("error"), "savedTabError": saved_tab.get("error")}, ensure_ascii=False))
+        names = {"twoTabs", "otherTabClean", "draft", "draftPreview", "sourceOnlyDeferred", "readAfterEdit", "undo", "duplicate", "restoredOrder", "restoredActive", "nativeCloseTab", "savedTabUndo"}
         return 0 if checks.keys() == names and all(checks.values()) else 1
 
 
