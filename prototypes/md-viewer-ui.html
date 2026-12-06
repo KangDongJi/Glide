@@ -327,7 +327,45 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .article blockquote[data-callout="warning"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l9.5 17h-19z'/%3E%3Cpath d='M12 10v4M12 17v.01'/%3E%3C/svg%3E"); }
 .article blockquote[data-callout="caution"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 3h8l5 5v8l-5 5H8l-5-5V8z'/%3E%3Cpath d='M12 8v5M12 16v.01'/%3E%3C/svg%3E"); }
 .article blockquote:is([data-callout="warning"], [data-callout="caution"]) > p:first-child > strong { color: var(--caution-ink); }
-.table-wrap { overflow: auto; margin: 10px 0 0; border: 1px solid var(--hairline); border-radius: 6px; }
+.table-wrap { position: relative; margin: 1.8em 0 1.2em; }
+.table-scroll { overflow: auto; border: 1px solid var(--hairline); border-radius: 8px; }
+.table-bar {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  right: 0;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  transform: translateY(2px);
+  pointer-events: none;
+  transition: opacity .12s ease, transform .12s ease;
+}
+.table-bar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 6px; }
+.table-wrap:hover .table-bar, .table-wrap:focus-within .table-bar { opacity: 1; transform: translateY(0); pointer-events: auto; }
+.table-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: 500 11.5px/1 var(--sans);
+  white-space: nowrap;
+}
+.table-btn:hover { background: var(--nav); color: var(--ink); }
+.table-btn + .table-btn { position: relative; }
+.table-btn + .table-btn::before { content: ""; position: absolute; left: -1px; top: 5px; bottom: 5px; width: 1px; background: var(--hairline); }
 .article table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.6; font-variant-numeric: tabular-nums; }
 .article th, .article td { border-bottom: 1px solid var(--hairline); text-align: left; padding: 9px 12px; vertical-align: top; }
 .article tbody tr:hover > td { background: color-mix(in srgb, var(--ink) 3%, transparent); }
@@ -406,26 +444,38 @@ details[open] summary .chev { transform: rotate(180deg); }
 .status-controls, .change-tools { display: flex; align-items: center; min-width: 0; gap: 4px; }
 .statusbar #fileState:empty, .statusbar #status:empty, .statusbar .status-controls:not(:has(#fileState:not(:empty), .change-tools:not([hidden]), #gitTools:not([hidden]))) { position: absolute; }
 .statusbar :is(#fileState, #status, #changeLabel) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.git-tools { display: inline-flex; align-items: center; }
-.git-pill { min-height: 22px; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--muted); background: transparent; }
+.git-tools { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.git-pill { display: inline-flex; align-items: center; gap: 5px; min-height: 22px; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--muted); background: transparent; }
+.git-pill .icon { width: 12px; height: 12px; }
 .git-pill:hover { color: var(--ink); background: var(--nav); }
 .git-pill[aria-pressed="true"] { border-color: color-mix(in srgb, var(--git-mod) 45%, transparent); color: var(--git-mod); background: color-mix(in srgb, var(--git-mod) 10%, transparent); }
+.git-legend { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-size: 11px; color: var(--muted); }
+.git-chip { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.git-chip b { font-weight: 650; color: var(--ink); }
+.git-chip i { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
+.git-chip-add i { background: var(--git-add); }
+.git-chip-mod i { background: var(--git-mod); }
+.git-chip-del i { background: var(--git-del); }
+.git-nav-sep { width: 1px; height: 12px; background: var(--line); }
+.git-pos { min-width: 24px; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
+.git-pos:empty { display: none; }
+.git-legend .icon-button { width: 22px; height: 22px; min-height: 22px; flex-basis: 22px; padding: 0; }
+.git-legend .icon-button .icon { width: 13px; height: 13px; }
 .article > .git-add, .article > .git-mod, .article > .git-del-after, .article > .git-del-top { position: relative; }
 .article.git-off .git-marker { display: none; }
-.git-marker { position: absolute; right: -22px; top: 2px; bottom: 2px; width: 14px; cursor: default; z-index: 2; }
-.git-marker::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 4px; border-radius: 2px; transition: width .12s ease, left .12s ease; }
+.article:not(.git-off) > .git-add { background: color-mix(in srgb, var(--git-add) 5%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--git-add) 5%, transparent); border-radius: 4px; }
+.article:not(.git-off) > .git-mod { background: color-mix(in srgb, var(--git-mod) 5%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--git-mod) 5%, transparent); border-radius: 4px; }
+.article:not(.git-off) > .git-focus { outline: 2px solid color-mix(in srgb, var(--git-mod) 55%, transparent); outline-offset: 4px; border-radius: 4px; }
+.git-marker { position: absolute; left: -18px; top: 0; bottom: 0; width: 12px; cursor: default; z-index: 2; }
+.article > .external-change > .git-marker { left: -24px; }
+.git-marker::before { content: ""; position: absolute; left: 4px; top: 0; bottom: 0; width: 3px; border-radius: 2px; transition: width .12s ease, left .12s ease; }
 .git-marker-add::before { background: var(--git-add); }
 .git-marker-mod::before { background: var(--git-mod); }
-.git-marker:is(.git-marker-add, .git-marker-mod):hover::before { width: 5px; left: 4px; }
-.git-marker-del-after, .git-marker-del-top { right: -26px; width: 16px; height: 12px; }
-.git-marker-del-after { top: auto; bottom: -8px; }
-.git-marker-del-top { top: -8px; bottom: auto; }
-.git-marker:is(.git-marker-del-after, .git-marker-del-top)::before { left: 3px; top: 4px; bottom: auto; width: 10px; height: 4px; background: var(--git-del); }
-.git-marker:is(.git-marker-del-after, .git-marker-del-top):hover::before { height: 5px; top: 3.5px; }
-.git-marker::after {
+.git-marker:is(.git-marker-add, .git-marker-mod):hover::before { width: 4px; left: 3.5px; }
+.git-marker:is(.git-marker-add, .git-marker-mod)::after {
   content: attr(data-git-label);
   position: absolute;
-  right: calc(100% + 4px);
+  left: calc(100% + 4px);
   top: 0;
   padding: 2px 7px;
   border: 1px solid var(--line);
@@ -436,17 +486,46 @@ details[open] summary .chev { transform: rotate(180deg); }
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
-  transform: translateX(3px);
+  transform: translateX(-3px);
   transition: opacity .12s ease, transform .12s ease;
   z-index: 6;
 }
 .git-marker-add::after { color: var(--git-add); border-color: color-mix(in srgb, var(--git-add) 35%, var(--line)); }
 .git-marker-mod::after { color: var(--git-mod); border-color: color-mix(in srgb, var(--git-mod) 35%, var(--line)); }
-.git-marker:is(.git-marker-del-after, .git-marker-del-top)::after { top: 50%; transform: translate(3px, -50%); color: var(--git-del); border-color: color-mix(in srgb, var(--git-del) 35%, var(--line)); }
-.git-marker:hover::after { opacity: 1; transform: translateX(0); }
-.git-marker:is(.git-marker-del-after, .git-marker-del-top):hover::after { transform: translate(0, -50%); }
-.article > :has(> .git-marker-add:hover) { background: color-mix(in srgb, var(--git-add) 7%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--git-add) 7%, transparent); border-radius: 4px; }
-.article > :has(> .git-marker-mod:hover) { background: color-mix(in srgb, var(--git-mod) 7%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--git-mod) 7%, transparent); border-radius: 4px; }
+.git-marker:is(.git-marker-add, .git-marker-mod):hover::after { opacity: 1; transform: translateX(0); }
+.git-marker-del-after, .git-marker-del-top {
+  left: 0; right: 0; width: auto; height: 18px;
+  display: flex; align-items: center;
+  pointer-events: none;
+}
+.git-marker-del-after { top: auto; bottom: -12px; }
+.git-marker-del-top { top: -12px; bottom: auto; }
+.git-marker:is(.git-marker-del-after, .git-marker-del-top)::before {
+  left: 0; right: 0; top: 50%; bottom: auto; width: auto; height: 0;
+  border-top: 1px dashed color-mix(in srgb, var(--git-del) 50%, transparent);
+  background: transparent;
+}
+.git-marker:is(.git-marker-del-after, .git-marker-del-top)::after {
+  content: attr(data-git-short);
+  position: relative;
+  margin-inline-start: 0;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--git-del) 35%, transparent);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--git-del);
+  font: 600 10.5px/16px var(--sans);
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: default;
+  transition: background .12s ease, border-color .12s ease;
+}
+.git-marker:is(.git-marker-del-after, .git-marker-del-top):hover::after {
+  background: color-mix(in srgb, var(--git-del) 10%, var(--paper));
+  border-color: color-mix(in srgb, var(--git-del) 60%, transparent);
+}
+.article:not(.git-off) > :has(> .git-marker-add:hover) { background: color-mix(in srgb, var(--git-add) 10%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--git-add) 10%, transparent); }
+.article:not(.git-off) > :has(> .git-marker-mod:hover) { background: color-mix(in srgb, var(--git-mod) 10%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--git-mod) 10%, transparent); }
 .statusbar #fileState[data-tone="alert"] { color: var(--danger); font-weight: 650; }
 .statusbar #fileState[data-tone="dirty"] { color: var(--caution-ink); font-weight: 650; }
 .statusbar .button { min-height: 24px; }
@@ -673,6 +752,9 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   <symbol id="i-lh-compact" viewBox="0 0 24 24"><path d="M5 8.5h14M5 12h14M5 15.5h14"/></symbol>
   <symbol id="i-lh-normal" viewBox="0 0 24 24"><path d="M5 6.5h14M5 12h14M5 17.5h14"/></symbol>
   <symbol id="i-lh-relaxed" viewBox="0 0 24 24"><path d="M5 4.5h14M5 12h14M5 19.5h14"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-3.5 5-12 5"/></symbol>
+  <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
 </svg>
 <header class="windowbar" id="windowBar">
  <div class="navigation-strip">
@@ -809,7 +891,19 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       <button id="nextChange" type="button" class="button icon-button" aria-label="다음 변경점" title="다음 변경점"><svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
     </div>
     <div id="gitTools" class="git-tools" role="group" aria-label="Git 변경 표시">
-      <button id="btnGitDiff" type="button" class="button git-pill" aria-pressed="false" title="Git HEAD 대비 변경 표시 켜기 (우측 여백)">Git +1 ~2 -1</button>
+      <button id="btnGitDiff" type="button" class="button git-pill" aria-pressed="false" title="Git HEAD 대비 변경 표시 켜기">
+        <svg class="icon" aria-hidden="true"><use href="#i-git"/></svg>
+        <span id="gitDiffLabel">Git 변경 4</span>
+      </button>
+      <div id="gitLegend" class="git-legend" hidden>
+        <span id="gitChipAdd" class="git-chip git-chip-add"><i aria-hidden="true"></i>추가 <b id="gitAddNum">1</b></span>
+        <span id="gitChipMod" class="git-chip git-chip-mod"><i aria-hidden="true"></i>수정 <b id="gitModNum">2</b></span>
+        <span id="gitChipDel" class="git-chip git-chip-del"><i aria-hidden="true"></i>삭제 <b id="gitDelNum">1</b></span>
+        <span class="git-nav-sep" aria-hidden="true"></span>
+        <span id="gitPos" class="git-pos"></span>
+        <button id="btnGitPrev" type="button" class="button icon-button" aria-label="이전 Git 변경" title="이전 Git 변경"><svg class="icon" aria-hidden="true"><use href="#i-chevron-up"/></svg></button>
+        <button id="btnGitNext" type="button" class="button icon-button" aria-label="다음 Git 변경" title="다음 Git 변경"><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
+      </div>
     </div>
   </div>
   <span id="status" role="status"></span>
@@ -1360,8 +1454,33 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     return lines.find((line) => /^#\s/.test(line))?.slice(2) || metadata.find(([key]) => key === 'title')?.[1] || '';
   }
 
+  function tableToTsv(table) {
+    return [...table.querySelectorAll('tr')]
+      .map((tr) => [...tr.children].map((c) => (c.textContent || '').replace(/\s+/g, ' ').trim().replace(/\t/g, ' ')).join('\t'))
+      .join('\n');
+  }
+
+  function tableToMarkdown(table) {
+    const trs = [...table.querySelectorAll('tr')];
+    if (!trs.length) return '';
+    const esc = (s) => (s || '').replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|');
+    const headCells = [...trs[0].children].map((c) => esc(c.textContent));
+    const lines = [
+      '| ' + headCells.join(' | ') + ' |',
+      '| ' + headCells.map(() => '---').join(' | ') + ' |',
+    ];
+    for (let i = 1; i < trs.length; i++) {
+      const cells = [...trs[i].children].map((c) => esc(c.textContent));
+      while (cells.length < headCells.length) cells.push('');
+      lines.push('| ' + cells.join(' | ') + ' |');
+    }
+    return lines.join('\n');
+  }
+
   function renderTable(lines) {
     const wrapper = element('div', undefined, 'table-wrap');
+    const bar = element('div', undefined, 'table-bar');
+    const scroller = element('div', undefined, 'table-scroll');
     const table = element('table');
     const head = table.createTHead();
     const body = table.createTBody();
@@ -1375,7 +1494,13 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
         row.append(cell);
       }
     });
-    wrapper.append(table);
+    const btnTsv = button('TSV 복사', () => { navigator.clipboard?.writeText(tableToTsv(table)).catch(() => {}); announce('표를 TSV로 복사했습니다.'); }, 'table-btn');
+    btnTsv.title = '스프레드시트용 TSV로 복사';
+    const btnMd = button('Markdown 복사', () => { navigator.clipboard?.writeText(tableToMarkdown(table)).catch(() => {}); announce('표를 Markdown으로 복사했습니다.'); }, 'table-btn');
+    btnMd.title = 'Markdown 표로 복사';
+    bar.append(btnTsv, btnMd);
+    scroller.append(table);
+    wrapper.append(bar, scroller);
     return wrapper;
   }
 
@@ -1619,25 +1744,54 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   }
 
   let gitDiffEnabled = false;
-  function appendGitMarker(el, kind, label) {
+  let gitChangeNodes = [];
+  let gitChangeIndex = -1;
+  function appendGitMarker(el, kind, label, shortLabel = '') {
     if (!el || el.tagName === 'HR' || el.tagName === 'TABLE' || el.tagName === 'IMG') return;
     const mark = document.createElement('span');
     mark.className = `git-marker git-marker-${kind}`;
     mark.setAttribute('aria-hidden', 'true');
     mark.dataset.gitLabel = label;
+    if (shortLabel) mark.dataset.gitShort = shortLabel;
     mark.title = label;
     el.append(mark);
+  }
+  function updateGitNavUi(addCount, modCount, delCount) {
+    const total = addCount + modCount + delCount;
+    const btn = $('btnGitDiff');
+    const legend = $('gitLegend');
+    const label = $('gitDiffLabel');
+    if (label) label.textContent = `Git 변경 ${total}`;
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(gitDiffEnabled));
+      btn.title = gitDiffEnabled ? 'Git HEAD 대비 변경 표시 끄기' : 'Git HEAD 대비 변경 표시 켜기';
+    }
+    if (legend) legend.hidden = !gitDiffEnabled || total === 0;
+    $('gitChipAdd').hidden = addCount === 0;
+    $('gitChipMod').hidden = modCount === 0;
+    $('gitChipDel').hidden = delCount === 0;
+    $('gitAddNum').textContent = String(addCount);
+    $('gitModNum').textContent = String(modCount);
+    $('gitDelNum').textContent = String(delCount);
+    $('gitPos').textContent = gitChangeIndex >= 0 && gitChangeNodes.length ? `${gitChangeIndex + 1}/${gitChangeNodes.length}` : '';
+  }
+  function stepGitChange(delta) {
+    if (!gitDiffEnabled || !gitChangeNodes.length) return;
+    article.querySelector('.git-focus')?.classList.remove('git-focus');
+    gitChangeIndex = gitChangeIndex < 0
+      ? (delta > 0 ? 0 : gitChangeNodes.length - 1)
+      : (gitChangeIndex + delta + gitChangeNodes.length) % gitChangeNodes.length;
+    const target = gitChangeNodes[gitChangeIndex];
+    target.classList.add('git-focus');
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    $('gitPos').textContent = `${gitChangeIndex + 1}/${gitChangeNodes.length}`;
   }
   function applyPreviewGitMarkers() {
     article.classList.toggle('git-off', !gitDiffEnabled);
     article.querySelectorAll('.git-marker').forEach((n) => n.remove());
-    article.querySelectorAll('.git-add, .git-mod, .git-del-after, .git-del-top')
-      .forEach((n) => n.classList.remove('git-add', 'git-mod', 'git-del-after', 'git-del-top'));
-    const btn = $('btnGitDiff');
-    if (btn) {
-      btn.setAttribute('aria-pressed', String(gitDiffEnabled));
-      btn.title = gitDiffEnabled ? 'Git HEAD 대비 변경 표시 끄기' : 'Git HEAD 대비 변경 표시 켜기 (우측 여백)';
-    }
+    article.querySelectorAll('.git-add, .git-mod, .git-del-after, .git-del-top, .git-focus')
+      .forEach((n) => n.classList.remove('git-add', 'git-mod', 'git-del-after', 'git-del-top', 'git-focus'));
+    gitChangeIndex = -1;
     const blocks = [...article.children].filter((el) =>
       !el.matches('.doc-path, .article-meta, .inline-toc, .doc-alert, h1') && el.tagName !== 'HR'
     );
@@ -1646,15 +1800,23 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       [blocks[2], 'add', 'Git 추가됨'],
       [blocks[4], 'mod', 'Git 수정됨'],
     ];
+    let addCount = 0;
+    let modCount = 0;
+    let delCount = 0;
     for (const [el, kind, label] of sample) {
       if (!el) continue;
       el.classList.add(`git-${kind}`);
       appendGitMarker(el, kind, label);
+      if (kind === 'add') addCount++;
+      else modCount++;
     }
     if (blocks[3]) {
       blocks[3].classList.add('git-del-after');
-      appendGitMarker(blocks[3], 'del-after', 'Git 2줄 삭제됨');
+      appendGitMarker(blocks[3], 'del-after', 'Git: HEAD 대비 2줄 삭제됨', '− 2줄 삭제');
+      delCount++;
     }
+    gitChangeNodes = [...article.querySelectorAll(':scope > .git-add, :scope > .git-mod, :scope > .git-del-after, :scope > .git-del-top')];
+    updateGitNavUi(addCount, modCount, delCount);
   }
 
   function jumpTo(heading) {
@@ -1782,8 +1944,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     for (let text = walker.nextNode(); text; text = walker.nextNode()) {
       if (!text.nodeValue.trim()) continue;
       const parent = text.parentElement;
-      if (parent.closest('.diagram svg')) continue;
-      const scroller = parent.closest('pre, .table-wrap');
+      if (parent.closest('.diagram svg, .table-bar')) continue;
+      const scroller = parent.closest('pre, .table-scroll');
       const clip = scroller?.getBoundingClientRect() ?? page;
       const tone = parent.closest('[data-heading]') ? 'title' : scroller?.tagName === 'PRE' ? 'code' : scroller ? 'data' : 'line';
       range.selectNodeContents(text);
@@ -3316,7 +3478,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const row = match.getBoundingClientRect();
     const viewport = reading.getBoundingClientRect();
     if (row.top < viewport.top + 12 || row.bottom > viewport.bottom - 12) reading.scrollTop += row.top - viewport.top - 32;
-    const scroller = match.startContainer.parentElement.closest('pre, .table-wrap');
+    const scroller = match.startContainer.parentElement.closest('pre, .table-scroll');
     if (scroller && scroller.scrollWidth > scroller.clientWidth) {
       const box = scroller.getBoundingClientRect();
       if (row.left < box.left || row.right > box.right) scroller.scrollLeft += row.left - box.left - 12;
@@ -3631,6 +3793,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     gitDiffEnabled = !gitDiffEnabled;
     applyPreviewGitMarkers();
   });
+  $('btnGitPrev').addEventListener('click', () => stepGitChange(-1));
+  $('btnGitNext').addEventListener('click', () => stepGitChange(1));
   $('folderMenu').addEventListener('click', showFolderMenu);
   $('appMenuButton').addEventListener('click', showAppMenu);
   $('settingsClose').addEventListener('click', () => settingsPanel.close());

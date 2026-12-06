@@ -415,7 +415,7 @@ const Editing = (() => {
 
   function editViewerDblclick(e) {
     if (!inlineEditEnabled || visible || inline || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
-        e.target.closest('a,button,input,textarea,select,summary,.sec-tools,.blk-actions,.table-bar,.structured-value-input')) return;
+        e.target.closest('a,button,input,textarea,select,summary,.sec-tools,.blk-actions,.table-bar,.git-marker,.structured-value-input')) return;
     const block = e.target.closest('#docBody > [data-sourcepos]');
     if (!block) return;
     const point = e.clientX || e.clientY ? {x:e.clientX, y:e.clientY} : null;
@@ -1046,7 +1046,7 @@ const Editing = (() => {
         const nodes = [];
         let text = '';
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          if (!node.length || node.parentElement.closest('[hidden], .sec-tools, .blk-actions, .table-bar, .inline-toc')) continue;
+          if (!node.length || node.parentElement.closest('[hidden], .sec-tools, .blk-actions, .table-bar, .git-marker, .inline-toc')) continue;
           nodes.push({ node, start: text.length, end: text.length + node.length });
           text += node.data;
         }

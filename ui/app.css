@@ -496,11 +496,16 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .erd-card svg g.erd-hit > rect:first-of-type,.erd-card svg g.erd-hit > path.basic,.erd-card svg g.erd-hit rect.er.entityBox{stroke:var(--accent)!important;stroke-width:2.5px!important}
 @media (max-width:760px){ .erd-body{grid-template-columns:minmax(0,1fr)} .erd-side{border-left:0;border-top:var(--doc-rule-width) solid var(--doc-border);max-height:280px} }
 
-/* 표 복사 (SPEC §4.6) */
-.table-wrap{position:relative;margin:1.4em 0;border:var(--doc-rule-width) solid var(--doc-border);border-radius:8px;overflow:hidden}
-.table-bar{position:absolute;top:6px;right:6px;z-index:1;display:flex;gap:4px;visibility:hidden}
-.table-wrap:hover .table-bar,.table-wrap:focus-within .table-bar{visibility:visible}
-.table-scroll{overflow-x:auto}
+/* 표 복사 (SPEC §4.6: 표 테두리 바깥 위쪽 우측 플로팅 슬림 바) */
+.table-wrap{position:relative;margin:1.8em 0 1.4em}
+.table-scroll{overflow-x:auto;border:var(--doc-rule-width) solid var(--doc-border);border-radius:8px}
+.table-bar{position:absolute;bottom:calc(100% + 4px);right:0;z-index:2;display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--doc-border-strong);border-radius:7px;background:var(--shell-elev);box-shadow:var(--shadow-sm);opacity:0;transform:translateY(2px);pointer-events:none;transition:opacity .12s ease,transform .12s ease}
+.table-bar::after{content:"";position:absolute;left:0;right:0;top:100%;height:6px}
+.table-wrap:hover .table-bar,.table-wrap:focus-within .table-bar{opacity:1;transform:translateY(0);pointer-events:auto}
+.table-bar .blk-btn{height:24px;min-height:24px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--doc-text-muted);font-size:var(--fs-xs);font-weight:500;line-height:1}
+.table-bar .blk-btn:hover:not(:disabled){border-color:transparent;background:var(--shell-hover);color:var(--doc-text)}
+.table-bar .blk-btn + .blk-btn{position:relative}
+.table-bar .blk-btn + .blk-btn::before{content:"";position:absolute;left:-1px;top:5px;bottom:5px;width:1px;background:var(--doc-border)}
 .doc .table-wrap table{border:0;border-radius:0;margin:0;width:100%;display:table}
 .doc .table-wrap td:not(:has(code)){max-width:300px}
 
@@ -723,17 +728,50 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .ws-hit-prev mark{background:var(--doc-find-match);color:var(--doc-text);border-radius:2px;padding:0 1px}
 .tree-ctx-menu{position:fixed;right:auto;min-width:200px;z-index:60}
 
-/* ---------- P5 Git 변경 여백 표시(우측 여백, P3a 좌측 하이라이트와 색·위치 분리) & 링크 패널 ---------- */
-.git-tools{display:inline-flex;align-items:center;margin-right:4px}
-.git-pill{height:26px;padding:0 10px;font-size:var(--fs-sm);border-color:color-mix(in srgb,var(--git-mod) 45%,transparent);color:var(--git-mod)}
-.git-pill.git-untracked{border-color:color-mix(in srgb,var(--git-add) 50%,transparent);color:var(--git-add)}
-.git-pill[aria-pressed="false"]:not(.git-untracked){border-color:var(--doc-border-strong);color:var(--doc-text-muted)}
+/* ---------- P5 Git 변경 표시(좌측 여백 선·배경·삭제 점선·하단 범례/이동) & 링크 패널 ---------- */
+.git-tools{display:inline-flex;align-items:center;gap:6px;margin-right:4px;min-width:0}
+.git-pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;font-size:var(--fs-xs);font-weight:600;border-color:color-mix(in srgb,var(--git-mod) 45%,transparent);color:var(--git-mod);background:color-mix(in srgb,var(--git-mod) 10%,transparent)}
+.git-pill svg{width:12px;height:12px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:var(--icon-stroke);stroke-linecap:round;stroke-linejoin:round}
+.git-pill.git-untracked{border-color:color-mix(in srgb,var(--git-add) 50%,transparent);color:var(--git-add);background:transparent}
+.git-pill[aria-pressed="false"]:not(.git-untracked){border-color:var(--doc-border-strong);color:var(--doc-text-muted);background:transparent}
+.git-pill[aria-pressed="false"]:not(.git-untracked):hover{color:var(--doc-text);background:var(--shell-hover)}
+.git-legend{display:inline-flex;align-items:center;gap:7px;min-width:0;font-size:var(--fs-xs);color:var(--doc-text-muted)}
+.git-chip{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.git-chip b{font-weight:650;color:var(--doc-text)}
+.git-chip i{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
+.git-chip-add i{background:var(--git-add)}
+.git-chip-mod i{background:var(--git-mod)}
+.git-chip-del i{background:var(--git-del)}
+.git-nav-sep{width:1px;height:12px;background:var(--doc-border-strong)}
+.git-pos{min-width:24px;text-align:center;font-variant-numeric:tabular-nums;color:var(--doc-text-muted)}
+.git-pos:empty{display:none}
+.git-legend .icon-btn{width:24px;height:24px;min-width:24px;min-height:24px;padding:0}
+.git-legend .icon-btn svg{width:14px;height:14px}
 #docBody > .git-add,#docBody > .git-mod,#docBody > .git-del-after,#docBody > .git-del-top{position:relative}
-#docBody > .git-add::after{content:"";position:absolute;right:-18px;top:2px;bottom:2px;width:4px;border-radius:2px;background:var(--git-add);pointer-events:none}
-#docBody > .git-mod::after{content:"";position:absolute;right:-18px;top:2px;bottom:2px;width:4px;border-radius:2px;background:var(--git-mod);pointer-events:none}
-#docBody > .git-del-after::before{content:"";position:absolute;right:-24px;bottom:-4px;width:10px;height:4px;border-radius:2px;background:var(--git-del);pointer-events:none}
-#docBody > .git-del-top::before{content:"";position:absolute;right:-24px;top:-4px;width:10px;height:4px;border-radius:2px;background:var(--git-del);pointer-events:none}
-#docBody.git-off > .git-add::after,#docBody.git-off > .git-mod::after,#docBody.git-off > .git-del-after::before,#docBody.git-off > .git-del-top::before{display:none}
+#docBody.git-off .git-marker{display:none}
+#docBody:not(.git-off) > .git-add{background:color-mix(in srgb,var(--git-add) 5%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--git-add) 5%,transparent);border-radius:4px}
+#docBody:not(.git-off) > .git-mod{background:color-mix(in srgb,var(--git-mod) 5%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--git-mod) 5%,transparent);border-radius:4px}
+#docBody:not(.git-off) > .git-focus{outline:2px solid color-mix(in srgb,var(--git-mod) 55%,transparent);outline-offset:4px;border-radius:4px}
+.git-marker{position:absolute;left:-18px;top:0;bottom:0;width:12px;cursor:default;z-index:2}
+#docBody > :is(.chg-add,.chg-mod) > .git-marker{left:-24px}
+.git-marker::before{content:"";position:absolute;left:4px;top:0;bottom:0;width:3px;border-radius:2px;transition:width .12s ease,left .12s ease}
+.git-marker-add::before{background:var(--git-add)}
+.git-marker-mod::before{background:var(--git-mod)}
+.git-marker:is(.git-marker-add,.git-marker-mod):hover::before{width:4px;left:3.5px}
+.git-marker:is(.git-marker-add,.git-marker-mod)::after{content:attr(data-git-label);position:absolute;left:calc(100% + 4px);top:0;padding:2px 7px;border:1px solid var(--doc-border-strong);border-radius:5px;background:var(--shell-elev);box-shadow:var(--shadow-sm);font:600 var(--fs-xs)/1.4 var(--sans);white-space:nowrap;pointer-events:none;opacity:0;transform:translateX(-3px);transition:opacity .12s ease,transform .12s ease;z-index:6}
+.git-marker-add::after{color:var(--git-add);border-color:color-mix(in srgb,var(--git-add) 35%,var(--doc-border-strong))}
+.git-marker-mod::after{color:var(--git-mod);border-color:color-mix(in srgb,var(--git-mod) 35%,var(--doc-border-strong))}
+.git-marker:is(.git-marker-add,.git-marker-mod):hover::after{opacity:1;transform:translateX(0)}
+.git-marker-del-after,.git-marker-del-top{left:0;right:0;width:auto;height:18px;display:flex;align-items:center;pointer-events:none}
+.git-marker-del-after{top:auto;bottom:-12px}
+.git-marker-del-top{top:-12px;bottom:auto}
+.git-marker:is(.git-marker-del-after,.git-marker-del-top)::before{left:0;right:0;top:50%;bottom:auto;width:auto;height:0;border-top:1px dashed color-mix(in srgb,var(--git-del) 50%,transparent);background:transparent}
+.git-marker:is(.git-marker-del-after,.git-marker-del-top)::after{content:attr(data-git-short);position:relative;margin-inline-start:0;padding:0 7px;border:1px solid color-mix(in srgb,var(--git-del) 35%,transparent);border-radius:999px;background:var(--doc-bg);color:var(--git-del);font:600 var(--fs-xs)/16px var(--sans);white-space:nowrap;pointer-events:auto;cursor:default;transition:background .12s ease,border-color .12s ease}
+.git-marker:is(.git-marker-del-after,.git-marker-del-top):hover::after{background:color-mix(in srgb,var(--git-del) 10%,var(--doc-bg));border-color:color-mix(in srgb,var(--git-del) 60%,transparent)}
+#docBody:not(.git-off) > :has(> .git-marker-add:hover){background:color-mix(in srgb,var(--git-add) 10%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--git-add) 10%,transparent)}
+#docBody:not(.git-off) > :has(> .git-marker-mod:hover){background:color-mix(in srgb,var(--git-mod) 10%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--git-mod) 10%,transparent)}
+#docBody:not(.git-off) > .git-add:not(:has(> .git-marker))::after{content:"";position:absolute;left:-14px;top:2px;bottom:2px;width:3px;border-radius:2px;background:var(--git-add);pointer-events:none}
+#docBody:not(.git-off) > .git-mod:not(:has(> .git-marker))::after{content:"";position:absolute;left:-14px;top:2px;bottom:2px;width:3px;border-radius:2px;background:var(--git-mod);pointer-events:none}
 
 .p5-links-pane{display:flex;flex-direction:column;gap:14px}
 .p5-section{display:flex;flex-direction:column;gap:6px}
@@ -1113,8 +1151,9 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
   }
   html{font-size:10.5pt}
   body{font-size:10.5pt;line-height:1.6}
-  .toolbar,.sidebar,#sourcePane,.right-panel,.right-resize,.outline-rail,.toc-popover,.links-popover,.startup-loading,.banner,.statusbar,#editor,#findBar,dialog,.app-menu,.blk-bar,.table-bar,.sec-tools,.code-more,.erd-side,.erd-dialect,.git-tools{display:none!important}
-  #docBody > .git-add::after,#docBody > .git-mod::after,#docBody > .git-del-after::before,#docBody > .git-del-top::before{display:none!important}
+  .toolbar,.sidebar,#sourcePane,.right-panel,.right-resize,.outline-rail,.toc-popover,.links-popover,.startup-loading,.banner,.statusbar,#editor,#findBar,dialog,.app-menu,.blk-bar,.table-bar,.sec-tools,.code-more,.erd-side,.erd-dialect,.git-tools,.git-marker{display:none!important}
+  #docBody > .git-add,#docBody > .git-mod,#docBody > .git-focus{background:none!important;box-shadow:none!important;outline:none!important}
+  #docBody > .git-add::after,#docBody > .git-mod::after{display:none!important}
   .erd-body{display:block;min-height:auto}
   .code-card.is-folded pre{max-height:none!important;overflow:visible!important}
   .sec-hidden{display:block!important}

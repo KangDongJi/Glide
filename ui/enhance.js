@@ -997,7 +997,7 @@ const Enhance = (() => {
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!node.nodeValue.trim()) continue;
       const parent = node.parentElement;
-      if (parent.closest('[hidden],button,svg,.sec-tools,.blk-bar,.table-bar,details:not([open]) > :not(summary)')) continue;
+      if (parent.closest('[hidden],button,svg,.sec-tools,.blk-bar,.table-bar,.git-marker,details:not([open]) > :not(summary)')) continue;
       const container = parent.closest('pre,.table-scroll');
       const tone = parent.closest('h1,h2,h3,h4,h5,h6') ? 'title' : !container ? 'line' : container.matches('pre') ? 'code' : 'data';
       const clip = container?.getBoundingClientRect() || page;

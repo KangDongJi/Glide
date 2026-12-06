@@ -8,7 +8,9 @@ const P5 = (() => {
   let backlinksState = { rel: '', items: [], indexedDocs: 0 };
   let brokenState = { checked: false, running: false, totalDocs: 0, items: [] };
   let gitState = { available: false, status: 'unavailable', added: [], modified: [], deleted: [] };
-  let gitDiffEnabled = true;
+  let gitDiffEnabled = false;
+  let gitChangeNodes = [];
+  let gitChangeIndex = -1;
   let gitReqSeq = 0;
   let backlinkReqSeq = 0;
 
@@ -248,13 +250,43 @@ const P5 = (() => {
     return gitState;
   }
 
+  function appendGitMarker(el, kind, label, shortLabel = '') {
+    if (!el || el.tagName === 'HR' || el.tagName === 'TABLE' || el.tagName === 'IMG') return;
+    const mark = document.createElement('span');
+    mark.className = `git-marker git-marker-${kind}`;
+    mark.setAttribute('aria-hidden', 'true');
+    mark.dataset.gitLabel = label;
+    if (shortLabel) mark.dataset.gitShort = shortLabel;
+    mark.title = label;
+    el.append(mark);
+  }
+
+  function stepGitChange(delta) {
+    const body = $('#docBody');
+    if (!body || !gitDiffEnabled || !gitChangeNodes.length) return;
+    body.querySelector('.git-focus')?.classList.remove('git-focus');
+    gitChangeIndex = gitChangeIndex < 0
+      ? (delta > 0 ? 0 : gitChangeNodes.length - 1)
+      : (gitChangeIndex + delta + gitChangeNodes.length) % gitChangeNodes.length;
+    const target = gitChangeNodes[gitChangeIndex];
+    target.classList.add('git-focus');
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const pos = $('#gitPos');
+    if (pos) pos.textContent = `${gitChangeIndex + 1}/${gitChangeNodes.length}`;
+  }
+
   function applyGitMarkers() {
     const body = $('#docBody');
     const tools = $('#gitTools');
     const btn = $('#btnGitDiff');
+    const label = $('#gitDiffLabel');
+    const legend = $('#gitLegend');
+    gitChangeNodes = [];
+    gitChangeIndex = -1;
     if (body) {
-      for (const el of body.querySelectorAll('.git-add, .git-mod, .git-del-after, .git-del-top')) {
-        el.classList.remove('git-add', 'git-mod', 'git-del-after', 'git-del-top');
+      body.querySelectorAll('.git-marker').forEach((n) => n.remove());
+      for (const el of body.querySelectorAll('.git-add, .git-mod, .git-del-after, .git-del-top, .git-focus')) {
+        el.classList.remove('git-add', 'git-mod', 'git-del-after', 'git-del-top', 'git-focus');
         delete el.dataset.gitDel;
       }
       body.classList.toggle('git-off', !gitDiffEnabled);
@@ -264,10 +296,12 @@ const P5 = (() => {
     const showUntracked = gitState.available && gitState.status === 'untracked';
     const hasDiff = gitState.available && gitState.status === 'modified';
     if (tools) tools.hidden = !(showUntracked || hasDiff);
+    if (legend) legend.hidden = true;
     if (!btn) return;
 
     if (showUntracked) {
-      btn.textContent = 'Git: 새 파일';
+      if (label) label.textContent = 'Git: 새 파일';
+      else btn.textContent = 'Git: 새 파일';
       btn.classList.add('git-untracked');
       btn.setAttribute('aria-pressed', 'false');
       btn.title = 'Git 추적 안 됨 (새 파일)';
@@ -287,17 +321,27 @@ const P5 = (() => {
     for (const b of blocks) {
       const isMod = modified(b.range);
       const isAdd = !isMod && added(b.range);
-      if (isMod) { b.el.classList.add('git-mod'); modBlocks++; }
-      else if (isAdd) { b.el.classList.add('git-add'); addBlocks++; }
+      if (isMod) {
+        b.el.classList.add('git-mod');
+        appendGitMarker(b.el, 'mod', 'Git 수정됨');
+        modBlocks++;
+      } else if (isAdd) {
+        b.el.classList.add('git-add');
+        appendGitMarker(b.el, 'add', 'Git 추가됨');
+        addBlocks++;
+      }
     }
 
     let delBlocks = 0;
     if (blocks.length > 0) {
       let targetIndex = 0;
       for (const d of gitState.deleted) {
+        const linesLabel = `Git: HEAD 대비 ${d.count}줄 삭제됨`;
+        const shortLabel = `− ${d.count}줄 삭제`;
         if (d.afterLine === 0) {
           blocks[0].el.classList.add('git-del-top');
           blocks[0].el.dataset.gitDel = String(d.count);
+          appendGitMarker(blocks[0].el, 'del-top', linesLabel, shortLabel);
           delBlocks++;
           continue;
         }
@@ -305,17 +349,33 @@ const P5 = (() => {
         const target = blocks[targetIndex];
         target.el.classList.add('git-del-after');
         target.el.dataset.gitDel = String(d.count);
+        appendGitMarker(target.el, 'del-after', linesLabel, shortLabel);
         delBlocks++;
       }
     }
 
-    const parts = [];
-    if (addBlocks > 0) parts.push(`+${addBlocks}`);
-    if (modBlocks > 0) parts.push(`~${modBlocks}`);
-    if (delBlocks > 0) parts.push(`-${delBlocks}`);
-    btn.textContent = `Git ${parts.join(' ') || '변경'}`;
+    const total = addBlocks + modBlocks + delBlocks;
+    gitChangeNodes = [...body.querySelectorAll(':scope > .git-add, :scope > .git-mod, :scope > .git-del-after, :scope > .git-del-top')];
+    const pillText = total > 0 ? `Git 변경 ${total}` : 'Git 변경';
+    if (label) label.textContent = pillText;
+    else btn.textContent = pillText;
     btn.setAttribute('aria-pressed', String(gitDiffEnabled));
-    btn.title = 'Git HEAD 대비 변경 여백 표시 토글 (우측 여백)';
+    btn.title = gitDiffEnabled ? 'Git HEAD 대비 변경 표시 끄기' : 'Git HEAD 대비 변경 표시 켜기';
+    if (legend) legend.hidden = !gitDiffEnabled || total === 0;
+    const chipAdd = $('#gitChipAdd');
+    const chipMod = $('#gitChipMod');
+    const chipDel = $('#gitChipDel');
+    if (chipAdd) chipAdd.hidden = addBlocks === 0;
+    if (chipMod) chipMod.hidden = modBlocks === 0;
+    if (chipDel) chipDel.hidden = delBlocks === 0;
+    const addNum = $('#gitAddNum');
+    const modNum = $('#gitModNum');
+    const delNum = $('#gitDelNum');
+    if (addNum) addNum.textContent = String(addBlocks);
+    if (modNum) modNum.textContent = String(modBlocks);
+    if (delNum) delNum.textContent = String(delBlocks);
+    const pos = $('#gitPos');
+    if (pos) pos.textContent = '';
   }
 
   /* ---------- 4. 단일 HTML 내보내기 (SPEC §10 P5 ④) ---------- */
@@ -372,16 +432,16 @@ const P5 = (() => {
     // 대화형 UI·편집/하이라이트 전용 요소와 속성 제거
     bodyClone
       .querySelectorAll(
-        '.sec-tools, .blk-actions, .table-bar, .code-more, .erd-side, .erd-dialect, .anchor, button, script, iframe, object, embed',
+        '.sec-tools, .blk-actions, .table-bar, .git-marker, .code-more, .erd-side, .erd-dialect, .anchor, button, script, iframe, object, embed',
       )
       .forEach((n) => n.remove());
 
     bodyClone.querySelectorAll('.is-folded').forEach((n) => n.classList.remove('is-folded'));
     bodyClone.querySelectorAll('.sec-hidden').forEach((n) => n.classList.remove('sec-hidden'));
     bodyClone
-      .querySelectorAll('.chg-add, .chg-mod, .chg-focus, .git-add, .git-mod, .git-del-after, .git-del-top, .heading-arrived')
+      .querySelectorAll('.chg-add, .chg-mod, .chg-focus, .git-add, .git-mod, .git-del-after, .git-del-top, .git-focus, .heading-arrived')
       .forEach((n) => {
-        n.classList.remove('chg-add', 'chg-mod', 'chg-focus', 'git-add', 'git-mod', 'git-del-after', 'git-del-top', 'heading-arrived');
+        n.classList.remove('chg-add', 'chg-mod', 'chg-focus', 'git-add', 'git-mod', 'git-del-after', 'git-del-top', 'git-focus', 'heading-arrived');
         delete n.dataset.gitDel;
       });
 
@@ -498,6 +558,8 @@ const P5 = (() => {
       gitDiffEnabled = !gitDiffEnabled;
       applyGitMarkers();
     });
+    $('#btnGitPrev')?.addEventListener('click', () => stepGitChange(-1));
+    $('#btnGitNext')?.addEventListener('click', () => stepGitChange(1));
     await listen('workspace://links-updated', () => onLinksUpdated());
     renderBacklinks();
     renderBrokenLinks();
