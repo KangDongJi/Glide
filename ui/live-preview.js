@@ -7,8 +7,8 @@ const LivePreview = (() => {
   if (param === '0' || param === '1') localStorage.setItem(KEY, param);
 
   let session = null;
-  /** 기본으로 켠다(§3.3). 설정에서 끄면 localStorage에 '0'을 두고 고정폭 원문 편집과 블록 편집을 쓴다. */
-  function enabled() { return session ?? localStorage.getItem(KEY) !== '0'; }
+  /** 저장된 값이 없으면 원문 편집과 블록 편집을 쓴다(§3.3). */
+  function enabled() { return session ?? localStorage.getItem(KEY) === '1'; }
   /** 자체 시험처럼 이번 실행에서만 끄거나 켤 때 쓴다. 저장된 설정은 바꾸지 않는다. */
   function setSession(on) {
     session = on;
