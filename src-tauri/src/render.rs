@@ -34,6 +34,19 @@ fn options() -> Options<'static> {
 }
 
 pub fn render(markdown: &str) -> Rendered {
+    render_timed(markdown).0
+}
+
+/// 렌더링 단계별 소요 시간(ms). 외부 변경 지연 계측에 쓴다 (SPEC §10 P04 ③).
+#[derive(Clone, Copy, Default)]
+pub struct RenderTimes {
+    pub parse_ms: f64,
+    pub format_ms: f64,
+    pub sanitize_ms: f64,
+}
+
+pub fn render_timed(markdown: &str) -> (Rendered, RenderTimes) {
+    let t0 = std::time::Instant::now();
     let arena = Arena::new();
     let opts = options();
     let root = parse_document(&arena, markdown, &opts);
@@ -45,13 +58,21 @@ pub fn render(markdown: &str) -> Rendered {
         }
     }
 
+    let t1 = std::time::Instant::now();
     let mut html = String::new();
     format_html(root, &opts, &mut html).expect("HTML 출력은 String에 쓰므로 실패하지 않음");
-    Rendered {
-        html: sanitize(&html),
-        frontmatter: frontmatter.map(crate::frontmatter::parse),
-        line_count: markdown.lines().count(),
-    }
+    let t2 = std::time::Instant::now();
+    let html = sanitize(&html);
+    let t3 = std::time::Instant::now();
+    let ms = |a: std::time::Instant, b: std::time::Instant| (b - a).as_secs_f64() * 1000.0;
+    (
+        Rendered {
+            html,
+            frontmatter: frontmatter.map(crate::frontmatter::parse),
+            line_count: markdown.lines().count(),
+        },
+        RenderTimes { parse_ms: ms(t0, t1), format_ms: ms(t1, t2), sanitize_ms: ms(t2, t3) },
+    )
 }
 
 /// 저장 요청의 위치에 실제로 렌더링되는 작업 항목이 있는지 확인한다 (SPEC §14.2).
