@@ -10,6 +10,7 @@
 
 - macOS `main`(`f46da4c` 이후, 작업 기준 `fdd2bc6`)에서 P07 ⑩이 `widthBefore=0`으로 실패하던 원인은 앱 회귀가 아니라 시험 전제였다. 미니맵 표시 설정(`mdv.minimap`)은 WebKit `localStorage`에 기기별로 저장돼 `MDV_SELFTEST_DATA`로 격리되지 않는다. 사용자 앱이나 P04 `p3a-core` 시험이 남긴 `off` 값 때문에 우측 패널이 접힌 채로 너비를 쟀다. 경위는 [변경 이력](history/CHANGELOG.md)에 있다.
 - 수정 후 macOS 디버그 빌드에서 Rust 시험 101개 통과·1개 제외, P02 14/14, P07 10/10을 확인했다. P07은 실패 상태(`mdv.minimap=off`)를 그대로 둔 채 실행했다. 보고서에서 `minimapWasEnabled=false`, 너비 `128→144px`, 재시작 복원 `144px`, 시험 후 `minimapRestored='off'`를 확인했고, 시험 뒤 저장소 값도 `off`로 돌아왔다.
+- `main`의 Glide 표시 이름 전환(`17af75b`)을 병합한 뒤 `Glide.app` 디버그 번들을 다시 빌드해 P07을 재실행했다. 같은 `off` 상태에서 10/10(`128→144px`, 재시작 복원 `144px`, `minimapRestored='off'`)이었다.
 - 남은 항목: P04 `p3a-core`가 미니맵을 끈 채 끝나는 문제는 이번 범위에서 고치지 않았다. Windows에서는 재시험하지 않았다.
 
 ### 본문 글꼴 선택 상자 검증 (2026-12-06, `design/doc-font-select`)
