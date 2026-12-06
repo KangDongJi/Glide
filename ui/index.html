@@ -101,9 +101,10 @@
     <button id="btnBack" class="icon-btn" title="뒤로 (Alt+←)" aria-label="뒤로" disabled><svg aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
     <button id="btnForward" class="icon-btn" title="앞으로 (Alt+→)" aria-label="앞으로" disabled><svg aria-hidden="true"><use href="#i-chevron"/></svg></button>
     </div>
-    <button type="button" id="btnWorkspaceSearch" class="search-launcher" data-shortcut="K" title="파일, 문서 검색" aria-label="파일, 문서 검색" aria-expanded="false" aria-controls="workspaceSearchDialog">
-      <svg aria-hidden="true"><use href="#i-search"/></svg><span>파일, 문서 검색</span><kbd id="workspaceSearchShortcut" aria-hidden="true"></kbd>
-    </button>
+    <div id="tabZone" class="tab-zone" data-tauri-drag-region hidden>
+      <div id="docTabs" class="doc-tabs" role="tablist" aria-label="열린 문서"></div>
+      <button type="button" id="openTabsButton" class="icon-btn" aria-label="열린 탭 목록" aria-haspopup="menu" aria-controls="openTabsMenu" aria-expanded="false" title="열린 탭 목록"><svg aria-hidden="true"><use href="#i-chevron"/></svg></button>
+    </div>
     <span class="spacer toolbar-drag" data-tauri-drag-region></span>
     <button id="btnSync" class="icon-btn" data-shortcut="⇧Y" aria-pressed="true" title="스크롤 연동" aria-label="스크롤 연동" hidden><svg aria-hidden="true"><use href="#i-link"/></svg></button>
     <div class="mode-tools" id="modeTools" role="group" aria-label="보기 모드" hidden>
@@ -135,9 +136,9 @@
           <button type="button" id="workspaceToggleHidden" class="app-menu-item" role="menuitem" tabindex="-1"><span>숨김 폴더 표시</span><kbd class="app-menu-kbd"></kbd></button>
         </div>
       </div>
-      <div class="side-files">
-        <span>파일</span>
-        <button id="btnNewDoc" class="icon-btn icon-sm" title="새 문서" aria-label="새 문서" disabled><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+      <div class="sidebar-actions">
+        <button type="button" id="btnNewDoc" class="sidebar-action" title="작업 폴더에 새 문서 만들기" disabled><svg aria-hidden="true"><use href="#i-plus"/></svg><span>새로 만들기</span></button>
+        <button type="button" id="btnWorkspaceSearch" class="sidebar-action" data-shortcut="K" title="파일, 문서 검색" aria-label="파일, 문서 검색" aria-expanded="false" aria-controls="workspaceSearchDialog"><svg aria-hidden="true"><use href="#i-search"/></svg><span>검색</span><kbd id="workspaceSearchShortcut" aria-hidden="true"></kbd></button>
       </div>
       <div id="openQueueBox" class="open-queue" hidden>
         <div class="open-queue-head">
@@ -154,22 +155,28 @@
       </div>
       <div class="panel-resize side-resize" id="sideResize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="파일 트리 너비" aria-description="드래그 또는 방향키로 너비 조절" aria-valuemin="160" aria-valuemax="340" aria-valuenow="264"></div>
     </aside>
-    <div id="tabZone" class="tab-zone" hidden>
-      <div id="docTabs" class="doc-tabs" role="tablist" aria-label="열린 문서"></div>
-      <button type="button" id="openTabsButton" class="icon-btn" aria-label="열린 탭 목록" aria-haspopup="menu" aria-controls="openTabsMenu" aria-expanded="false" title="열린 탭 목록"><svg aria-hidden="true"><use href="#i-chevron"/></svg></button>
-    </div>
-    <form id="findBar" hidden role="search" aria-label="문서에서 찾기">
-      <label class="search-field"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="findText" type="search" aria-label="문서 내 검색어" placeholder="문서에서 찾기" autocomplete="off" spellcheck="false"></label>
-      <button type="button" id="findClear" class="search-clear" aria-label="문서 내 검색어 지우기" hidden>지우기</button>
-      <div class="find-options" role="group" aria-label="문서 내 검색 옵션">
-        <button type="button" class="find-option" data-find-option="caseSensitive" aria-label="대소문자 구분" title="대소문자 구분" aria-pressed="false">Aa</button>
-        <button type="button" class="find-option" data-find-option="wholeWord" aria-label="단어 전체 일치" title="단어 전체 일치" aria-pressed="false">ab</button>
-        <button type="button" class="find-option" data-find-option="regexp" aria-label="정규식 검색" title="정규식 검색" aria-pressed="false">.*</button>
+    <form id="findBar" hidden role="search" aria-label="문서에서 찾기 및 바꾸기">
+      <button type="button" id="findReplaceToggle" class="icon-btn find-replace-toggle" aria-label="바꾸기 열기" aria-expanded="false" aria-controls="findReplaceRow" title="바꾸기 열기/닫기"><svg aria-hidden="true"><use href="#i-chevron"/></svg></button>
+      <div class="find-search-row">
+        <label class="search-field"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="findText" type="search" aria-label="문서 내 검색어" placeholder="문서에서 찾기" autocomplete="off" spellcheck="false"></label>
+        <button type="button" id="findClear" class="search-clear" aria-label="문서 내 검색어 지우기" hidden>지우기</button>
+        <div class="find-options" role="group" aria-label="문서 내 검색 옵션">
+          <button type="button" class="find-option" data-find-option="caseSensitive" aria-label="대소문자 구분" title="대소문자 구분" aria-pressed="false">Aa</button>
+          <button type="button" class="find-option" data-find-option="wholeWord" aria-label="단어 전체 일치" title="단어 전체 일치" aria-pressed="false">ab</button>
+          <button type="button" class="find-option" data-find-option="regexp" aria-label="정규식 검색" title="정규식 검색" aria-pressed="false">.*</button>
+        </div>
       </div>
-      <span id="findCount" role="status"></span>
-      <button type="button" id="findPrev" class="icon-btn" aria-label="이전 결과" title="이전 결과 (Shift+Enter)"><svg aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
-      <button type="submit" id="findNext" class="icon-btn" aria-label="다음 결과" title="다음 결과 (Enter)"><svg aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
-      <button type="button" id="findClose" class="icon-btn" aria-label="문서 내 찾기 닫기" title="닫기 (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+      <div class="find-status">
+        <span id="findCount" role="status"></span>
+        <button type="button" id="findPrev" class="icon-btn" aria-label="이전 결과" title="이전 결과 (Shift+Enter)"><svg aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
+        <button type="submit" id="findNext" class="icon-btn" aria-label="다음 결과" title="다음 결과 (Enter)"><svg aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
+      </div>
+      <button type="button" id="findClose" class="icon-btn find-close" aria-label="문서 내 찾기 닫기" title="닫기 (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+      <div id="findReplaceRow" class="find-replace-row" hidden>
+        <input type="text" id="replaceText" class="find-replace-input" aria-label="바꿀 내용" placeholder="바꿀 내용" autocomplete="off" spellcheck="false">
+        <button type="button" id="replaceOne" class="find-replace-btn" title="현재 항목 바꾸기 (Enter)" disabled>바꾸기</button>
+        <button type="button" id="replaceAll" class="find-replace-btn" title="모두 바꾸기" disabled>모두</button>
+      </div>
     </form>
     <div id="sourcePane" hidden>
       <div id="sourceDocInfo"></div>

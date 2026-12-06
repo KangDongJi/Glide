@@ -429,20 +429,23 @@ const DocTree = (() => {
     const layout = document.getElementById('layout');
     const sidebar = $('#sidebar');
     const sideMax = parseFloat(getComputedStyle(layout).getPropertyValue('--side-max'));
-    const maxWidth = () => Math.max(160, Math.min(sideMax, parseFloat(getComputedStyle(layout).getPropertyValue('--side-limit')) || sideMax));
+    const minWidth = () => typeof sideMinWidth === 'function' ? sideMinWidth() : 160;
+    const maxWidth = () => Math.max(minWidth(), Math.min(sideMax, parseFloat(getComputedStyle(layout).getPropertyValue('--side-limit')) || sideMax));
     const setWidth = (width, persist) => {
-      const css = `${Math.round(Math.min(maxWidth(), Math.max(160, width)))}px`;
+      const css = `${Math.round(Math.min(maxWidth(), Math.max(minWidth(), width)))}px`;
       layout.style.setProperty('--side-w', css);
       if (!persist) return;
       try { localStorage.setItem('mdv.sideWidth', css); } catch {}
       P4.saveSession({ sideWidth: css });
     };
     handle.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
       e.preventDefault();
-      setWidth(sidebar.offsetWidth + (e.key === 'ArrowRight' ? 16 : -16), true);
+      const target = e.key === 'Home' ? minWidth() : e.key === 'End' ? maxWidth() : sidebar.offsetWidth + (e.key === 'ArrowRight' ? 16 : -16);
+      setWidth(target, true);
     });
     const resizeObserver = new ResizeObserver(() => {
+      handle.setAttribute('aria-valuemin', String(minWidth()));
       handle.setAttribute('aria-valuenow', String(sidebar.offsetWidth));
       handle.setAttribute('aria-valuemax', String(maxWidth()));
     });

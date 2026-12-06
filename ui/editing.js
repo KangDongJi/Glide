@@ -976,6 +976,72 @@ const Editing = (() => {
     const count = $('#findCount');
     const prev = $('#findPrev');
     const next = $('#findNext');
+    const replaceToggle = $('#findReplaceToggle');
+    const replaceRow = $('#findReplaceRow');
+    const replaceInput = $('#replaceText');
+    const replaceOne = $('#replaceOne');
+    const replaceAll = $('#replaceAll');
+    function setReplaceVisible(open) {
+      replaceRow.hidden = !open;
+      replaceToggle.setAttribute('aria-expanded', String(open));
+      replaceToggle.setAttribute('aria-label', open ? '바꾸기 닫기' : '바꾸기 열기');
+    }
+    function updateReplaceButtons() {
+      const d = state.doc;
+      const locked = !d || !!d.textInfo?.readOnly || state.missing;
+      const disabled = locked || !input.value || !matches.length;
+      replaceOne.disabled = disabled;
+      replaceAll.disabled = disabled;
+      const reason = !d ? '' : d.textInfo?.readOnly ? '읽기 전용 문서에서는 바꿀 수 없습니다' : state.missing ? '파일이 없어 바꿀 수 없습니다' : '';
+      replaceOne.title = reason || '현재 항목 바꾸기 (Enter)';
+      replaceAll.title = reason || '모두 바꾸기';
+    }
+    function formatReplacement(matched, replacement) {
+      if (!options.regexp) return replacement;
+      try {
+        return matched.replace(new RegExp(input.value, options.caseSensitive ? 'u' : 'iu'), replacement);
+      } catch {
+        return replacement;
+      }
+    }
+    async function applyReplacement(all) {
+      const d = state.doc;
+      const query = input.value;
+      if (!d || !query || d.textInfo?.readOnly || state.missing || !matches.length) return;
+      await exclusive(async () => {
+        if (state.doc !== d || d.textInfo?.readOnly || state.missing) return;
+        closeInline(false);
+        if (d.taskToggle) await d.taskToggle;
+        await Editor.load();
+        if (state.doc !== d || d.textInfo?.readOnly || state.missing) return;
+        if (!mounted) { Editor.setValue(d.text, d.editorState); mounted = true; }
+        const text = value(d);
+        let sourceMatches;
+        if (inEditor && visible) {
+          sourceMatches = matches;
+        } else {
+          let res;
+          try { res = FindPattern.search({ ...options, query, texts: [text] }); }
+          catch { return; }
+          if (!res.matches?.length) return;
+          sourceMatches = res.matches.map(([, start, end]) => [start, end]);
+        }
+        if (!sourceMatches.length) return;
+        const replacement = replaceInput.value;
+        let edits;
+        if (all) {
+          edits = sourceMatches.map(([from, to]) => ({ from, to, insert: formatReplacement(text.slice(from, to), replacement) }));
+        } else {
+          const targetIdx = Math.max(0, Math.min(index, sourceMatches.length - 1));
+          const [from, to] = sourceMatches[targetIdx];
+          edits = [{ from, to, insert: formatReplacement(text.slice(from, to), replacement) }];
+        }
+        Editor.replaceRanges(edits);
+        if (!visible) await ensurePreview(d);
+        setStatus(all ? `${edits.length}곳을 바꿨습니다` : '1곳을 바꿨습니다');
+        search(true);
+      });
+    }
     function stopSearch(terminate = false) {
       clearTimeout(deadline);
       deadline = null;
@@ -997,6 +1063,7 @@ const Editing = (() => {
       index = -1;
       limited = false;
       prev.disabled = next.disabled = true;
+      updateReplaceButtons();
     }
     function updateCount(message, { error = false, invalid = false, detail = message } = {}) {
       count.textContent = message;
@@ -1016,7 +1083,7 @@ const Editing = (() => {
       }
       returnFocus = null;
     };
-    function showFind(target) {
+    function showFind(target, withReplace = false) {
       P4.closeWorkspaceSearch();
       const targetInBar = bar.contains(target);
       const nextInEditor = (visible && ($('#editor').contains(target) || !$('#content').getClientRects().length));
@@ -1030,8 +1097,15 @@ const Editing = (() => {
         returnFocus = target instanceof HTMLElement ? target : returnFocus;
         search();
       }
-      input.focus({ preventScroll: true });
-      input.select();
+      if (withReplace) setReplaceVisible(true);
+      updateReplaceButtons();
+      if (withReplace && input.value) {
+        replaceInput.focus({ preventScroll: true });
+        replaceInput.select();
+      } else {
+        input.focus({ preventScroll: true });
+        input.select();
+      }
     }
     findInDocument = () => {
       if (!state.doc) return;
@@ -1123,6 +1197,7 @@ const Editing = (() => {
           highlights.set('mdv-find', all);
         }
         prev.disabled = next.disabled = false;
+        updateReplaceButtons();
         step(1, reveal);
       }
       if (!options.regexp) { showResult(FindPattern.search(request)); return; }
@@ -1151,8 +1226,15 @@ const Editing = (() => {
           !openMenu && $('#tocPane').hidden && $('#linksPane').hidden) {
         e.preventDefault(); e.stopPropagation(); closeFind();
       }
-      if (!mod(e) || e.shiftKey || e.key.toLowerCase() !== 'f' || !state.doc) return;
-      e.preventDefault(); e.stopPropagation(); showFind(e.target);
+      if (!mod(e) || e.shiftKey || !state.doc) return;
+      const key = e.key.toLowerCase();
+      if (key === 'f' && e.altKey) {
+        e.preventDefault(); e.stopPropagation(); showFind(e.target, true);
+      } else if (key === 'h' && !e.altKey && state.platform !== 'macos') {
+        e.preventDefault(); e.stopPropagation(); showFind(e.target, true);
+      } else if (key === 'f' && !e.altKey) {
+        e.preventDefault(); e.stopPropagation(); showFind(e.target, false);
+      }
     },true);
     for (const button of bar.querySelectorAll('[data-find-option]')) {
       button.onclick = () => {
@@ -1170,6 +1252,20 @@ const Editing = (() => {
     };
     $('#findClear').onclick = () => { input.value = ''; search(); input.focus(); };
     $('#findClose').onclick = () => closeFind();
+    replaceToggle.onclick = () => {
+      const open = replaceRow.hidden;
+      setReplaceVisible(open);
+      updateReplaceButtons();
+      if (open) { replaceInput.focus({ preventScroll: true }); replaceInput.select(); }
+    };
+    replaceOne.onclick = () => { void applyReplacement(false); };
+    replaceAll.onclick = () => { void applyReplacement(true); };
+    replaceInput.onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        void applyReplacement(mod(e));
+      }
+    };
   }
   return {init,adopt,refresh,toggle,changeMode,toggleSplit,setSplitRequested,isSplitRequested:()=>splitRequested,save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,ensurePreview,closeInline,editProperty,updateModeButtons,syncAvailability,viewAnchor,isEditing:()=>visible || !!inline,isInlineEditEnabled:()=>inlineEditEnabled,setInlineEditEnabled,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>setSync(!sync,true),setSync,isSync:()=>sync};
 })();

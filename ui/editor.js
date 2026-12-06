@@ -230,6 +230,16 @@ const Editor = (() => {
       silentChange = false;
     }
   }
+  function replaceRanges(changes) {
+    if (!Array.isArray(changes) || !changes.length) return;
+    if (view) {
+      view.dispatch({changes, userEvent: 'input.replace'});
+    } else if (area) {
+      const sorted = changes.slice().sort((a, b) => b.from - a.from);
+      for (const c of sorted) area.setRangeText(c.insert, c.from, c.to, 'preserve');
+      fallbackChange();
+    }
+  }
   function getCursorLine() {
     if (view) return view.state.doc.lineAt(view.state.selection.main.head).number;
     return (area?.value.slice(0, area.selectionStart).split('\n').length ?? 1);
@@ -298,7 +308,7 @@ const Editor = (() => {
     applyProperty, openBlock, refreshLive,
     editTableCell: (line, row, col) => { if (view) LivePreview.editTableCell(view, line, row, col); },
     snapshotText:(saved, fallback) => saved?.state?.doc.toString() ?? saved?.text ?? fallback, insertAtCursor, bookmark, forget:m => pending.delete(m), valid:m => pending.has(m),
-    getTopLine, getCursorLine, revealLine, replaceValue, scrollElement, visitSourceLines, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
+    getTopLine, getCursorLine, revealLine, replaceValue, replaceRanges, scrollElement, visitSourceLines, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
     select:(a,b) => {
       if (view) {
         view.dispatch({ selection:{anchor:a,head:b}, effects:api.EditorView.scrollIntoView(a,{y:'nearest'}) });

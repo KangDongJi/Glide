@@ -780,8 +780,23 @@ function closeAppWindow() {
   T.window.getCurrentWindow().close().catch((error) => setStatus(errText(error)));
 }
 
+function sideMinWidth() {
+  const forward = $('#btnForward');
+  const nav = $('.toolbar-nav');
+  if (forward && nav && forward.getClientRects().length) {
+    const pad = parseFloat(getComputedStyle(nav).paddingInlineEnd) || 9;
+    return Math.max(160, Math.ceil(forward.getBoundingClientRect().right + pad));
+  }
+  const macInset = state.platform === 'macos' && !document.documentElement.classList.contains('macos-fullscreen') ? 77 : 0;
+  return Math.max(160, 152 + macInset);
+}
+
 function syncToolbarLayout() {
-  const width = $('#layout').classList.contains('compact-side') ? 0 : $('#sidebar').offsetWidth;
+  const layout = $('#layout');
+  const minSide = sideMinWidth();
+  const pref = parseFloat(layout.style.getPropertyValue('--side-w'));
+  if (Number.isFinite(pref) && pref < minSide) layout.style.setProperty('--side-w', `${minSide}px`);
+  const width = layout.classList.contains('compact-side') ? 0 : $('#sidebar').offsetWidth;
   const macInset = state.platform === 'macos' && !document.documentElement.classList.contains('macos-fullscreen')
     ? (innerWidth <= 600 ? 82 : 77)
     : 0;
@@ -789,11 +804,6 @@ function syncToolbarLayout() {
   const toolbar = $('.toolbar');
   toolbar.style.setProperty('--nav-width', navWidth + 'px');
   toolbar.classList.toggle('compact-search', toolbar.clientWidth - navWidth <= 700);
-  toolbar.classList.toggle('icon-search', toolbar.clientWidth - navWidth <= 400);
-  const half = Math.min(520, innerWidth - 16) / 2;
-  const trigger = $('#btnWorkspaceSearch').getBoundingClientRect();
-  const center = Math.min(innerWidth - half - 8, Math.max(half + 8, trigger.left + half));
-  $('#workspaceSearchDialog').style.setProperty('--search-center', `${center}px`);
 }
 
 function initWindowControls() {
@@ -1394,7 +1404,6 @@ function errText(err) { return err && err.message ? err.message : String(err); }
   });
   const toolbarObserver = new ResizeObserver(syncToolbarLayout);
   toolbarObserver.observe($('#sidebar'));
-  toolbarObserver.observe($('#btnWorkspaceSearch'));
   toolbarObserver.observe($('#layout'));
   let savedTheme = 'system';
   try { savedTheme = localStorage.getItem('mdv.theme') || 'system'; } catch {}

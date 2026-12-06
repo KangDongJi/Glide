@@ -121,8 +121,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .outline { border-color: var(--line); }
 .windowbar { grid-area: windowbar; min-height: 44px; display: grid; grid-template-columns: var(--nav-column) minmax(0, 1fr); background: var(--shell); border-bottom: 1px solid var(--line); }
 .topbar { container-type: inline-size; min-width: 0; }
-.topbar-row { --search-width: 248px; display: grid; grid-template-columns: minmax(0, var(--search-width)) minmax(0, 1fr) max-content; align-items: center; gap: 8px; height: 100%; padding-inline-start: 12px; }
-.topbar-actions { grid-column: -2 / -1; display: flex; align-items: center; align-self: stretch; justify-self: end; gap: 8px; }
+.topbar-row { display: flex; align-items: center; gap: 6px; height: 100%; padding-inline-start: 6px; min-width: 0; }
+.topbar-actions { flex: 0 0 auto; margin-inline-start: auto; display: flex; align-items: center; align-self: stretch; gap: 8px; }
 .navigation-strip { display: flex; align-items: center; gap: 2px; padding: 0 9px; }
 .window-controls { align-self: stretch; display: flex; align-items: center; flex: 0 0 auto; margin-left: 3px; color: var(--muted); }
 .window-control { display: grid; place-items: center; width: 41px; height: 100%; }
@@ -130,14 +130,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .window-close:hover { background: var(--selected); color: var(--ink); }
 .window-control .icon { width: 13px; height: 13px; stroke-width: 1.5; }
 .history, .tools { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
-.search-launcher { justify-content: flex-start; min-width: 0; min-height: 29px; padding-inline: 9px; background: var(--nav); color: var(--body); font-size: 13px; }
-.search-launcher .icon { width: 15px; height: 15px; color: var(--muted); }
-.search-launcher span { overflow: hidden; text-overflow: ellipsis; }
-.search-launcher kbd { margin-inline-start: auto; border: 0; padding: 0; background: transparent; font: 11px/1.4 var(--sans); }
 .tab-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; transform: translateY(1px); }
-.tab-zone { grid-row: 1; display: flex; align-items: center; gap: 3px; min-width: 0; min-height: 42px; padding: 2px 10px; background: var(--shell); border-bottom: 1px solid var(--hairline); }
-.doc-tabs { display: flex; flex: 1 1 auto; align-items: center; gap: 3px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px; }
-.doc-tab { height: 34px; flex: 0 1 auto; min-width: 90px; max-width: 208px; display: flex; align-items: center; border-radius: 5px; transition: background .12s; }
+.tab-zone { flex: 1 1 auto; display: flex; align-items: center; gap: 3px; min-width: 0; height: 100%; padding: 0; background: transparent; border-bottom: 0; }
+.doc-tabs { display: flex; flex: 0 1 auto; align-items: center; gap: 3px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px; }
+.doc-tab { height: 32px; flex: 0 1 auto; min-width: 90px; max-width: 208px; display: flex; align-items: center; border-radius: 6px; transition: background .12s; }
 .doc-tab:hover, .doc-tab:focus-within { background: var(--nav); }
 .doc-tab:has([aria-selected="true"]) { background: var(--selected); }
 /* 탭이 하나뿐이면 선택 음영을 빼고 굵은 이름만 둔다. */
@@ -164,7 +160,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 /* 문서 모드: 둥근 홈 안에서 선택 칸이 떠 있는 세그먼트 전환 */
 .mode-control { display: flex; align-items: center; gap: 2px; margin-inline-start: 4px; padding: 3px; border-radius: 10px; background: var(--seg-track); }
 .mode-control .mode-choice { width: 34px; height: 27px; min-height: 27px; border-radius: 7px; background: transparent; color: var(--muted); }
-.windowbar .button:hover:not(:disabled), .windowbar .button[aria-expanded="true"]:not(.sidebar-toggle) { background: var(--selected); color: var(--ink); }
+.windowbar .button:not(.tab-close):hover:not(:disabled), .windowbar .button[aria-expanded="true"]:not(.sidebar-toggle) { background: var(--selected); color: var(--ink); }
 .windowbar .mode-control .mode-choice:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
 .windowbar .mode-control .mode-choice[aria-pressed="true"], .windowbar .mode-control .mode-choice[aria-pressed="true"]:hover { background: var(--seg-thumb); color: var(--ink); box-shadow: var(--seg-thumb-shadow); }
 kbd { font: 11px/1.45 var(--mono); color: var(--muted); background: var(--shell); border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; white-space: nowrap; }
@@ -176,13 +172,22 @@ kbd { font: 11px/1.45 var(--mono); color: var(--muted); background: var(--shell)
 .workspace { display: flex; align-items: center; min-height: 46px; padding: 0 10px; }
 .workspace .button { display: flex; width: 100%; justify-content: flex-start; padding-inline: 6px; font-weight: 650; }
 .workspace-name { flex: 1; overflow: hidden; text-overflow: ellipsis; text-align: left; }
-.file-head { display: flex; align-items: center; justify-content: space-between; min-height: 42px; padding: 0 10px 0 16px; color: var(--muted); font-size: 12px; font-weight: 650; }
+.sidebar-actions { display: flex; flex-direction: column; gap: 2px; padding: 2px 8px 8px; margin-bottom: 6px; border-bottom: 1px solid var(--hairline); }
+.sidebar-action { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--body); }
+.sidebar-action:hover:not(:disabled) { background: var(--selected); color: var(--ink); }
+.sidebar-action-ico { display: grid; place-items: center; width: 18px; height: 18px; flex: 0 0 18px; color: var(--muted); }
+.sidebar-action-ico .icon { width: 15px; height: 15px; }
+.sidebar-action:hover:not(:disabled) .sidebar-action-ico { color: var(--ink); }
+.sidebar-action span { line-height: 1; padding-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-action kbd { margin-inline-start: auto; border: 0; padding: 0; background: transparent; font: 11px/1.4 var(--sans); color: var(--muted); }
+@container (max-width: 190px) {
+  .sidebar-action kbd { display: none; }
+}
 .sidebar-footer { flex: none; margin-top: auto; padding: 6px 8px; border-top: 1px solid var(--hairline); }
 .sidebar-settings { display: flex; justify-content: flex-start; width: 100%; min-height: 32px; padding-inline: 8px; font-size: 13px; color: var(--body); }
 .sidebar-settings:hover:not(:disabled) { background: var(--selected); color: var(--ink); }
 .sidebar-settings .icon { width: 15px; height: 15px; color: var(--muted); }
 .sidebar-settings kbd { margin-inline-start: auto; border: 0; padding: 0; background: transparent; font: 11px/1.4 var(--sans); color: var(--muted); }
-.file-head .icon-button { width: 28px; min-height: 28px; }
 input::placeholder { color: var(--muted); opacity: 1; }
 .tree { flex: 1; min-height: 0; overflow: auto; padding: 0 7px 12px; }
 .tree-group { list-style: none; padding: 0; margin: 0; }
@@ -224,8 +229,10 @@ input::placeholder { color: var(--muted); opacity: 1; }
 }
 .left-grip { inset-inline-end: -5px; }
 .navigator-grip { inset-inline-start: -5px; }
-.stage { grid-column: 1; min-height: 0; min-width: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
+.stage { position: relative; grid-column: 1; min-height: 0; min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+.search-backdrop { position: fixed; inset: 0; z-index: 7; background: color-mix(in srgb, var(--ink) 18%, transparent); backdrop-filter: blur(1.5px); }
 .find-bar { position: fixed; z-index: 8; display: grid; grid-template-columns: minmax(0, 1fr) auto; width: min(520px, calc(100vw - 16px)); background: var(--paper); border-radius: 12px; box-shadow: var(--shadow); }
+#workspaceSearch { width: min(560px, calc(100vw - 24px)); border: 1px solid var(--line); }
 .find-search-row, .find-controls, .find-field, .find-workspace, .find-status { display: flex; align-items: center; min-width: 0; }
 .find-search-row { grid-column: 1 / -2; grid-row: 1; gap: 4px; padding: 4px 4px 0 18px; }
 .find-close { grid-column: -2 / -1; grid-row: 1; align-self: center; margin: 4px 12px 0 0; }
@@ -260,23 +267,31 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .find-result-excerpt { grid-column: 1 / -1; }
 .find-result mark { border-radius: 2px; background: var(--accent-soft); color: var(--ink); font-weight: 650; }
 .find-results .links-detail { margin: 7px 10px; }
-.find-bar.inline-find { position: static; z-index: auto; grid-row: 2; grid-template-columns: minmax(0, 1fr) auto auto; width: auto; align-items: center; gap: 0 4px; min-height: 40px; padding-inline: 8px; background: var(--shell); border-bottom: 1px solid var(--hairline); border-radius: 0; box-shadow: none; }
-.inline-find .find-search-row { grid-column: 1; padding: 0 3px 0 5px; }
-.inline-find .find-field { gap: 7px; }
-.inline-find .find-field .icon { width: 16px; height: 16px; }
-.inline-find .find-field input { min-height: 38px; font-size: 14px; }
+.find-bar.inline-find { position: absolute; top: 10px; right: calc(var(--map-width) + var(--outline-width) + 14px); z-index: 6; grid-template-columns: auto minmax(0, 1fr) auto auto; width: min(444px, calc(100% - var(--map-width) - var(--outline-width) - 24px)); align-items: center; gap: 0 3px; min-height: 38px; padding: 3px 6px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+.find-replace-toggle { grid-column: 1; grid-row: 1; width: 24px; flex-basis: 24px; min-height: 28px; color: var(--muted); }
+.find-replace-toggle .icon { width: 13px; height: 13px; transform: rotate(-90deg); transition: transform .12s ease; }
+.find-replace-toggle[aria-expanded="true"] .icon { transform: rotate(0deg); }
+.inline-find .find-search-row { grid-column: 2; padding: 0 2px 0 0; }
+.inline-find .find-field { gap: 6px; }
+.inline-find .find-field .icon { width: 15px; height: 15px; }
+.inline-find .find-field input { min-height: 30px; font-size: 13px; }
 .find-options { display: flex; flex: none; gap: 1px; }
-.find-options .find-option { min-height: 25px; width: 26px; padding: 0; font: 12px var(--mono); color: var(--muted); }
+.find-options .find-option { min-height: 24px; width: 25px; padding: 0; font: 11.5px var(--mono); color: var(--muted); }
 .find-options .find-option[aria-pressed="true"] { background: var(--selected); color: var(--ink); }
 .find-option[data-find-option="wholeWord"] { text-decoration: underline; text-underline-offset: 2px; }
-.inline-find .find-status { grid-column: 2; grid-row: 1; min-height: 0; padding: 0; border: 0; }
-.inline-find .find-count { min-width: 43px; text-align: center; white-space: nowrap; }
-.inline-find .icon-button { width: 26px; flex-basis: 26px; }
-.inline-find .find-close { margin: 0; }
+.inline-find .find-status { grid-column: 3; grid-row: 1; min-height: 0; padding: 0; border: 0; }
+.inline-find .find-count { min-width: 38px; text-align: center; white-space: nowrap; }
+.inline-find .icon-button { width: 25px; flex-basis: 25px; min-height: 26px; }
+.inline-find .find-close { grid-column: 4; margin: 0; }
+.find-replace-row { grid-column: 2 / -1; grid-row: 2; display: flex; align-items: center; gap: 4px; margin-top: 3px; padding-top: 4px; border-top: 1px solid var(--hairline); min-width: 0; }
+.find-replace-input { flex: 1; min-width: 0; height: 28px; padding: 0 7px; border: 1px solid var(--hairline); border-radius: 6px; background: var(--nav); color: var(--ink); font: 13px/1.3 var(--sans); }
+.find-replace-input:focus { outline: none; border-color: var(--accent); background: var(--paper); }
+.find-replace-btn { flex: none; height: 28px; min-height: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--body); background: transparent; white-space: nowrap; }
+.find-replace-btn:hover:not(:disabled) { background: var(--nav); color: var(--ink); }
 ::highlight(mdv-find) { background-color: #f8e5a2; color: #231b09; }
 ::highlight(mdv-find-current) { background-color: #ffcc6b; color: #231b09; }
 .stage:has(.inline-find:not([hidden])) #source::selection { background: #ffcc6b; color: #231b09; }
-.document-surface { grid-row: 3; min-height: 0; min-width: 0; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
+.document-surface { grid-row: 1; min-height: 0; min-width: 0; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
 .stage.split .document-surface { grid-template-columns: minmax(0, var(--edit)) 9px minmax(0, 1fr); }
 .document-surface.source-map { grid-template-columns: minmax(0, 1fr) var(--map-width); }
 .source-map .document-nav { height: 100%; }
@@ -284,7 +299,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .source-map textarea { scrollbar-width: none; }
 .source-map textarea::-webkit-scrollbar { width: 0; }
 .reading-pane { min-width: 0; min-height: 0; display: grid; }
-.reading { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--map-width) + var(--outline-width)); align-items: start; overflow: auto; scrollbar-gutter: stable; min-width: 0; min-height: 0; }
+.reading { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--map-width) + var(--outline-width)); align-items: start; overflow: auto; scrollbar-gutter: stable; min-width: 0; min-height: 0; background: var(--paper); }
 .reading.has-minimap { scrollbar-width: none; scrollbar-gutter: auto; }
 .reading.has-minimap::-webkit-scrollbar { display: none; }
 .reading-content { grid-column: 1; min-width: 0; }
@@ -696,13 +711,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 .confirm-dialog .confirm-discard:hover { background: color-mix(in srgb, var(--danger) 9%, var(--paper)); }
 @container (max-width: 700px) {
   .window-control { width: 33px; }
-  .topbar-row { --search-width: 180px; }
-  .search-launcher kbd { display: none; }
-}
-@container (max-width: 400px) {
-  .topbar-row { grid-template-columns: max-content minmax(0, 1fr) max-content; }
-  .search-launcher { justify-content: center; width: 30px; padding: 0; }
-  .search-launcher span { display: none; }
 }
 @media (max-width: 960px) {
   .article { --doc-gutter: 16px; }
@@ -791,9 +799,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
  </div>
  <div class="topbar">
  <div class="topbar-row">
-  <button type="button" class="button search-launcher" id="workspaceSearchButton" aria-label="파일, 문서 검색" aria-controls="workspaceSearch" aria-expanded="false">
-    <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>파일, 문서 검색</span><kbd id="workspaceSearchShortcut" aria-hidden="true"></kbd>
-  </button>
+  <div class="tab-zone" id="tabZone" hidden>
+    <div class="doc-tabs" id="documentTabs" role="tablist" aria-label="열린 문서 탭"></div>
+    <button type="button" class="button icon-button open-tabs-button" id="openTabsButton" aria-label="열린 탭 목록" aria-haspopup="menu" aria-controls="openTabsMenu" aria-expanded="false" title="열린 탭 목록" hidden><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+  </div>
   <div class="topbar-actions">
   <div class="tools">
     <div class="mode-control" id="modeControl" role="group" aria-label="문서 모드" hidden>
@@ -816,9 +825,9 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   <div class="workspace">
     <button type="button" class="button" id="folderMenu" aria-expanded="false" aria-label="작업 폴더 메뉴"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span id="folderName" class="workspace-name">payments-docs</span><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
   </div>
-  <div class="file-head">
-    <span>파일</span>
-    <button type="button" class="button icon-button" id="newFile" aria-label="작업 폴더에 새 문서" title="새 문서"><svg class="icon" aria-hidden="true"><use href="#i-add"/></svg></button>
+  <div class="sidebar-actions">
+    <button type="button" class="button sidebar-action" id="newFile" title="작업 폴더에 새 문서 만들기"><i class="sidebar-action-ico" aria-hidden="true"><svg class="icon"><use href="#i-add"/></svg></i><span>새로 만들기</span></button>
+    <button type="button" class="button sidebar-action" id="workspaceSearchButton" aria-label="파일, 문서 검색" aria-controls="workspaceSearch" aria-expanded="false"><i class="sidebar-action-ico" aria-hidden="true"><svg class="icon"><use href="#i-search"/></svg></i><span>검색</span><kbd id="workspaceSearchShortcut" aria-hidden="true"></kbd></button>
   </div>
   <nav id="tree" class="tree" aria-label="작업 폴더 파일"></nav>
   <div class="sidebar-footer">
@@ -830,10 +839,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 </aside>
 <main id="layout" class="layout">
   <div id="stage" class="stage">
-    <div class="tab-zone" id="tabZone" hidden>
-      <div class="doc-tabs" id="documentTabs" role="tablist" aria-label="열린 문서 탭"></div>
-      <button type="button" class="button icon-button open-tabs-button" id="openTabsButton" aria-label="열린 탭 목록" aria-haspopup="menu" aria-controls="openTabsMenu" aria-expanded="false" title="열린 탭 목록" hidden><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
-    </div>
+    <div id="searchBackdrop" class="search-backdrop" aria-hidden="true" hidden></div>
     <div id="workspaceSearch" class="find-bar" role="search" aria-label="작업 폴더 검색" hidden>
       <div class="find-search-row">
         <label class="find-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="workspaceSearchInput" aria-label="작업 폴더 검색어" placeholder="파일명 또는 문서 내용" autocomplete="off" spellcheck="false"></label>
@@ -846,7 +852,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       <button type="button" class="button icon-button find-close" id="workspaceSearchClose" aria-label="작업 폴더 검색 닫기" title="닫기 (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
       <div id="workspaceSearchResults" class="find-results" role="region" aria-label="검색 결과" hidden></div>
     </div>
-    <div id="findBar" class="find-bar inline-find" role="search" aria-label="문서에서 찾기" hidden>
+    <div id="findBar" class="find-bar inline-find" role="search" aria-label="문서에서 찾기 및 바꾸기" hidden>
+      <button type="button" class="button icon-button find-replace-toggle" id="findReplaceToggle" aria-label="바꾸기 열기" aria-expanded="false" aria-controls="findReplaceRow" title="바꾸기 열기/닫기"><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
       <div class="find-search-row">
         <label class="find-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="findInput" aria-label="문서 내 검색어" placeholder="문서에서 찾기" autocomplete="off" spellcheck="false"></label>
         <button type="button" class="button find-clear" id="findClear" aria-label="문서 내 검색어 지우기" hidden>지우기</button>
@@ -862,6 +869,11 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
         <button type="button" class="button icon-button" id="findNext" aria-label="다음 결과" title="다음 결과 (Enter)"><svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
       </div>
       <button type="button" class="button icon-button find-close" id="findClose" aria-label="문서 내 찾기 닫기" title="닫기 (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      <div id="findReplaceRow" class="find-replace-row" hidden>
+        <input type="text" id="replaceInput" class="find-replace-input" aria-label="바꿀 내용" placeholder="바꿀 내용" autocomplete="off" spellcheck="false">
+        <button type="button" class="button find-replace-btn" id="replaceOne" title="현재 항목 바꾸기 (Enter)" disabled>바꾸기</button>
+        <button type="button" class="button find-replace-btn" id="replaceAll" title="모두 바꾸기" disabled>모두</button>
+      </div>
     </div>
     <div id="documentSurface" class="document-surface">
       <section id="editor" class="editor" hidden>
@@ -2270,8 +2282,9 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       return;
     }
     if (node === workspaceSearch) {
-      left = box.left;
-      top = $('windowBar').getBoundingClientRect().bottom + 8;
+      left = Math.round((innerWidth - node.offsetWidth) / 2);
+      const maxTop = Math.max(68, innerHeight - Math.max(node.offsetHeight, 360) - 24);
+      top = Math.round(clamp(innerHeight * 0.2, 68, maxTop));
     }
     node.style.left = clamp(left, 8, innerWidth - node.offsetWidth - 8) + 'px';
     node.style.top = clamp(top, 8, innerHeight - node.offsetHeight - 8) + 'px';
@@ -3215,6 +3228,16 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     renderDiagrams();
   }
 
+  function leftMinWidth() {
+    const forward = $('forward');
+    const strip = document.querySelector('.navigation-strip');
+    if (forward && strip && forward.getClientRects().length) {
+      const pad = parseFloat(getComputedStyle(strip).paddingInlineEnd) || 9;
+      return Math.max(limits.left.min, Math.ceil(forward.getBoundingClientRect().right + pad));
+    }
+    return limits.left.min;
+  }
+
   function layoutWidths() {
     const width = document.body.clientWidth;
     const gutter = parseFloat(getComputedStyle(article).getPropertyValue('--doc-gutter'));
@@ -3224,9 +3247,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const readingBudget = 480 + gutter * 2 + 12;
     const panelRoom = width - readingBudget;
     const wantsMap = state.file && state.mapOn;
-    const share = panelRoom - limits.left.min;
+    const minLeft = leftMinWidth();
+    const share = panelRoom - minLeft;
     const reserve = wantsMap && share >= limits.navigator.min ? limits.navigator.min : 0;
-    const leftWithin = (room) => state.leftOn && room >= limits.left.min ? Math.min(state.left, limits.left.max, room) : 0;
+    const leftWithin = (room) => state.leftOn && room >= minLeft ? Math.max(minLeft, Math.min(state.left, limits.left.max, room)) : 0;
     const leftWithMap = leftWithin(panelRoom - reserve);
     const navigatorMax = Math.min(limits.navigator.max, panelRoom - leftWithMap);
     const readingMap = wantsMap && navigatorMax >= limits.navigator.min ? Math.min(state.navigator, navigatorMax) : 0;
@@ -3234,6 +3258,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const left = readingMap ? leftWithMap : leftWithin(panelRoom - readingOutline);
     return {
       left,
+      leftMin: minLeft,
       navigator: readingMap,
       outlineWidth: readingOutline,
       leftMax: Math.min(limits.left.max, panelRoom - readingMap - readingOutline),
@@ -3244,7 +3269,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   function applyLayout(keepAnchor = true) {
     const anchor = keepAnchor ? readingAnchor() : null;
     layoutSizing = layoutWidths();
-    const { left, navigator, outlineWidth, leftMax, navigatorMax } = layoutSizing;
+    const { left, leftMin, navigator, outlineWidth, leftMax, navigatorMax } = layoutSizing;
     leftVisible = left > 0;
     document.body.style.setProperty('--left', left + 'px');
     layout.style.setProperty('--map-width', navigator + 'px');
@@ -3253,7 +3278,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const sourceOnly = editing && !split;
     layout.style.setProperty('--outline-width', (sourceOnly ? 0 : outlineWidth) + 'px');
     stage.style.setProperty('--edit', state.split + '%');
-    if (leftMax >= limits.left.min) sidebarOverlayOpen = false;
+    if (leftMax >= leftMin) sidebarOverlayOpen = false;
     const treeVisible = leftVisible || sidebarOverlayOpen;
     const sidebar = $('sidebar');
     sidebar.hidden = !treeVisible;
@@ -3274,9 +3299,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     $('outlineTrigger').hidden = sourceOnly || !outlineWidth;
     $('mapOutlineTrigger').hidden = sourceOnly || !navigator || currentHeadings.length <= 1;
     if (activePopup === $('outlinePopup') && !popupAnchor?.getClientRects().length) closePopup();
+    $('leftGrip').setAttribute('aria-valuemin', String(leftMin));
     $('leftGrip').setAttribute('aria-valuenow', String(left));
     $('leftGrip').hidden = sidebarOverlayOpen;
-    $('leftGrip').setAttribute('aria-valuemax', String(Math.max(limits.left.min, leftMax)));
+    $('leftGrip').setAttribute('aria-valuemax', String(Math.max(leftMin, leftMax)));
     $('navigatorGrip').setAttribute('aria-valuenow', String(navigator));
     $('navigatorGrip').setAttribute('aria-valuemax', String(Math.max(limits.navigator.min, navigatorMax)));
     $('editGrip').setAttribute('aria-valuenow', String(state.split));
@@ -3303,11 +3329,12 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 
   function bindSeparator(id, key, direction) {
     const handle = $(id);
-    const { min, max } = limits[key];
-    const bounds = () => key === 'split' ? max : Math.max(min, layoutSizing[key + 'Max']);
+    const { max } = limits[key];
+    const minValue = () => key === 'left' ? leftMinWidth() : limits[key].min;
+    const bounds = () => key === 'split' ? max : Math.max(minValue(), layoutSizing[key + 'Max']);
     const current = () => key === 'split' ? state.split : layoutSizing[key];
     const change = (value) => {
-      state[key] = clamp(Math.round(value), min, bounds());
+      state[key] = clamp(Math.round(value), minValue(), bounds());
       applyLayout();
     };
     let drag = null;
@@ -3338,7 +3365,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) handle.addEventListener(type, finish);
     handle.addEventListener('keydown', (event) => {
       const step = key === 'split' ? 4 : 16;
-      const values = { ArrowLeft: current() - step * direction, ArrowRight: current() + step * direction, Home: min, End: bounds() };
+      const values = { ArrowLeft: current() - step * direction, ArrowRight: current() + step * direction, Home: minValue(), End: bounds() };
       if (!Object.hasOwn(values, event.key)) return;
       event.preventDefault();
       change(values[event.key]);
@@ -3353,6 +3380,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     closeDocumentFind(false);
     if (workspaceSearch.hidden) {
       workspaceSearchReturnFocus = findBar.contains(origin) || origin === document.body ? workspaceSearchButton : origin;
+      $('searchBackdrop').hidden = false;
       workspaceSearch.hidden = false;
       workspaceSearchButton.setAttribute('aria-expanded', 'true');
     }
@@ -3363,6 +3391,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 
   function closeWorkspaceSearch(restoreFocus = true) {
     if (workspaceSearch.hidden) return;
+    $('searchBackdrop').hidden = true;
     workspaceSearch.hidden = true;
     workspaceSearchButton.setAttribute('aria-expanded', 'false');
     if (restoreFocus) {
@@ -3372,7 +3401,86 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     workspaceSearchReturnFocus = null;
   }
 
-  function openDocumentFind() {
+  function setReplaceVisible(open) {
+    const row = $('findReplaceRow');
+    const toggle = $('findReplaceToggle');
+    row.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-label', open ? '바꾸기 닫기' : '바꾸기 열기');
+  }
+
+  function updateReplaceButtons() {
+    const disabled = !state.file || !findInput.value || !findMatches.length;
+    $('replaceOne').disabled = disabled;
+    $('replaceAll').disabled = disabled;
+  }
+
+  function formatReplacement(matchedText, replacement) {
+    if (!documentFindOptions.regexp) return replacement;
+    try {
+      const flags = documentFindOptions.caseSensitive ? 'u' : 'iu';
+      return matchedText.replace(new RegExp(findInput.value, flags), replacement);
+    } catch {
+      return replacement;
+    }
+  }
+
+  function applyDraftReplacement(nextDraft, statusMsg, keepIndex = findIndex) {
+    state.draft = nextDraft;
+    source.value = nextDraft;
+    state.editStatus = '';
+    const tab = currentTab();
+    if (tab) {
+      tab.draft = nextDraft;
+      tab.editStatus = '';
+    }
+    renderDocument(readingAnchor());
+    renderToolbar();
+    findIndex = keepIndex;
+    refreshDocumentFind(true, false);
+    if (statusMsg) announce(statusMsg);
+  }
+
+  function replaceCurrentMatch() {
+    const query = findInput.value;
+    if (!state.file || !query) return;
+    const replacement = $('replaceInput').value;
+    let start, end;
+    if (state.mode === 'edit' && findIndex >= 0 && Array.isArray(findMatches[findIndex])) {
+      [start, end] = findMatches[findIndex];
+    } else {
+      let res;
+      try { res = FindPattern.search({ texts: [state.draft], query, ...documentFindOptions }); }
+      catch { return; }
+      if (!res.matches?.length) return;
+      const idx = clamp(findIndex, 0, res.matches.length - 1);
+      [, start, end] = res.matches[idx];
+    }
+    const matched = state.draft.slice(start, end);
+    const nextText = formatReplacement(matched, replacement);
+    const nextDraft = state.draft.slice(0, start) + nextText + state.draft.slice(end);
+    applyDraftReplacement(nextDraft, '1곳을 바꿨습니다.', Math.max(0, findIndex));
+  }
+
+  function replaceAllMatches() {
+    const query = findInput.value;
+    if (!state.file || !query) return;
+    const replacement = $('replaceInput').value;
+    let res;
+    try { res = FindPattern.search({ texts: [state.draft], query, ...documentFindOptions }); }
+    catch { return; }
+    if (!res.matches?.length) return;
+    let out = '';
+    let last = 0;
+    for (const [, start, end] of res.matches) {
+      out += state.draft.slice(last, start) + formatReplacement(state.draft.slice(start, end), replacement);
+      last = end;
+    }
+    out += state.draft.slice(last);
+    applyDraftReplacement(out, `${res.matches.length}곳을 바꿨습니다.`, 0);
+  }
+
+  function openDocumentFind(withReplace = false) {
     if (!state.file) return;
     closePopup();
     closeSidebarOverlay();
@@ -3383,8 +3491,14 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       findBar.hidden = false;
       refreshDocumentFind(true, true);
     }
-    findInput.focus({ preventScroll: true });
-    findInput.select();
+    if (withReplace) setReplaceVisible(true);
+    if (withReplace && findInput.value) {
+      $('replaceInput').focus({ preventScroll: true });
+      $('replaceInput').select();
+    } else {
+      findInput.focus({ preventScroll: true });
+      findInput.select();
+    }
   }
 
   function closeDocumentFind(restoreFocus = true) {
@@ -3466,6 +3580,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
         window.CSS.highlights.set('mdv-find', highlights);
       }
       showFindMatch(reveal);
+      updateReplaceButtons();
       if (invalid || message) $('findCount').textContent = message ?? '잘못된 정규식';
       else if (limited) $('findCount').textContent += '+';
     };
@@ -3932,11 +4047,28 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   $('findPrevious').addEventListener('click', () => moveFind(-1));
   $('findNext').addEventListener('click', () => moveFind(1));
   $('findClose').addEventListener('click', () => closeDocumentFind());
+  $('findReplaceToggle').addEventListener('click', () => {
+    const next = $('findReplaceRow').hidden;
+    setReplaceVisible(next);
+    if (next) {
+      $('replaceInput').focus({ preventScroll: true });
+      $('replaceInput').select();
+    }
+  });
+  $('replaceOne').addEventListener('click', replaceCurrentMatch);
+  $('replaceAll').addEventListener('click', replaceAllMatches);
+  $('replaceInput').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      if (event.ctrlKey || event.metaKey) replaceAllMatches();
+      else replaceCurrentMatch();
+    }
+  });
   $('emptyFile').addEventListener('click', openWorkspaceSearch);
   $('emptyFolder').addEventListener('click', () => openPicker('folder'));
   $('sidebarBackdrop').addEventListener('click', () => closeSidebarOverlay(true));
   $('sidebarToggle').addEventListener('click', () => {
-    if (layoutWidths().leftMax < limits.left.min) {
+    if (layoutWidths().leftMax < leftMinWidth()) {
       if (sidebarOverlayOpen) closeSidebarOverlay(true);
       else {
         closePopup();
@@ -4227,12 +4359,14 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     }
     if (document.querySelector('dialog[open]') || !(event.ctrlKey || event.metaKey)) return;
     const key = event.key.toLowerCase();
-    if (key === 'k' || key === 'f' || key === 'o' || key === 's' || key === 'e') {
+    if (key === 'k' || key === 'f' || key === 'h' || key === 'o' || key === 's' || key === 'e') {
       event.preventDefault();
       closePopup();
       if (key === 's') saveFile();
       else if (key === 'e') setMode(state.mode === 'read' ? 'edit' : 'read');
-      else if (key === 'f' && !event.shiftKey) openDocumentFind();
+      else if (key === 'h' && !event.shiftKey) openDocumentFind(true);
+      else if (key === 'f' && event.altKey) openDocumentFind(true);
+      else if (key === 'f' && !event.shiftKey) openDocumentFind(false);
       else if (key === 'o' && event.shiftKey) openPicker('folder');
       else openWorkspaceSearch();
     }
