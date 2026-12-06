@@ -8,6 +8,9 @@ use percent_encoding::percent_decode_str;
 use tauri::http::{header, Method, Request, Response, StatusCode};
 use tauri::{AppHandle, Manager, Runtime};
 
+/// 로컬 이미지 최대 크기 (50MB). 비정상 대용량 파일로 인한 메모리 폭주를 방지한다.
+const MAX_LOCAL_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
+
 /// 블로킹 함수: 원격 이미지는 네트워크를 쓰므로 비동기 프로토콜 등록에서 별도 스레드로 부른다.
 pub fn handle<R: Runtime>(app: &AppHandle<R>, req: Request<Vec<u8>>) -> Response<Vec<u8>> {
     if req.method() != Method::GET {
@@ -42,6 +45,12 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, req: Request<Vec<u8>>) -> Response
     let Some(mime) = image_mime(&path) else {
         return deny(StatusCode::FORBIDDEN);
     };
+    let Ok(meta) = std::fs::metadata(&path) else {
+        return deny(StatusCode::NOT_FOUND);
+    };
+    if meta.len() > MAX_LOCAL_IMAGE_BYTES {
+        return deny(StatusCode::PAYLOAD_TOO_LARGE);
+    }
     match std::fs::read(&path) {
         Ok(bytes) => Response::builder()
             .status(StatusCode::OK)

@@ -746,6 +746,7 @@ where
     out
 }
 
+#[cfg(test)]
 fn build_standalone_html_core<F>(
     root: &Path,
     doc_path: &Path,
@@ -753,6 +754,22 @@ fn build_standalone_html_core<F>(
     title: &str,
     body_html: &str,
     has_math: bool,
+    load_asset: F,
+) -> Result<PreparedHtml, CmdError>
+where
+    F: FnMut(&str) -> Option<Vec<u8>>,
+{
+    build_standalone_html_with_katex(root, doc_path, grant, title, body_html, has_math, None, load_asset)
+}
+
+fn build_standalone_html_with_katex<F>(
+    root: &Path,
+    doc_path: &Path,
+    grant: &str,
+    title: &str,
+    body_html: &str,
+    has_math: bool,
+    cached_katex: Option<&str>,
     mut load_asset: F,
 ) -> Result<PreparedHtml, CmdError>
 where
@@ -765,13 +782,19 @@ where
     let (clean_body, embedded_images, skipped_images) =
         sanitize_and_inline_body(body_html, root, doc_dir, grant);
 
-    let katex_style = if has_math {
-        load_asset("vendor/katex/katex.min.css")
-            .and_then(|b| String::from_utf8(b).ok())
-            .map(|css| inline_katex_css(&css, |fname| load_asset(&format!("vendor/katex/fonts/{fname}"))))
-            .unwrap_or_default()
+    let owned_katex;
+    let katex_style: &str = if has_math {
+        if let Some(css) = cached_katex {
+            css
+        } else {
+            owned_katex = load_asset("vendor/katex/katex.min.css")
+                .and_then(|b| String::from_utf8(b).ok())
+                .map(|css| inline_katex_css(&css, |fname| load_asset(&format!("vendor/katex/fonts/{fname}"))))
+                .unwrap_or_default();
+            &owned_katex
+        }
     } else {
-        String::new()
+        ""
     };
 
     let safe_title = escape_html_text(if title.trim().is_empty() { "Glide" } else { title.trim() });
@@ -838,12 +861,34 @@ pub async fn prepare_export_html(
 
     let app2 = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        build_standalone_html_core(&root, &doc_path, &grant, &title, &body_html, has_math, |asset_path| {
+        let load_asset = |asset_path: &str| {
             app2.asset_resolver()
                 .get(asset_path.to_string())
                 .or_else(|| app2.asset_resolver().get(format!("/{asset_path}")))
                 .map(|a| a.bytes)
-        })
+        };
+        let cached_katex = if has_math {
+            static KATEX_CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            let css = KATEX_CACHE.get_or_init(|| {
+                load_asset("vendor/katex/katex.min.css")
+                    .and_then(|b| String::from_utf8(b).ok())
+                    .map(|css| inline_katex_css(&css, |fname| load_asset(&format!("vendor/katex/fonts/{fname}"))))
+                    .unwrap_or_default()
+            });
+            Some(css.as_str())
+        } else {
+            None
+        };
+        build_standalone_html_with_katex(
+            &root,
+            &doc_path,
+            &grant,
+            &title,
+            &body_html,
+            has_math,
+            cached_katex,
+            load_asset,
+        )
     })
     .await
     .map_err(|e| CmdError::new("IoError", e.to_string()))?
@@ -883,32 +928,34 @@ pub async fn export_file(
         "html" => ("html", "HTML 문서"),
         _ => return Err(CmdError::new("InvalidInput", "지원하지 않는 내보내기 형식입니다")),
     };
-    let bytes = decode_base64(&data_base64)?;
-    if ext == "png" {
-        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-            return Err(CmdError::new("InvalidInput", "PNG 형식이 아닙니다"));
-        }
-    } else if ext == "svg" {
-        let text = std::str::from_utf8(&bytes).map_err(|_| CmdError::new("InvalidInput", "SVG는 UTF-8이어야 합니다"))?;
-        let trimmed = text.trim_start();
-        if !(trimmed.starts_with("<svg") || trimmed.starts_with("<?xml")) {
-            return Err(CmdError::new("InvalidInput", "SVG 형식이 아닙니다"));
-        }
-    } else if ext == "html" {
-        let text = std::str::from_utf8(&bytes).map_err(|_| CmdError::new("InvalidInput", "HTML은 UTF-8이어야 합니다"))?;
-        let trimmed = text.trim_start();
-        if !(starts_with_ascii_ci(trimmed, "<!doctype html") || starts_with_ascii_ci(trimmed, "<html")) {
-            return Err(CmdError::new("InvalidInput", "HTML 형식이 아닙니다"));
-        }
-        if contains_ascii_ci(trimmed, "<script")
-            || contains_ascii_ci(trimmed, "mdlocal:")
-            || contains_ascii_ci(trimmed, "mdlocal.localhost")
-        {
-            return Err(CmdError::new("InvalidInput", "허용되지 않는 요소가 포함된 HTML입니다"));
-        }
-    }
     let file_name = sanitize_suggested_name(&suggested_name, ext);
     tauri::async_runtime::spawn_blocking(move || {
+        // Base64 디코딩과 형식 검증을 블로킹 풀에서 수행하고, 대화상자를 열기 전에 원본 Base64 문자열을 해제한다.
+        let bytes = decode_base64(&data_base64)?;
+        drop(data_base64);
+        if ext == "png" {
+            if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                return Err(CmdError::new("InvalidInput", "PNG 형식이 아닙니다"));
+            }
+        } else if ext == "svg" {
+            let text = std::str::from_utf8(&bytes).map_err(|_| CmdError::new("InvalidInput", "SVG는 UTF-8이어야 합니다"))?;
+            let trimmed = text.trim_start();
+            if !(trimmed.starts_with("<svg") || trimmed.starts_with("<?xml")) {
+                return Err(CmdError::new("InvalidInput", "SVG 형식이 아닙니다"));
+            }
+        } else if ext == "html" {
+            let text = std::str::from_utf8(&bytes).map_err(|_| CmdError::new("InvalidInput", "HTML은 UTF-8이어야 합니다"))?;
+            let trimmed = text.trim_start();
+            if !(starts_with_ascii_ci(trimmed, "<!doctype html") || starts_with_ascii_ci(trimmed, "<html")) {
+                return Err(CmdError::new("InvalidInput", "HTML 형식이 아닙니다"));
+            }
+            if contains_ascii_ci(trimmed, "<script")
+                || contains_ascii_ci(trimmed, "mdlocal:")
+                || contains_ascii_ci(trimmed, "mdlocal.localhost")
+            {
+                return Err(CmdError::new("InvalidInput", "허용되지 않는 요소가 포함된 HTML입니다"));
+            }
+        }
         let dest = app
             .dialog()
             .file()

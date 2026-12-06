@@ -45,11 +45,33 @@ const SelfTest = (() => {
       const cmLoaded = Editor.isCM();
       const inputSamples = [];
       if (cmLoaded) {
-        for (let i = 0; i < 10; i++) {
-          const s0 = performance.now();
-          Editor.insertAtCursor('a', 0);
-          await new Promise((r) => requestAnimationFrame(() => r()));
-          inputSamples.push(Math.round((performance.now() - s0) * 100) / 100);
+        const foreground = () => !document.hidden && (state.platform !== 'macos' || document.hasFocus());
+        let focusLost = false;
+        const reportFocusLoss = () => {
+          if (focusLost || foreground()) return;
+          focusLost = true;
+          void invoke('debug_report', {report:{phase:'p04-perf-background'}});
+        };
+        window.addEventListener('blur', reportFocusLoss);
+        document.addEventListener('visibilitychange', reportFocusLoss);
+        try {
+          while (inputSamples.length < 10) {
+            if (!foreground()) {
+              reportFocusLoss();
+              await new Promise(resolve => setTimeout(resolve, 100));
+              continue;
+            }
+            focusLost = false;
+            const s0 = performance.now();
+            Editor.insertAtCursor('a', 0);
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            if (!focusLost && foreground()) {
+              inputSamples.push(Math.round((performance.now() - s0) * 100) / 100);
+            }
+          }
+        } finally {
+          window.removeEventListener('blur', reportFocusLoss);
+          document.removeEventListener('visibilitychange', reportFocusLoss);
         }
       }
       // 원래 내용 유지(dirty 해제) 후 읽기 모드로 복귀해 외부 변경 시험에 지장 없도록 함
@@ -929,9 +951,9 @@ const SelfTest = (() => {
       readMs: ms(r.gateAt, r.readDoneAt),
       readAttempts: r.readAttempts ?? null,
       byteLen: r.byteLen ?? null,
-      timelineMs: ms(r.readDoneAt, r.timelineDoneAt),
-      lineMapMs: ms(r.timelineDoneAt, r.lineMapDoneAt),
-      renderMs: ms(r.lineMapDoneAt, r.renderDoneAt),
+      lineMapMs: ms(r.readDoneAt, r.lineMapDoneAt),
+      timelineMs: ms(r.lineMapDoneAt, r.timelineDoneAt),
+      renderMs: ms(r.timelineDoneAt, r.renderDoneAt),
       parseMs: r.parseMs != null ? Math.round(r.parseMs) : null,
       formatMs: r.formatMs != null ? Math.round(r.formatMs) : null,
       sanitizeMs: r.sanitizeMs != null ? Math.round(r.sanitizeMs) : null,
@@ -1335,11 +1357,37 @@ const SelfTest = (() => {
 // 디버그 앱에서 실제 IPC와 CM6 상태 교체를 함께 확인한다.
 async function reportTabSelftest() {
   const [a, b] = Tabs.all();
+  const undo = () => $('#editor .cm-content')?.dispatchEvent(new KeyboardEvent('keydown', {
+    key:'z', code:'KeyZ', ctrlKey:state.platform !== 'macos', metaKey:state.platform === 'macos',
+    bubbles:true, cancelable:true,
+  }));
   if (state.p11Case === 'restore') {
     const checks = {restoredOrder:a?.name === 'a.md' && b?.name === 'b.md', restoredActive:!!b && state.doc === b};
     await T.event.emitTo('main', 'menu://action', 'close-tab');
     for (let i = 0; i < 40 && state.doc !== a; i++) await new Promise(resolve => setTimeout(resolve, 25));
     checks.nativeCloseTab = !!a && state.doc === a && Tabs.all().length === 1;
+    await invoke('debug_report', {report:{phase:'p11', checks}});
+    return;
+  }
+  if (state.p11Case === 'saved-tab') {
+    const documents = Tabs.all();
+    const checks = {savedTabUndo:false};
+    try {
+      if (documents.length !== 9) throw new Error('시험 탭 아홉 개를 열지 못했습니다');
+      await Tabs.activate(a);
+      await Editing.toggle();
+      const original = Editor.getValue();
+      Editor.insertAtCursor('\n저장 후 실행 취소', original.length);
+      if (!await Editing.save() || Editing.dirty(a)) throw new Error('시험 탭을 저장하지 못했습니다');
+      for (const tab of documents.slice(1)) await Tabs.activate(tab);
+      await Tabs.activate(a);
+      const savedText = Editor.getValue();
+      undo();
+      checks.savedTabUndo = Editing.isEditing() && savedText.endsWith('저장 후 실행 취소') && Editor.getValue() === original;
+    } catch (err) {
+      await invoke('debug_report', {report:{phase:'p11', checks, error:errText(err)}});
+      return;
+    }
     await invoke('debug_report', {report:{phase:'p11', checks}});
     return;
   }
@@ -1360,12 +1408,8 @@ async function reportTabSelftest() {
     await Tabs.activate(a);
     checks.draft = Editing.isEditing() && Editor.getValue().endsWith('P11 임시 편집');
     checks.draftPreview = $('#docBody').textContent.includes('P11 임시 편집');
-    const input = $('#editor .cm-content');
-    if (input) {
-      input.dispatchEvent(new KeyboardEvent('keydown', {
-        key:'z', code:'KeyZ', ctrlKey:state.platform !== 'macos', metaKey:state.platform === 'macos',
-        bubbles:true, cancelable:true,
-      }));
+    if ($('#editor .cm-content')) {
+      undo();
       checks.undo = Editor.getValue() === original;
     }
     const again = await invoke('open_in_root', {rel:a.rel});

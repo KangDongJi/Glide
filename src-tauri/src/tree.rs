@@ -4,15 +4,31 @@
 //! Markdown 파일과 그것을 포함하는 폴더만 남긴다. 제목은 frontmatter `title` 또는 첫 H1.
 
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 
 pub const MAX_DEPTH: usize = 8;
 pub const MAX_ENTRIES: usize = 20_000;
 /// 제목·상태를 읽기 위해 앞부분만 읽는 크기와, 제목을 읽을 최대 파일 수
 const HEAD_BYTES: usize = 4096;
 const MAX_TITLE_READS: usize = 3000;
+const MAX_META_CACHE: usize = 8192;
+
+#[derive(Clone)]
+struct CachedMeta {
+    len: u64,
+    mtime: Option<SystemTime>,
+    title: Option<String>,
+    status: Option<String>,
+}
+
+fn meta_cache() -> &'static Mutex<HashMap<PathBuf, CachedMeta>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedMeta>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
 pub const DEFAULT_EXCLUDES: &[&str] =
     &["node_modules", ".git", "target", "dist", "build", ".venv", "__pycache__", ".idea", ".vscode"];
@@ -142,7 +158,8 @@ pub fn scan_with_options(root: &Path, show_hidden: bool) -> Tree {
 
         let (title, status) = if title_reads < MAX_TITLE_READS {
             title_reads += 1;
-            read_head_meta(path)
+            let meta_key = entry.metadata().ok().map(|m| (m.len(), m.modified().ok()));
+            read_head_meta_cached(path, meta_key)
         } else {
             (None, None)
         };
@@ -185,18 +202,72 @@ fn finish(b: DirBuild, prefix: &str) -> Vec<TreeNode> {
     dirs
 }
 
-/// 파일 앞부분에서 제목(frontmatter title → 첫 H1)과 frontmatter status를 읽는다.
-fn read_head_meta(path: &Path) -> (Option<String>, Option<String>) {
-    let mut buf = Vec::with_capacity(HEAD_BYTES);
-    if std::fs::File::open(path).and_then(|f| f.take(HEAD_BYTES as u64).read_to_end(&mut buf)).is_err() {
-        return (None, None);
+/// `(파일 크기, 수정 시각)`이 같으면 이전 제목·상태 캐시를 재사용한다.
+fn read_head_meta_cached(
+    path: &Path,
+    meta_key: Option<(u64, Option<SystemTime>)>,
+) -> (Option<String>, Option<String>) {
+    if let Some((len, mtime)) = meta_key {
+        let cache = meta_cache().lock().unwrap();
+        if let Some(hit) = cache.get(path) {
+            if hit.len == len && hit.mtime == mtime {
+                return (hit.title.clone(), hit.status.clone());
+            }
+        }
     }
-    let text = crate::fileio::decode(&buf).text;
+    let (title, status) = read_head_meta(path);
+    if let Some((len, mtime)) = meta_key {
+        let mut cache = meta_cache().lock().unwrap();
+        if cache.len() >= MAX_META_CACHE && !cache.contains_key(path) {
+            cache.clear();
+        }
+        cache.insert(
+            path.to_path_buf(),
+            CachedMeta { len, mtime, title: title.clone(), status: status.clone() },
+        );
+    }
+    (title, status)
+}
+
+/// 파일 앞부분에서 제목(frontmatter title → 첫 H1)과 frontmatter status를 읽는다.
+/// 4KB 경계에서 잘린 UTF-8 다중 바이트 문자는 마지막 완전한 문자까지만 잘라 CP949 오판정을 막는다.
+fn read_head_meta(path: &Path) -> (Option<String>, Option<String>) {
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return (None, None);
+    };
+    let mut buf = [0u8; HEAD_BYTES];
+    let mut n = 0usize;
+    while n < HEAD_BYTES {
+        match f.read(&mut buf[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return (None, None),
+        }
+    }
+    let slice = &buf[..n];
+    // UTF-8 빠른 경로 (BOM 포함): 복사·개행 치환 없이 바로 줄 단위로 파싱한다.
+    let utf8_body = slice.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(slice);
+    if !slice.starts_with(&[0xFF, 0xFE]) && !slice.starts_with(&[0xFE, 0xFF]) {
+        match std::str::from_utf8(utf8_body) {
+            Ok(s) => return head_meta(s),
+            Err(e) if n == HEAD_BYTES && e.error_len().is_none() => {
+                // 4KB 경계에서 다중 바이트 문자가 잘린 정상 UTF-8 파일
+                if let Ok(s) = std::str::from_utf8(&utf8_body[..e.valid_up_to()]) {
+                    return head_meta(s);
+                }
+            }
+            Err(_) => {}
+        }
+    }
+    let text = crate::fileio::decode(slice).text;
     head_meta(&text)
 }
 
 fn head_meta(text: &str) -> (Option<String>, Option<String>) {
-    let mut lines = text.lines();
+    // UTF-8 빠른 경로의 원문에도 단독 CR이 올 수 있다. CRLF의 빈 조각은 파싱에 영향을 주지 않는다.
+    let mut lines = text.split(['\r', '\n']);
+    let full_lines = lines.clone();
     let (mut title, mut status) = (None, None);
     let mut rest_start = 0;
     if text.starts_with("---") {
@@ -214,9 +285,7 @@ fn head_meta(text: &str) -> (Option<String>, Option<String>) {
         }
     }
     if title.is_none() {
-        title = text
-            .lines()
-            .skip(rest_start)
+        title = full_lines.skip(rest_start)
             .find_map(|l| l.strip_prefix("# ").map(|t| t.trim().to_string()))
             .filter(|t| !t.is_empty());
     }
@@ -231,6 +300,14 @@ fn clean(v: &str) -> String {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn head_metadata_supports_single_cr_and_crlf() {
+        for ending in ["\r", "\r\n", "\n"] {
+            let text = ["---", "status: review", "---", "# 한글 제목", ""].join(ending);
+            assert_eq!(head_meta(&text), (Some("한글 제목".into()), Some("review".into())));
+        }
+    }
 
     #[test]
     fn scans_markdown_only_and_prunes_empty_dirs() {

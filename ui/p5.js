@@ -251,7 +251,7 @@ const P5 = (() => {
   }
 
   function appendGitMarker(el, kind, label, shortLabel = '') {
-    if (!el || el.tagName === 'HR' || el.tagName === 'TABLE' || el.tagName === 'IMG') return;
+    if (!gitDiffEnabled || !el || el.tagName === 'HR' || el.tagName === 'TABLE' || el.tagName === 'IMG') return;
     const mark = document.createElement('span');
     mark.className = `git-marker git-marker-${kind}`;
     mark.setAttribute('aria-hidden', 'true');
@@ -309,6 +309,17 @@ const P5 = (() => {
     }
     btn.classList.remove('git-untracked');
     if (!hasDiff || !body) return;
+
+    // 라이브 프리뷰 단독 모드에서 #docBody 렌더링을 지연한 동안에는 헝크 수로 상단 뱃지만 갱신한다.
+    if (state.doc?._bodyDeferred) {
+      const total = gitState.added.length + gitState.modified.length + gitState.deleted.length;
+      const pillText = total > 0 ? `Git 변경 ${total}` : 'Git 변경';
+      if (label) label.textContent = pillText;
+      else btn.textContent = pillText;
+      btn.setAttribute('aria-pressed', String(gitDiffEnabled));
+      btn.title = gitDiffEnabled ? 'Git HEAD 대비 변경 표시 끄기' : 'Git HEAD 대비 변경 표시 켜기';
+      return;
+    }
 
     const blocks = [...body.children]
       .map((el) => ({ el, range: Enhance.parseRange(el) }))
@@ -384,6 +395,7 @@ const P5 = (() => {
     if (!d) throw new Error('열린 문서가 없습니다');
     if (!await StructuredEdit.flush() || state.doc !== d) throw new Error('문서 편집을 반영하지 못했습니다');
     if (!Editing.closeInline(false)) throw new Error('본문 편집을 반영하지 못했습니다');
+    if (d._bodyDeferred && typeof ensureDocBodyRendered === 'function') ensureDocBodyRendered();
     if (!await Editing.ensurePreview(d)) throw new Error('최신 미리보기를 준비하지 못했습니다');
     if (typeof lastRenderTask !== 'undefined') {
       try { await lastRenderTask; } catch {}
@@ -514,7 +526,8 @@ const P5 = (() => {
 
   /* ---------- 5. 수명 주기·초기화 ---------- */
   function onDocLoaded() {
-    refreshBacklinks();
+    // 링크 패널이 닫혀 있을 때는 백링크 조회(전체 역색인 구축 유발)를 열릴 때까지 지연한다.
+    if (!$('#linksPane')?.hidden) refreshBacklinks();
     refreshGitDiff();
   }
 
@@ -543,8 +556,10 @@ const P5 = (() => {
   }
 
   function onLinksUpdated() {
-    if (state.doc?.rel) refreshBacklinks();
-    if (brokenState.checked || !$('#linksPane').hidden) {
+    if (!$('#linksPane')?.hidden) {
+      if (state.doc?.rel) refreshBacklinks();
+      runBrokenLinksCheck();
+    } else if (brokenState.checked) {
       runBrokenLinksCheck();
     }
   }

@@ -348,6 +348,9 @@ const Diagram = (() => {
   // 파싱 DB와 Mermaid 설정을 공유하므로 렌더링·모델 복사를 한 작업으로 직렬화한다.
   function renderMermaid(id, src, theme, { htmlLabels = true, captureFlow = false, restoreTheme } = {}) {
     const render = async () => {
+      if (typeof window.mermaid === 'undefined' && typeof Vendor !== 'undefined') {
+        await Promise.all([Vendor.mermaid(), Vendor.svgPanZoom().catch(() => {})]);
+      }
       if (!ensureMermaid(theme, htmlLabels)) throw new Error('Mermaid 라이브러리를 불러오지 못했습니다');
       try {
         const res = await window.mermaid.render(id, src);
@@ -597,7 +600,11 @@ const Diagram = (() => {
       }
     }
     dialog.showModal();
-    requestAnimationFrame(() => {
+    requestAnimationFrame(async () => {
+      if (!dialog.open) return;
+      if (typeof window.svgPanZoom !== 'function' && typeof Vendor !== 'undefined') {
+        try { await Vendor.svgPanZoom(); } catch {}
+      }
       if (!dialog.open) return;
       if (dialog._pz) { try { dialog._pz.destroy(); } catch {} dialog._pz = null; }
       const svgEl = stage.querySelector('svg');

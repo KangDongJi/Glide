@@ -14,23 +14,26 @@ pub struct Rendered {
     pub line_count: usize,
 }
 
-fn options() -> Options<'static> {
-    let mut o = Options::default();
-    o.extension.table = true;
-    o.extension.tasklist = true;
-    o.extension.strikethrough = true;
-    o.extension.autolink = true;
-    o.extension.footnotes = true;
-    o.extension.alerts = true;
-    o.extension.math_dollars = true;
-    o.extension.front_matter_delimiter = Some("---".into());
-    o.extension.header_id_prefix = Some("h-".into());
-    // 각주 등 comrak이 생성하는 #링크도 같은 접두사를 쓰도록
-    o.extension.header_id_prefix_in_href = true;
-    o.render.sourcepos = true;
-    o.render.full_info_string = true;
-    o.render.r#unsafe = false;
-    o
+fn options() -> &'static Options<'static> {
+    static OPTS: std::sync::OnceLock<Options<'static>> = std::sync::OnceLock::new();
+    OPTS.get_or_init(|| {
+        let mut o = Options::default();
+        o.extension.table = true;
+        o.extension.tasklist = true;
+        o.extension.strikethrough = true;
+        o.extension.autolink = true;
+        o.extension.footnotes = true;
+        o.extension.alerts = true;
+        o.extension.math_dollars = true;
+        o.extension.front_matter_delimiter = Some("---".into());
+        o.extension.header_id_prefix = Some("h-".into());
+        // 각주 등 comrak이 생성하는 #링크도 같은 접두사를 쓰도록
+        o.extension.header_id_prefix_in_href = true;
+        o.render.sourcepos = true;
+        o.render.full_info_string = true;
+        o.render.r#unsafe = false;
+        o
+    })
 }
 
 pub fn render(markdown: &str) -> Rendered {
@@ -49,7 +52,7 @@ pub fn render_timed(markdown: &str) -> (Rendered, RenderTimes) {
     let t0 = std::time::Instant::now();
     let arena = Arena::new();
     let opts = options();
-    let root = parse_document(&arena, markdown, &opts);
+    let root = parse_document(&arena, markdown, opts);
 
     let mut frontmatter = None;
     for node in root.children() {
@@ -59,8 +62,8 @@ pub fn render_timed(markdown: &str) -> (Rendered, RenderTimes) {
     }
 
     let t1 = std::time::Instant::now();
-    let mut html = String::new();
-    format_html(root, &opts, &mut html).expect("HTML 출력은 String에 쓰므로 실패하지 않음");
+    let mut html = String::with_capacity(markdown.len().saturating_mul(2).max(256));
+    format_html(root, opts, &mut html).expect("HTML 출력은 String에 쓰므로 실패하지 않음");
     let t2 = std::time::Instant::now();
     let html = sanitize(&html);
     let t3 = std::time::Instant::now();
@@ -78,7 +81,7 @@ pub fn render_timed(markdown: &str) -> (Rendered, RenderTimes) {
 /// 저장 요청의 위치에 실제로 렌더링되는 작업 항목이 있는지 확인한다 (SPEC §14.2).
 pub(crate) fn is_task_item(markdown: &str, line: usize, col: usize, checked: bool) -> bool {
     let arena = Arena::new();
-    let root = parse_document(&arena, markdown, &options());
+    let root = parse_document(&arena, markdown, options());
     for node in root.descendants() {
         let data = node.data.borrow();
         let start = data.sourcepos.start;
@@ -146,6 +149,10 @@ fn sanitize(html: &str) -> String {
             .attribute_filter(|element, attribute, value| match attribute {
                 "id" => is_allowed_id(element, value).then_some(Cow::Borrowed(value)),
                 "class" => {
+                    // 빠른 경로: 이미 단일 공백으로 정규화되었고 모든 클래스가 허용되면 할당 없이 그대로 반환한다.
+                    if is_normalized_allowed_classes(element, value) {
+                        return Some(Cow::Borrowed(value));
+                    }
                     let kept: Vec<&str> = value
                         .split_ascii_whitespace()
                         .filter(|cls| is_allowed_class(element, cls))
@@ -164,7 +171,37 @@ fn sanitize(html: &str) -> String {
         }
         builder
     });
-    builder.clean(html).to_string()
+    let mut out = Vec::with_capacity(html.len() + 64);
+    builder
+        .clean(html)
+        .write_to(&mut out)
+        .expect("메모리 버퍼 쓰기는 실패하지 않음");
+    String::from_utf8(out).expect("ammonia 출력은 유효한 UTF-8")
+}
+
+/// `value`가 앞뒤 공백·연속 공백·비공백 ASCII 여백 없이 허용 클래스만으로 구성되었는지 확인한다.
+fn is_normalized_allowed_classes(element: &str, value: &str) -> bool {
+    if value.is_empty() {
+        return false;
+    }
+    let bytes = value.as_bytes();
+    if bytes[0] == b' ' || bytes[bytes.len() - 1] == b' ' {
+        return false;
+    }
+    let mut prev_space = false;
+    for &b in bytes {
+        if b == b' ' {
+            if prev_space {
+                return false;
+            }
+            prev_space = true;
+        } else if b.is_ascii_whitespace() {
+            return false;
+        } else {
+            prev_space = false;
+        }
+    }
+    value.split(' ').all(|cls| is_allowed_class(element, cls))
 }
 
 #[cfg(test)]

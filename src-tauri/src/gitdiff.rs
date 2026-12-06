@@ -9,11 +9,12 @@
 use crate::commands::CmdError;
 use crate::state::AppState;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::State;
 
@@ -134,6 +135,7 @@ fn run_git_bounded(
     });
 
     let deadline = Instant::now() + timeout;
+    let mut poll_ms = 1u64;
     let status = loop {
         if overflow.load(Ordering::SeqCst) {
             let _ = child.kill();
@@ -150,7 +152,8 @@ fn run_git_bounded(
                     let _ = reader.join();
                     return Err(GitExecError::Timeout);
                 }
-                std::thread::sleep(Duration::from_millis(10));
+                std::thread::sleep(Duration::from_millis(poll_ms));
+                poll_ms = (poll_ms * 2).min(10);
             }
             Err(_) => {
                 let _ = child.kill();
@@ -249,13 +252,31 @@ pub fn compute_doc_diff(root: &Path, doc_path: &Path) -> GitDiffResult {
     compute_doc_diff_with_git(root, doc_path, "git")
 }
 
-fn compute_doc_diff_with_git(root: &Path, doc_path: &Path, git_bin: &str) -> GitDiffResult {
-    let Ok(canon_doc) = crate::paths::session_file(root, doc_path) else {
-        return GitDiffResult::unavailable();
-    };
-    let doc_dir = canon_doc.parent().unwrap_or(root);
+/// `doc_dir → git toplevel` 캐시 (문서 전환·저장마다 `git rev-parse --show-toplevel` 재실행 방지).
+fn toplevel_cache() -> &'static Mutex<HashMap<PathBuf, PathBuf>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, PathBuf>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
-    // 1) git 저장소 루트 확인 (git 미설치 또는 비저장소면 조용히 unavailable)
+fn has_git_ancestor(dir: &Path) -> bool {
+    if std::env::var_os("GIT_DIR").is_some() {
+        return true;
+    }
+    dir.ancestors().any(|a| a.join(".git").exists())
+}
+
+fn resolve_toplevel(doc_dir: &Path, git_bin: &str) -> Option<PathBuf> {
+    if !has_git_ancestor(doc_dir) {
+        return None;
+    }
+    if git_bin == "git" {
+        let cache = toplevel_cache().lock().unwrap();
+        if let Some(cached) = cache.get(doc_dir) {
+            if cached.join(".git").exists() {
+                return Some(cached.clone());
+            }
+        }
+    }
     let top_out = match run_git_bounded(
         git_bin,
         doc_dir,
@@ -264,13 +285,31 @@ fn compute_doc_diff_with_git(root: &Path, doc_path: &Path, git_bin: &str) -> Git
         64 * 1024,
     ) {
         Ok(o) if o.success => o,
-        _ => return GitDiffResult::unavailable(),
+        _ => return None,
     };
     let top_raw = String::from_utf8_lossy(&top_out.stdout).trim().to_string();
     if top_raw.is_empty() {
-        return GitDiffResult::unavailable();
+        return None;
     }
-    let Ok(toplevel) = PathBuf::from(&top_raw).canonicalize() else {
+    let toplevel = PathBuf::from(&top_raw).canonicalize().ok()?;
+    if git_bin == "git" {
+        let mut cache = toplevel_cache().lock().unwrap();
+        if cache.len() >= 128 && !cache.contains_key(doc_dir) {
+            cache.clear();
+        }
+        cache.insert(doc_dir.to_path_buf(), toplevel.clone());
+    }
+    Some(toplevel)
+}
+
+fn compute_doc_diff_with_git(root: &Path, doc_path: &Path, git_bin: &str) -> GitDiffResult {
+    let Ok(canon_doc) = crate::paths::session_file(root, doc_path) else {
+        return GitDiffResult::unavailable();
+    };
+    let doc_dir = canon_doc.parent().unwrap_or(root);
+
+    // 1) git 저장소 루트 확인 (비저장소면 .git 조상 검사만으로 즉시 unavailable)
+    let Some(toplevel) = resolve_toplevel(doc_dir, git_bin) else {
         return GitDiffResult::unavailable();
     };
     let Some(repo_rel) = rel_slash(&toplevel, &canon_doc) else {
@@ -288,7 +327,7 @@ fn compute_doc_diff_with_git(root: &Path, doc_path: &Path, git_bin: &str) -> Git
         return GitDiffResult::simple("skipped");
     }
 
-    // 3) 파일 추적 여부 확인 (`--`로 옵션 주입 차단)
+    // 3) 파일 추적·변경 여부 확인 (`--`로 옵션 주입 차단)
     let st_out = match run_git_bounded(
         git_bin,
         &toplevel,
@@ -304,17 +343,12 @@ fn compute_doc_diff_with_git(root: &Path, doc_path: &Path, git_bin: &str) -> Git
     if st_text.starts_with("?? ") || st_text.starts_with("A  ") || st_text.starts_with("AM ") {
         return GitDiffResult::simple("untracked");
     }
-
-    // 4) HEAD 존재 여부 확인 (최초 커밋 전 저장소면 새 파일)
-    let head_ok = matches!(
-        run_git_bounded(git_bin, &toplevel, &["rev-parse", "--verify", "--quiet", "HEAD"], GIT_TIMEOUT, 4096),
-        Ok(o) if o.success
-    );
-    if !head_ok {
-        return GitDiffResult::simple("untracked");
+    // 인덱스·작업 트리 모두 HEAD와 동일하면 추가 `git diff` 호출 없이 clean 확정
+    if st_text.is_empty() {
+        return GitDiffResult::simple("clean");
     }
 
-    // 5) 작업 트리 파일 vs HEAD unified=0 diff
+    // 4) 작업 트리 파일 vs HEAD unified=0 diff (최초 커밋 전이면 실패 시에만 HEAD 존재 확인)
     let diff_out = match run_git_bounded(
         git_bin,
         &toplevel,
@@ -335,6 +369,13 @@ fn compute_doc_diff_with_git(root: &Path, doc_path: &Path, git_bin: &str) -> Git
         MAX_GIT_OUTPUT_BYTES,
     ) {
         Ok(o) if o.success => o,
+        Ok(_) => {
+            let head_ok = matches!(
+                run_git_bounded(git_bin, &toplevel, &["rev-parse", "--verify", "--quiet", "HEAD"], GIT_TIMEOUT, 4096),
+                Ok(o) if o.success
+            );
+            return if head_ok { GitDiffResult::simple("skipped") } else { GitDiffResult::simple("untracked") };
+        }
         Err(GitExecError::NotFound) => return GitDiffResult::unavailable(),
         _ => return GitDiffResult::simple("skipped"),
     };

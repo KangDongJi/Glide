@@ -86,14 +86,45 @@ pub fn decode(bytes: &[u8]) -> Decoded {
             )
         };
 
-    let (eol, trailing_newline) = detect_eol(&raw);
-    let text = if raw.contains('\r') {
+    let (eol, trailing_newline) = detect_eol_bytes(raw.as_bytes());
+    let text = normalize_eol(raw);
+    Decoded { text, info: TextInfo { encoding, bom, eol, trailing_newline, read_only } }
+}
+
+/// 소유한 바이트 버퍼를 디코딩한다. BOM 없는 UTF-8·LF 문서는 버퍼를 복사 없이 그대로 `String`으로 전환한다.
+pub fn decode_owned(bytes: Vec<u8>) -> Decoded {
+    if !bytes.starts_with(&[0xEF, 0xBB, 0xBF])
+        && !bytes.starts_with(&[0xFF, 0xFE])
+        && !bytes.starts_with(&[0xFE, 0xFF])
+    {
+        match String::from_utf8(bytes) {
+            Ok(raw) => {
+                let (eol, trailing_newline) = detect_eol_bytes(raw.as_bytes());
+                let text = normalize_eol(raw);
+                return Decoded {
+                    text,
+                    info: TextInfo {
+                        encoding: TextEncoding::Utf8,
+                        bom: false,
+                        eol,
+                        trailing_newline,
+                        read_only: None,
+                    },
+                };
+            }
+            Err(err) => return decode(err.as_bytes()),
+        }
+    }
+    decode(&bytes)
+}
+
+fn normalize_eol(raw: String) -> String {
+    if raw.contains('\r') {
         let step = raw.replace("\r\n", "\n");
         if step.contains('\r') { step.replace('\r', "\n") } else { step }
     } else {
         raw
-    };
-    Decoded { text, info: TextInfo { encoding, bom, eol, trailing_newline, read_only } }
+    }
 }
 
 fn utf16(
@@ -114,8 +145,9 @@ fn utf16(
     }
 }
 
-fn detect_eol(s: &str) -> (Eol, bool) {
-    let b = s.as_bytes();
+/// UTF-8·CP949 바이트열에서 개행 형식과 끝 개행 여부를 추가 할당 없이 판별한다.
+/// (`\r`=0x0D, `\n`=0x0A는 UTF-8·CP949 다중 바이트 문자의 후속 바이트로 나타나지 않는다.)
+pub(crate) fn detect_eol_bytes(b: &[u8]) -> (Eol, bool) {
     let (mut crlf, mut lf, mut cr) = (0usize, 0usize, 0usize);
     let mut i = 0;
     while i < b.len() {
@@ -136,7 +168,8 @@ fn detect_eol(s: &str) -> (Eol, bool) {
         (false, true) if cr == 0 => Eol::Lf,
         _ => Eol::Mixed,
     };
-    (eol, s.ends_with('\n') || s.ends_with('\r'))
+    let trailing = matches!(b.last(), Some(b'\n' | b'\r'));
+    (eol, trailing)
 }
 
 /// 감시 이벤트 뒤 "완성된" 파일을 읽는다 (SPEC §6.2).

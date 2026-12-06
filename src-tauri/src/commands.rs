@@ -311,19 +311,20 @@ async fn load_with_root(
         }
     }
     let p = path.clone();
-    let (bytes, decoded, rendered, modified_at) = tauri::async_runtime::spawn_blocking(move || {
+    let (disk_hash, byte_len, decoded, rendered, modified_at) = tauri::async_runtime::spawn_blocking(move || {
         let bytes = crate::fileio::read_stable(&p, 4)?
             .ok_or_else(|| std::io::Error::other("파일이 계속 바뀌는 중이라 읽지 못했습니다"))?;
         let modified_at = file_mtime_secs(&p);
-        let decoded = crate::fileio::decode(&bytes);
+        let byte_len = bytes.len();
+        let disk_hash = blake3::hash(&bytes).to_hex().to_string();
+        let decoded = crate::fileio::decode_owned(bytes);
         let rendered = (!background).then(|| crate::render::render(&decoded.text));
-        Ok::<_, std::io::Error>((bytes, decoded, rendered, modified_at))
+        Ok::<_, std::io::Error>((disk_hash, byte_len, decoded, rendered, modified_at))
     })
     .await
     .map_err(|e| CmdError::new("IoError", e.to_string()))?
     .map_err(|e| CmdError::new("IoError", e.to_string()))?;
 
-    let disk_hash = blake3::hash(&bytes).to_hex().to_string();
     let shared_text = std::sync::Arc::<str>::from(decoded.text.as_str());
     let (html, frontmatter, line_count) = match rendered {
         Some(result) => (Some(result.html), result.frontmatter, result.line_count),
@@ -358,7 +359,7 @@ async fn load_with_root(
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let text_info = decoded.info.clone();
         let previous_active = inner.active_doc;
-        let doc_id = inner.new_doc(path.clone(), disk_hash.clone(), shared_text, decoded.info, bytes.len());
+        let doc_id = inner.new_doc(path.clone(), disk_hash.clone(), shared_text, decoded.info, byte_len);
         if background { inner.active_doc = previous_active; }
         let loaded = DocLoaded {
             doc_id,

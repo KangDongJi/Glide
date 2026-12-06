@@ -11,6 +11,9 @@
   const byRel = {
     'docs/architecture.md': samples[0],
     'docs/adr/007-idempotency.md': samples[1],
+    'README.md': samples[2],
+    'docs/onboarding.md': samples[3],
+    'docs/adr/008-outbox.md': samples[4],
   };
   const tree = {
     rootName: 'payments-docs',
@@ -25,7 +28,7 @@
         { name: 'architecture.md', rel: 'docs/architecture.md', dir: false, title: '결제 서비스 아키텍처 설계서', status: 'review' },
         { name: 'onboarding.md', rel: 'docs/onboarding.md', dir: false, title: '온보딩 가이드' },
       ] },
-      { name: 'README.md', rel: 'README.md', dir: false, title: 'README' },
+      { name: 'README.md', rel: 'README.md', dir: false, title: '결제 서비스 문서' },
     ],
   };
   const handlers = new Map();

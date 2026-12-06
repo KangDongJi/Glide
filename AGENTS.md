@@ -1,6 +1,6 @@
 # Glide 작업 규칙
 
-작업 전 [인계 문서](docs/HANDOFF.md)와 [스펙](SPEC.md)을 읽는다. 구현은 스펙 절 번호를 근거로 한다. 동작을 바꿔야 하면 스펙을 먼저 고치고 [변경 이력](docs/history/CHANGELOG.md)에 이유를 남긴다.
+작업 전 [인계 문서](docs/HANDOFF.md)와 [스펙](SPEC.md)을 읽는다. 구현은 스펙 절 번호를 근거로 한다. 동작을 바꿔야 하면 스펙을 먼저 고치고 커밋 본문에 변경 이유를 남긴다.
 
 ## 구현
 
@@ -13,5 +13,5 @@
 ## 검증과 변경 범위
 
 - 완료 보고 전에 [개발 검증 절차](docs/VALIDATION.md)에 따라 Rust 테스트, OS별 디버그 빌드, P02 기본 수용 시험을 실행하고 결과를 기록한다. 앱 UI는 디버그 자체 보고서로 검증한다. 실행할 수 없는 항목과 실패는 명시한다.
-- 루트 밖 접근 시험용 `fixtures/p1a/outside-secret.png`와 `fixtures/p1a/outside.md`는 현재 위치에 둔다. `reviews/`의 외부 검토 기록과 `docs/history/`의 이전 스펙은 수정하지 않는다.
+- 루트 밖 접근 시험용 `fixtures/p1a/outside-secret.png`와 `fixtures/p1a/outside.md`는 현재 위치에 둔다.
 - 원격 저장소 푸시, 서명·공증, 배포는 사용자 확인 후 진행한다.

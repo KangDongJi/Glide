@@ -25,11 +25,23 @@ const P4 = (() => {
   };
 
   /* ---------- 1. 상태 바 통계·시각 포맷 (SPEC §8.2) ---------- */
+  const WORD_RE = /[\p{L}\p{N}_'-]+/gu;
+  let lastWordText = '';
+  let lastWordCount = 0;
   function countWords(text) {
     if (!text) return 0;
-    const stripped = text.replace(/^---[\s\S]*?---\n?/, '');
-    const tokens = stripped.match(/[\p{L}\p{N}_'-]+/gu);
-    return tokens ? tokens.length : 0;
+    if (text === lastWordText) return lastWordCount;
+    let start = 0;
+    if (text.startsWith('---')) {
+      const end = text.indexOf('---', 3);
+      if (end !== -1) start = text[end + 3] === '\n' ? end + 4 : end + 3;
+    }
+    WORD_RE.lastIndex = start;
+    let count = 0;
+    while (WORD_RE.exec(text) !== null) count++;
+    lastWordText = text;
+    lastWordCount = count;
+    return count;
   }
 
   function formatReadTime(words) {
@@ -102,7 +114,7 @@ const P4 = (() => {
         if (typeof view.sidebarHidden === 'boolean') hooks.applySidebarHidden(view.sidebarHidden, false);
         if (view.rightHidden && !localStorage.getItem('mdv.minimap')) Enhance.setMinimapEnabled(false);
         Enhance.setRightWidth(view.rightWidth);
-        if (typeof view.showHidden === 'boolean') DocTree.setShowHidden(view.showHidden, true);
+        if (typeof view.showHidden === 'boolean') DocTree.setShowHidden(view.showHidden, true, false);
 
         // SPEC §8.1 우선순위: 명시적 열기 요청(CLI·Finder·드롭) > 세션 복원
         if (!hasExplicitPending && (view.hasLastDoc || view.hasLastRoot)) {
