@@ -195,6 +195,37 @@ const LivePreview = (() => {
       ignoreEvent() { return false; }
     }
 
+    // 이미지: 읽기 화면과 같은 rewriteImages로 주소를 정한다(로컬은 앱 프록시, 원격은 허용 전 차단).
+    class Picture extends WidgetType {
+      constructor(src, alt, pos) { super(); this.src = src; this.alt = alt; this.pos = pos; this.docId = state.doc?.docId; }
+      eq(other) { return other.src === this.src && other.alt === this.alt && other.docId === this.docId; }
+      toDOM(view) {
+        const wrap = document.createElement('span');
+        wrap.className = 'cm-lp-picture';
+        const img = document.createElement('img');
+        img.setAttribute('src', this.src);
+        img.alt = this.alt;
+        wrap.appendChild(img);
+        if (state.doc) rewriteImages(wrap, state.doc);
+        else img.removeAttribute('src');
+        if (wrap.querySelector('img') && !wrap.querySelector('img').getAttribute('src')) {
+          const note = document.createElement('span');
+          note.className = 'img-missing';
+          note.textContent = img.alt || `이미지를 표시할 수 없음: ${this.src}`;
+          wrap.replaceChildren(note);
+        }
+        // 그림 높이가 정해지면 편집기가 줄 위치를 다시 잰다.
+        wrap.querySelector('img')?.addEventListener('load', () => view.requestMeasure(), {once:true});
+        wrap.addEventListener('mousedown', e => {
+          e.preventDefault();
+          view.dispatch({selection:{anchor:this.pos}});
+          view.focus();
+        });
+        return wrap;
+      }
+      ignoreEvent() { return false; }
+    }
+
     const hide = Decoration.replace({});
     const line = cls => Decoration.line({class:cls});
     const mark = cls => Decoration.mark({class:cls});
@@ -304,8 +335,24 @@ const LivePreview = (() => {
               }
             }
             return false;
-          case 'Link':
           case 'Image': {
+            // 커서가 없는 줄은 그림으로 바꾸고, 커서가 있으면 원문 아래에 그림을 계속 보여 줘 줄이 튀지 않게 한다.
+            const url = node.node.getChild('URL');
+            const altEnd = node.node.getChildren('LinkMark').find(m => doc.sliceString(m.from, m.to) === ']');
+            if (url && altEnd && typeof rewriteImages === 'function') {
+              const src = doc.sliceString(url.from, url.to).replace(/^<|>$/g, '');
+              const alt = doc.sliceString(from + 2, altEnd.from);
+              const widget = new Picture(src, alt, from);
+              if (activeLine(from)) ranges.push(Decoration.widget({widget, side:1}).range(to));
+              else {
+                ranges.push(Decoration.replace({widget}).range(from, to));
+                return false;
+              }
+            }
+            ranges.push(mark('cm-lp-image').range(from, to));
+            return true;
+          }
+          case 'Link': {
             if (doc.sliceString(from, from + 2) === '[!' && doc.lineAt(from).text.trimStart().startsWith('>')) return false;
             ranges.push(mark(name === 'Image' ? 'cm-lp-image' : 'cm-lp-link').range(from, to));
             if (activeLine(from)) return true;

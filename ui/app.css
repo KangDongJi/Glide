@@ -1116,3 +1116,6 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .cm-live .cm-lp-mermaid svg{max-width:100%;height:auto}
 .cm-live .cm-lp-mermaid-status{font-size:var(--fs-md);color:var(--doc-text-muted);padding:20px 0}
 .cm-live .cm-lp-mermaid-error .cm-lp-mermaid-status{color:var(--danger, #e5534b);text-align:left;padding:0}
+.cm-live .cm-lp-picture{display:block;margin:6px 0;cursor:text;line-height:0}
+.cm-live .cm-lp-picture img{max-width:100%;height:auto;border-radius:6px}
+.cm-live .cm-lp-picture .img-missing{display:inline-flex;align-items:center;padding:8px 12px;border:1px dashed var(--doc-border-strong);border-radius:10px;font-size:var(--fs-md);line-height:1.5;color:var(--doc-text-muted)}
