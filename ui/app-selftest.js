@@ -891,6 +891,38 @@ const SelfTest = (() => {
     });
   }
 
+  // 외부 변경 구간 분해 (SPEC §10 P04 ③). 시각은 모두 UNIX 초, 결과는 ms.
+  // 쓰기 종료 기준 구간은 시험 스크립트가 rawEventAt 등 절대 시각으로 계산한다.
+  function changeStages(timing, doneAt) {
+    const r = timing?.rust;
+    if (!r) return null;
+    const ms = (a, b) => (typeof a === 'number' && typeof b === 'number') ? Math.round((b - a) * 1000) : null;
+    return {
+      at: {
+        rawEvent: r.rawEventAt ?? null, callback: r.callbackAt ?? null, worker: r.workerAt ?? null,
+        emitted: timing.emittedAt ?? null, listen: timing.listenAt ?? null, done: doneAt,
+      },
+      debounceMs: ms(r.rawEventAt, r.callbackAt),
+      queueMs: ms(r.callbackAt, r.workerAt),
+      gateMs: ms(r.workerAt, r.gateAt),
+      readMs: ms(r.gateAt, r.readDoneAt),
+      readAttempts: r.readAttempts ?? null,
+      byteLen: r.byteLen ?? null,
+      timelineMs: ms(r.readDoneAt, r.timelineDoneAt),
+      lineMapMs: ms(r.timelineDoneAt, r.lineMapDoneAt),
+      renderMs: ms(r.lineMapDoneAt, r.renderDoneAt),
+      parseMs: r.parseMs != null ? Math.round(r.parseMs) : null,
+      formatMs: r.formatMs != null ? Math.round(r.formatMs) : null,
+      sanitizeMs: r.sanitizeMs != null ? Math.round(r.sanitizeMs) : null,
+      buildMs: ms(r.renderDoneAt, timing.emittedAt),
+      ipcMs: ms(timing.emittedAt, timing.listenAt),
+      preEditorMs: ms(timing.listenAt, timing.editorStartAt),
+      editorMs: ms(timing.editorStartAt, timing.receivedAt),
+      domMs: ms(timing.receivedAt, doneAt),
+      payloadChars: timing.payloadChars ?? null,
+    };
+  }
+
   let lastCapture = null;
   function changeReport() {
     const blocks = Viewer.blocks();
@@ -1172,7 +1204,7 @@ const SelfTest = (() => {
       const totalMs = timing?.emittedAt ? Math.round((doneAt - timing.emittedAt) * 1000) : null;
       await invoke('debug_report', {
         report: {
-          phase: 'change', changes, stats, domMs, totalMs,
+          phase: 'change', changes, stats, domMs, totalMs, stages: changeStages(timing, doneAt),
           renderedAt: doneAt, cacheSize: Diagram.cacheSize(), cspViolations: state.cspViolations,
         },
       });

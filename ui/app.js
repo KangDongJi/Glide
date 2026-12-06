@@ -1120,6 +1120,8 @@ function remoteBanner(n) {
 
 /* ---------- 외부 변경 (SPEC §5.3, §6.1) ---------- */
 function onExternalChange(ch, conflict = false) {
+  // 계측: 리스너 진입 시각과 이벤트 크기 (SPEC §10 P04 ③, 디버그 자체 보고서에서만 사용)
+  const listenAt = Date.now() / 1000;
   if (!state.doc || ch.docId !== state.doc.docId) {
     Tabs.backgroundChange(ch, conflict);
     return;
@@ -1152,6 +1154,7 @@ function onExternalChange(ch, conflict = false) {
     state.missing = false;
     renderBanners();
   }
+  const editorStartAt = Date.now() / 1000;
   if (!Editing.external(ch)) {
     if (wasMissing) Editing.syncAvailability();
     return;
@@ -1165,7 +1168,11 @@ function onExternalChange(ch, conflict = false) {
   if (typeof P5 !== 'undefined') P5.onDocChanged();
   const renderedAt = Date.now() / 1000;
   setStatus(`외부 변경 반영 ${new Date().toLocaleTimeString()}`);
-  if (state.selftest && !state.p2Case) SelfTest.onChange(anchor, el, { emittedAt: ch.emittedAt ?? null, receivedAt, renderedAt });
+  if (state.selftest && !state.p2Case) SelfTest.onChange(anchor, el, {
+    emittedAt: ch.emittedAt ?? null, receivedAt, renderedAt,
+    rust: ch.timing ?? null, listenAt, editorStartAt,
+    payloadChars: (ch.html?.length || 0) + (ch.text?.length || 0),
+  });
 }
 
 /* ---------- 링크 처리: WebView 안 이동은 하지 않는다 (SPEC §6.4, §10 P3a+ ②④) ---------- */

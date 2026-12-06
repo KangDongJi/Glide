@@ -88,6 +88,23 @@ def read_report():
         return None
 
 
+def print_change_stages(st, write_t, stop_t):
+    """외부 변경 지연 구간 분해를 출력한다 (SPEC §10 P04 ③, 디버그 빌드 보고서의 stages)."""
+    if not st:
+        print("    구간 분해: 보고서에 stages 없음 (디버그 빌드가 아니거나 이전 빌드)")
+        return
+    at = st.get("at") or {}
+    def since(t):
+        return round((t - stop_t) * 1000) if isinstance(t, (int, float)) else None
+    print(f"    구간 분해(ms): 쓰기 소요={round((stop_t - write_t) * 1000)} "
+          f"쓰기종료→원시이벤트={since(at.get('rawEvent'))} 디바운스={st.get('debounceMs')} "
+          f"큐={st.get('queueMs')} 잠금={st.get('gateMs')} 읽기={st.get('readMs')}(시도 {st.get('readAttempts')}회, {st.get('byteLen')}B) "
+          f"타임라인={st.get('timelineMs')} 줄대응={st.get('lineMapMs')} "
+          f"렌더링={st.get('renderMs')}(파싱 {st.get('parseMs')}·출력 {st.get('formatMs')}·정화 {st.get('sanitizeMs')}) "
+          f"이벤트구성={st.get('buildMs')} IPC={st.get('ipcMs')}({st.get('payloadChars')}자) "
+          f"리스너→편집기={st.get('preEditorMs')} 편집기={st.get('editorMs')} DOM={st.get('domMs')}")
+
+
 def wait_report(pred, timeout=25.0):
     end = time.time() + timeout
     while time.time() < end:
@@ -331,6 +348,7 @@ def main():
                   f"size={perf_bytes//1024}KB median={il.get('medianMs')}ms p95={p95_ms}ms max={il.get('maxMs')}ms")
 
             # 외부 변경 1건 추가 → 30개 다이어그램 모두 캐시 적중, UI 반영 domMs < 500ms (종단 간 wallMs 별도 기록)
+            write_t = time.time()
             perf_doc.write_text(perf_text + "\n마지막에 추가한 한 줄.\n", encoding="utf-8")
             stop_t = time.time()
             r_chg = wait_report(lambda x: x.get("phase") == "change" and x.get("changes", 0) >= 1, 10.0) or {}
@@ -343,6 +361,7 @@ def main():
                   stats.get("cacheHits") == 30 and dom_ms is not None and dom_ms < 500 and (wall_ms is not None and wall_ms < 1000),
                   f"size={perf_bytes//1024}KB init={r_init.get('initialMs')}ms cacheHits={stats.get('cacheHits')}/30 "
                   f"dom={dom_ms}ms wall={wall_ms}ms writeToEmit={to_emit_ms}ms")
+            print_change_stages(r_chg.get("stages"), write_t, stop_t)
 
         # --- 4. p3a-minimap.md (2단계: 미니맵 스크롤바 조작 — 클릭 가운데 정렬, 끌기, 휠, 긴 문서 가시성, 접근성) ---
         mm_doc = ws / "p3a-minimap.md"
