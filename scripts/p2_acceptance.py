@@ -83,7 +83,7 @@ def run_case(root, name, case, original, stage=None):
                 raise RuntimeError('자체 보고서 시간 초과')
             ok = result.get('ok') and result.get('test') == case
             raw = doc.read_bytes()
-            if case in ('roundtrip', 'encoding', 'readonly', 'locked'):
+            if case in ('roundtrip', 'encoding', 'readonly', 'locked', 'edit_entry'):
                 ok = ok and raw == original
             if case in ('late', 'switch'):
                 ok = ok and raw == '첫 편집'.encode() + original
@@ -132,7 +132,8 @@ def main():
              ('⑧ 충돌 후 내 변경 유지 시 저장 형식 유지','keepformat',original),
              ('⑨ 형식만 다른 내 변경 유지 시 실제 디스크 교체','keepformat_same_text',original),
              ('⑩ 미저장 문서 삭제→재생성 시 Missing 해제·충돌 해결·저장','dirty_delete_recreate',original),
-             ('⑪ 읽기 화면 블록·표 셀 편집 저장','block',BLOCK_ORIGINAL)]
+             ('⑪ 읽기 화면 블록·표 셀 편집 저장','block',BLOCK_ORIGINAL),
+             ('⑫ 읽기 화면 더블클릭·편집 버튼·단축키','edit_entry',BLOCK_ORIGINAL)]
     if os.name == 'nt':
         cases.append(('⑥ 공유 위반 복구','locked',original))
     passed = 0

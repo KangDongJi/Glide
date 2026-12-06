@@ -14,6 +14,11 @@ const P2SelfTest = (() => {
         await report({test, ok:await blockCase(d), text:Editing.value(d), status:$('#status').textContent});
         return;
       }
+      if (test === 'edit_entry') {
+        await editEntryCase();
+        await report({test, ok:true});
+        return;
+      }
       await Editing.toggle();
       if (!Editor.isCM()) throw Error('CodeMirror를 불러오지 못했습니다');
       const original = Editor.getValue();
@@ -115,6 +120,25 @@ const P2SelfTest = (() => {
       await report({test,ok,original,text:state.doc && Editing.value(state.doc),status:$('#status').textContent});
     } catch(e) { await report({test,ok:false,error:errText(e)}); }
   }
+  async function editEntryCase() {
+    LivePreview.setSession(true);
+    await waitFor(() => $('#docBody table td'), '읽기 화면이 준비되지 않았습니다');
+    for (const selector of ['#docBody > p[data-sourcepos]', '#docBody table td']) {
+      $(selector).dispatchEvent(new MouseEvent('dblclick', {bubbles:true, button:0}));
+      await Editing.exclusive(() => {});
+      if (Editing.isEditing()) throw Error('본문을 더블클릭해 편집 모드가 열렸습니다');
+    }
+    $('#btnEdit').click();
+    await waitFor(() => Editing.isEditing() && Editor.isCM(), '편집 버튼으로 라이브 프리뷰가 열리지 않았습니다');
+    $('#btnRead').click();
+    await waitFor(() => !Editing.isEditing(), '읽기 버튼으로 돌아오지 못했습니다');
+    const mac = state.platform === 'macos';
+    $('#content').dispatchEvent(new KeyboardEvent('keydown', {
+      key:'e', bubbles:true, cancelable:true, metaKey:mac, ctrlKey:!mac,
+    }));
+    await waitFor(() => Editing.isEditing() && Editor.isCM(), '단축키로 라이브 프리뷰가 열리지 않았습니다');
+  }
+
   // 읽기 화면에서 문단 블록과 표 셀을 더블클릭으로 고치고, Rust 렌더링 반영 뒤 저장한다(§3.3, §4.6).
   async function blockCase(d) {
     const dblclick = (target, at = null) => target.dispatchEvent(new MouseEvent('dblclick', {bubbles:true, button:0, ...at}));

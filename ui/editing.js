@@ -415,7 +415,7 @@ const Editing = (() => {
   }
 
   function editViewerDblclick(e) {
-    if (!inlineEditEnabled || visible || inline || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
+    if (!inlineEditEnabled || live() || visible || inline || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
         e.target.closest('a,button,input,textarea,select,summary,.sec-tools,.blk-actions,.table-bar,.git-marker,.structured-value-input')) return;
     const block = e.target.closest('#docBody > [data-sourcepos]');
     if (!block) return;
@@ -423,23 +423,8 @@ const Editing = (() => {
     const caret = point && inlineCaret(block, point.x, point.y);
     const cell = e.target.closest('td,th');
     document.getSelection()?.removeAllRanges();
-    if (live()) { void openLive(block, caret, cell); return; }
     if (cell && block.contains(cell)) void editCell(cell, point);
     else void openInline(block, caret, point);
-  }
-
-  // 읽기 화면을 더블클릭하면 같은 자리에 커서를 둔 채 라이브 편집 화면으로 들어간다.
-  async function openLive(block, caret, cell) {
-    const {first, last} = blockLines(block);
-    const row = cell?.parentElement.rowIndex, col = cell?.cellIndex;
-    await changeMode();
-    if (!visible) return;
-    const range = Editor.lineRange(first, last);
-    if (!range) return;
-    Editor.revealLine(first);
-    Editor.select(range.from + sourceOffset(range.text, caret), range.from + sourceOffset(range.text, caret));
-    Editor.focus();
-    if (row >= 0 && col >= 0) Editor.editTableCell(first, row, col);
   }
 
   function blockKey(e) {

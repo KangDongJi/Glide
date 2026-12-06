@@ -22,21 +22,6 @@ const LivePreview = (() => {
 
   const tableEditors = new WeakMap();
 
-  function editTableCell(view, line, row, col) {
-    const doc = view.state.doc;
-    view.requestMeasure({
-      read(current) {
-        if (current.state.doc !== doc) return null;
-        for (const dom of current.contentDOM.querySelectorAll('.cm-lp-table')) {
-          const editor = tableEditors.get(dom);
-          if (editor && doc.lineAt(editor.model.from).number === line && editor.cells[row]?.[col]) return editor;
-        }
-        return null;
-      },
-      write(editor) { editor?.openInput(row, col); },
-    });
-  }
-
   const extensionCache = new WeakMap();
   function extension(api) {
     if (extensionCache.has(api)) return extensionCache.get(api);
@@ -909,5 +894,5 @@ const LivePreview = (() => {
       if (typeof Editing !== 'undefined') Editing.updateModeButtons();
     });
   });
-  return {enabled, setEnabled, setSession, extension, editTableCell};
+  return {enabled, setEnabled, setSession, extension};
 })();

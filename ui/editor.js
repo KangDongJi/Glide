@@ -318,7 +318,6 @@ const Editor = (() => {
   }
   return {init, load, dispose, detachIfState, setValue, getValue, snapshot, format, lineRange,
     applyProperty, openBlock, refreshLive,
-    editTableCell: (line, row, col) => { if (view) LivePreview.editTableCell(view, line, row, col); },
     snapshotText:(saved, fallback) => saved?.state?.doc.toString() ?? saved?.text ?? fallback, insertAtCursor, bookmark, forget:m => pending.delete(m), valid:m => pending.has(m),
     getTopLine, getCursorLine, revealLine, replaceValue, replaceRanges, scrollElement, visitSourceLines, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
     select:(a,b) => {
