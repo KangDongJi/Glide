@@ -174,8 +174,9 @@ input::placeholder { color: var(--muted); opacity: 1; }
 }
 .tree-file[aria-current="page"] { color: var(--ink); font-weight: 650; }
 .tree-file .icon { width: 15px; height: 15px; }
-/* 폴더는 강조색으로 옅게 채우고, 파일은 회색 윤곽으로 둔다. */
-.tree-file .tree-folder { color: var(--accent); fill: color-mix(in srgb, var(--accent) 18%, transparent); }
+/* 폴더는 강조색, 파일은 회색 윤곽으로 둔다. 접힌 폴더만 옅게 채운다. */
+.tree-file .tree-folder { color: var(--accent); }
+.tree-file[aria-expanded="false"] .tree-folder { fill: color-mix(in srgb, var(--accent) 35%, transparent); }
 .tree-file .tree-doc { color: var(--muted); }
 .tree-file:hover .tree-doc, .tree-file[aria-current="page"] .tree-doc { color: var(--body); }
 .tree-file .indent { width: 12px; flex: 0 0 12px; }
