@@ -1,4 +1,4 @@
-// 라이브 프리뷰 시제품: 원문 편집기 하나에서 커서가 없는 줄은 Markdown 기호를 숨기고 읽기 화면처럼 꾸민다.
+// 라이브 프리뷰 편집(§3.3): 원문 편집기 하나에서 커서가 없는 줄은 Markdown 기호를 숨기고 읽기 화면처럼 꾸민다.
 // 원문은 바꾸지 않고 화면 장식(Decoration)만 더한다. 문서 내용은 모두 textContent로 넣는다.
 'use strict';
 const LivePreview = (() => {
@@ -7,7 +7,7 @@ const LivePreview = (() => {
   if (param === '0' || param === '1') localStorage.setItem(KEY, param);
 
   let session = null;
-  /** 시제품 브랜치에서는 기본으로 켠다. localStorage에 '0'을 두면 기존 원문 편집기로 돌아간다. */
+  /** 기본으로 켠다(§3.3). 설정에서 끄면 localStorage에 '0'을 두고 고정폭 원문 편집과 블록 편집을 쓴다. */
   function enabled() { return session ?? localStorage.getItem(KEY) !== '0'; }
   /** 자체 시험처럼 이번 실행에서만 끄거나 켤 때 쓴다. 저장된 설정은 바꾸지 않는다. */
   function setSession(on) {
@@ -20,7 +20,7 @@ const LivePreview = (() => {
   }
 
   function extension(api) {
-    const {Decoration, EditorView, StateField, WidgetType, syntaxTree} = api;
+    const {Decoration, EditorView, StateField, ViewPlugin, WidgetType, syntaxTree} = api;
 
     class Bullet extends WidgetType {
       eq() { return true; }
@@ -133,7 +133,7 @@ const LivePreview = (() => {
     const calloutLabels = {note:'참고', tip:'팁', important:'중요', warning:'주의', caution:'주의'};
     // 구문 강조: 읽기 화면과 같이 등록된 언어만 hljs로 나누고, 결과는 장식 범위로만 쓴다(HTML을 넣지 않는다).
     const highlightCache = new Map();
-    function highlight(code, lang, offset, out) {
+    function highlight(code, lang, offset, out, start = 0, end = Infinity) {
       if (typeof hljs === 'undefined' || !hljs.getLanguage(lang) || code.length > 200_000) return;
       const key = lang + '\n' + code;
       let tokens = highlightCache.get(key);
@@ -161,7 +161,9 @@ const LivePreview = (() => {
         if (highlightCache.size > 200) highlightCache.clear();
         highlightCache.set(key, tokens);
       }
-      for (const [a, b, cls] of tokens) out.push(mark(cls).range(offset + a, offset + b));
+      for (const [a, b, cls] of tokens) {
+        if (offset + b >= start && offset + a <= end) out.push(mark(cls).range(offset + a, offset + b));
+      }
     }
 
     // Mermaid 위젯: 읽기 화면과 같은 렌더러로 그리고, 실패하면 오류 문구를 보인다.
@@ -255,34 +257,46 @@ const LivePreview = (() => {
       return rows;
     }
 
-    function build(state) {
+    // 블록 위젯(표·블록 수식·Mermaid)을 품을 수 있는 노드. 블록 모드는 이 노드만 내려가 본다.
+    const containers = new Set(['Document', 'Blockquote', 'BulletList', 'OrderedList', 'ListItem', 'Table', 'FencedCode', 'WritingMathBlock']);
+
+    /**
+     * 장식 계산. blocks가 참이면 문서 전체에서 블록 위젯만, 거짓이면 [from, to] 안의 줄·글자 장식만 만든다.
+     * 블록 위젯은 StateField가, 나머지는 화면에 보이는 범위만 ViewPlugin이 맡아 큰 문서에서도 입력이 밀리지 않는다.
+     */
+    function build(state, {blocks, from:start = 0, to:end = state.doc.length}) {
       const {doc, selection} = state;
       const ranges = [];
+      const add = blocks ? () => {} : r => ranges.push(r);
+      const addBlock = blocks ? r => ranges.push(r) : () => {};
       const touches = (from, to) => selection.ranges.some(r => r.from <= to && r.to >= from);
       const activeLine = pos => {
         const l = doc.lineAt(pos);
         return touches(l.from, l.to);
       };
+      // 줄 장식은 계산 범위 안의 줄에만 단다.
       const lineClass = (from, to, cls) => {
-        for (let n = doc.lineAt(from).number, last = doc.lineAt(to).number; n <= last; n++) {
+        if (blocks) return;
+        for (let n = doc.lineAt(Math.max(from, start)).number, last = doc.lineAt(Math.min(to, end)).number; n <= last; n++) {
           ranges.push(line(cls).range(doc.line(n).from));
         }
       };
       // 기호 뒤의 공백 한 칸까지 같이 숨긴다.
       const hideMark = (from, to, withSpace = false) => {
         if (withSpace && doc.sliceString(to, to + 1) === ' ') to++;
-        if (to > from) ranges.push(hide.range(from, to));
+        if (to > from) add(hide.range(from, to));
       };
 
       const fmEnd = frontmatterEnd(doc);
-      if (fmEnd) lineClass(0, fmEnd, 'cm-lp-fm');
+      if (fmEnd && start < fmEnd) lineClass(0, fmEnd, 'cm-lp-fm');
 
-      syntaxTree(state).iterate({enter(node) {
+      syntaxTree(state).iterate({from:start, to:end, enter(node) {
         const {name, from, to} = node;
         if (fmEnd && from < fmEnd) return name === 'Document';
+        if (blocks && !containers.has(name)) return false;
         const heading = /^ATXHeading(\d)$/.exec(name) || /^SetextHeading(\d)$/.exec(name);
         if (heading) {
-          ranges.push(line(`cm-lp-h cm-lp-h${heading[1]}`).range(doc.lineAt(from).from));
+          add(line(`cm-lp-h cm-lp-h${heading[1]}`).range(doc.lineAt(from).from));
           return true;
         }
         switch (name) {
@@ -295,7 +309,7 @@ const LivePreview = (() => {
             lineClass(from, to, callout ? `cm-lp-quote cm-lp-callout-${callout[2].toLowerCase()}` : 'cm-lp-quote');
             if (callout && !touches(first.from, first.to)) {
               const start = first.from + callout[1].length;
-              ranges.push(Decoration.replace({widget:new Label(calloutLabels[callout[2].toLowerCase()] ?? callout[2], 'cm-lp-callout')})
+              add(Decoration.replace({widget:new Label(calloutLabels[callout[2].toLowerCase()] ?? callout[2], 'cm-lp-callout')})
                 .range(start, first.from + callout[0].length));
             }
             return true;
@@ -307,28 +321,28 @@ const LivePreview = (() => {
             if (!activeLine(from) && node.node.parent?.getChild('Task')) {
               hideMark(from, to, true);
             } else if (!activeLine(from) && node.node.parent?.parent?.name === 'BulletList') {
-              ranges.push(Decoration.replace({widget:new Bullet()}).range(from, to));
-            } else ranges.push(mark('cm-lp-listmark').range(from, to));
+              add(Decoration.replace({widget:new Bullet()}).range(from, to));
+            } else add(mark('cm-lp-listmark').range(from, to));
             return false;
           case 'TaskMarker':
             if (!activeLine(from)) {
               const checked = /x/i.test(doc.sliceString(from, to));
-              ranges.push(Decoration.replace({widget:new Check(from, checked)}).range(from, to));
-              if (checked) ranges.push(mark('cm-lp-done').range(to, doc.lineAt(to).to));
+              add(Decoration.replace({widget:new Check(from, checked)}).range(from, to));
+              if (checked) add(mark('cm-lp-done').range(to, doc.lineAt(to).to));
             }
             return false;
           case 'HorizontalRule':
-            if (!activeLine(from)) ranges.push(Decoration.replace({widget:new Rule()}).range(from, to));
+            if (!activeLine(from)) add(Decoration.replace({widget:new Rule()}).range(from, to));
             return false;
-          case 'StrongEmphasis': ranges.push(mark('cm-lp-strong').range(from, to)); return true;
-          case 'Emphasis': ranges.push(mark('cm-lp-em').range(from, to)); return true;
-          case 'Strikethrough': ranges.push(mark('cm-lp-strike').range(from, to)); return true;
+          case 'StrongEmphasis': add(mark('cm-lp-strong').range(from, to)); return true;
+          case 'Emphasis': add(mark('cm-lp-em').range(from, to)); return true;
+          case 'Strikethrough': add(mark('cm-lp-strike').range(from, to)); return true;
           case 'EmphasisMark':
           case 'StrikethroughMark':
             if (!activeLine(from)) hideMark(from, to);
             return false;
           case 'InlineCode':
-            ranges.push(mark('cm-lp-code').range(from, to));
+            add(mark('cm-lp-code').range(from, to));
             if (!activeLine(from)) {
               for (let child = node.node.firstChild; child; child = child.nextSibling) {
                 if (child.name === 'CodeMark') hideMark(child.from, child.to);
@@ -343,18 +357,18 @@ const LivePreview = (() => {
               const src = doc.sliceString(url.from, url.to).replace(/^<|>$/g, '');
               const alt = doc.sliceString(from + 2, altEnd.from);
               const widget = new Picture(src, alt, from);
-              if (activeLine(from)) ranges.push(Decoration.widget({widget, side:1}).range(to));
+              if (activeLine(from)) add(Decoration.widget({widget, side:1}).range(to));
               else {
-                ranges.push(Decoration.replace({widget}).range(from, to));
+                add(Decoration.replace({widget}).range(from, to));
                 return false;
               }
             }
-            ranges.push(mark('cm-lp-image').range(from, to));
+            add(mark('cm-lp-image').range(from, to));
             return true;
           }
           case 'Link': {
             if (doc.sliceString(from, from + 2) === '[!' && doc.lineAt(from).text.trimStart().startsWith('>')) return false;
-            ranges.push(mark(name === 'Image' ? 'cm-lp-image' : 'cm-lp-link').range(from, to));
+            add(mark(name === 'Image' ? 'cm-lp-image' : 'cm-lp-link').range(from, to));
             if (activeLine(from)) return true;
             // 대괄호 안 글자만 남기고 기호와 주소는 숨긴다.
             let closed = false;
@@ -380,18 +394,19 @@ const LivePreview = (() => {
             // Mermaid는 커서가 없으면 그림으로 보이고, 그림을 누르면 원문으로 펼친다.
             if (lang === 'mermaid' && closed && !active && typeof Diagram !== 'undefined') {
               const source = bodyTo > bodyFrom ? doc.sliceString(bodyFrom, bodyTo) : '';
-              ranges.push(Decoration.replace({widget:new Mermaid(source.trim(), bodyFrom), block:true}).range(from, to));
+              addBlock(Decoration.replace({widget:new Mermaid(source.trim(), bodyFrom), block:true}).range(from, to));
               return false;
             }
-            if (lang && bodyTo > bodyFrom) highlight(doc.sliceString(bodyFrom, bodyTo), lang, bodyFrom, ranges);
-            for (let n = first.number; n <= last.number; n++) {
+            if (!blocks && lang && bodyTo > bodyFrom) highlight(doc.sliceString(bodyFrom, bodyTo), lang, bodyFrom, ranges, start, end);
+            if (blocks) return false;
+            for (let n = doc.lineAt(Math.max(from, start)).number, stop = doc.lineAt(Math.min(to, end)).number; n <= stop; n++) {
               const l = doc.line(n);
               const fence = (n === first.number || (n === last.number && /^\s*(`{3,}|~{3,})\s*$/.test(l.text)));
               const edge = n === first.number ? ' cm-lp-codefirst' : n === last.number ? ' cm-lp-codelast' : '';
-              ranges.push(line(`cm-lp-codeblock${edge}${fence && !active ? ' cm-lp-fence' : ''}`).range(l.from));
+              add(line(`cm-lp-codeblock${edge}${fence && !active ? ' cm-lp-fence' : ''}`).range(l.from));
               if (fence && !active && l.to > l.from) {
                 const info = n === first.number ? l.text.replace(/^\s*(`{3,}|~{3,})\s*/, '').trim() : '';
-                ranges.push(Decoration.replace({widget:new Label(info, 'cm-lp-lang')}).range(l.from, l.to));
+                add(Decoration.replace({widget:new Label(info, 'cm-lp-lang')}).range(l.from, l.to));
               }
             }
             return false;
@@ -399,18 +414,18 @@ const LivePreview = (() => {
           case 'WritingMathBlock':
             if (!touches(from, to)) {
               const source = doc.sliceString(from, to).replace(/^\$\$[ \t]*\n?/, '').replace(/\n?\$\$[ \t]*$/, '');
-              ranges.push(Decoration.replace({widget:new MathWidget(source, true, from), block:true}).range(from, to));
+              addBlock(Decoration.replace({widget:new MathWidget(source, true, from), block:true}).range(from, to));
             } else lineClass(from, to, 'cm-lp-codeblock');
             return false;
           case 'WritingMath':
             if (!activeLine(from)) {
               const source = doc.sliceString(from, to).replace(/^\$+|\$+$/g, '');
-              ranges.push(Decoration.replace({widget:new MathWidget(source, false, from)}).range(from, to));
+              add(Decoration.replace({widget:new MathWidget(source, false, from)}).range(from, to));
             }
             return false;
           case 'Table':
             if (!touches(from, to)) {
-              ranges.push(Decoration.replace({widget:new Table(tableRows(state, node.node), doc.sliceString(from, to)), block:true}).range(from, to));
+              addBlock(Decoration.replace({widget:new Table(tableRows(state, node.node), doc.sliceString(from, to)), block:true}).range(from, to));
             } else lineClass(from, to, 'cm-lp-tablesrc');
             return false;
           default:
@@ -420,19 +435,38 @@ const LivePreview = (() => {
       return Decoration.set(ranges, true);
     }
 
-    const field = StateField.define({
-      create: build,
+    // 블록 위젯은 줄 높이를 바꾸므로 StateField로 문서 전체에 둔다(블록 수준 노드만 훑는다).
+    const blockField = StateField.define({
+      create: state => build(state, {blocks:true}),
       update(value, tr) {
-        if (tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)) return build(tr.state);
+        if (tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)) return build(tr.state, {blocks:true});
         return value;
       },
       provide: f => EditorView.decorations.from(f),
     });
-    return [field, EditorView.contentAttributes.of({class:'cm-live'})];
+    // 줄·글자 장식은 화면에 그리는 범위(viewport)만 계산한다.
+    const inlinePlugin = ViewPlugin.fromClass(class {
+      constructor(view) { this.decorations = this.compute(view); }
+      compute(view) { return build(view.state, {blocks:false, from:view.viewport.from, to:view.viewport.to}); }
+      update(u) {
+        if (u.docChanged || u.selectionSet || u.viewportChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) {
+          this.decorations = this.compute(u.view);
+        }
+      }
+    }, {decorations:v => v.decorations});
+    return [blockField, inlinePlugin, EditorView.contentAttributes.of({class:'cm-live'})];
   }
 
   document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('layout')?.classList.toggle('live', enabled());
+    // 설정 > 화면의 스위치. 편집 중이면 바로 편집기 장식을 바꾼다.
+    const toggle = document.getElementById('settingLive');
+    if (!toggle) return;
+    toggle.checked = enabled();
+    toggle.addEventListener('change', () => {
+      setEnabled(toggle.checked);
+      if (typeof Editor !== 'undefined') Editor.refreshLive();
+    });
   });
   return {enabled, setEnabled, setSession, extension};
 })();
