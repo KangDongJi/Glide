@@ -10,10 +10,10 @@ Glide는 README, 설계 문서, 아키텍처 결정 기록(ADR), AI 에이전트
 
 | OS | 설치 파일 |
 |---|---|
-| macOS 12 이상 · Apple Silicon | [Glide 0.1.0 DMG](https://github.com/KangDongJi/Glide/releases/download/v0.1.0/Glide-0.1.0.dmg) · 6.17 MiB |
+| macOS 12 이상 · Apple Silicon | [Glide 0.1.1 DMG](https://github.com/KangDongJi/Glide/releases/download/v0.1.1/Glide-0.1.1.dmg) · 6.12 MiB |
 | Windows | NSIS 설치 파일은 배포 준비 중입니다. [Windows 빌드 안내](docs/RELEASE.md#windows) |
 
-macOS에서는 DMG를 열고 `Glide.app`을 **응용 프로그램** 폴더로 복사합니다. 현재 DMG는 Developer ID 서명과 Apple 공증이 적용되기 전의 프리릴리스입니다. [릴리스 노트](https://github.com/KangDongJi/Glide/releases/tag/v0.1.0)
+macOS에서는 DMG를 열고 `Glide.app`을 **응용 프로그램** 폴더로 복사합니다. 현재 DMG는 Developer ID 서명과 Apple 공증이 적용되기 전의 프리릴리스입니다. 처음 열 때 차단되면 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 누릅니다. [릴리스 노트](https://github.com/KangDongJi/Glide/releases/tag/v0.1.1)
 
 ## 처음 사용하기
 

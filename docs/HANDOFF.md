@@ -22,7 +22,7 @@
 |---|---|
 | Rust | 105개 통과, 네트워크 시험 1개 제외 |
 | 디버그 번들 | `cargo tauri build --debug --bundles app --no-sign --no-binary-patching -- --locked --offline` 통과 |
-| macOS 내부 릴리스 | Glide 0.1.0 arm64. `.app` 8.73MiB, `.dmg` 6.17MiB. DMG 체크섬, 읽기 전용 마운트, 내장 실행 파일과 `/Applications` 링크 확인. Developer ID 서명과 공증은 배포 검증 항목에 남아 있다. |
+| macOS 프리릴리스 | Glide 0.1.1 arm64, 임시(ad-hoc) 서명. `.app` 8.68MiB, `.dmg` 6.12MiB. DMG 체크섬, 읽기 전용 마운트, 번들 서명 검증과 `/Applications` 링크 확인. 식별자만 바꾼 같은 빌드로 창 표시 확인. Developer ID 서명과 공증은 배포 검증 항목에 남아 있다. |
 | P01 로컬 | 로컬 이미지·열기 요청·경로·탐색 경계와 문서 정화 자체 보고서 통과. 원격 이미지 허용과 OS 파일 연결은 별도 |
 | P02 기본 | 14/14. 20초 연속 쓰기 뒤 읽던 위치 유지, 최종본 0.15초 수렴 |
 | P02 2분 | 기준판 14/14, 최종본 수렴 0.57초. 작업판 첫 실행 13/14, 1.06초(Rust 이벤트 발행 전 0.96초). 재시험 14/14, 0.62초. 읽던 위치 유지는 두 번 모두 통과 |
