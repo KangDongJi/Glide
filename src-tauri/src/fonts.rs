@@ -69,6 +69,25 @@ const NANUM_SQUARE: [FontFile; 2] = [
     },
 ];
 
+const NANUM_MYEONGJO: [FontFile; 2] = [
+    FontFile {
+        name: "NanumMyeongjo.ttf",
+        url: "https://hangeul.pstatic.net/hangeul_static/webfont/NanumMyeongjo/NanumMyeongjo.ttf",
+        size: 2_536_032,
+        sha256: "eb4a9de3022ed2744c062a4c45332e87715462bf72f35edc34fe84529b4ac13d",
+        #[cfg(windows)]
+        display_name: "NanumMyeongjo",
+    },
+    FontFile {
+        name: "NanumMyeongjoBold.ttf",
+        url: "https://hangeul.pstatic.net/hangeul_static/webfont/NanumMyeongjo/NanumMyeongjoBold.ttf",
+        size: 4_638_736,
+        sha256: "cf4e037a3b0f179715a7d8563d507f952858bc6e00092c5c69ef81af2e3be1f1",
+        #[cfg(windows)]
+        display_name: "NanumMyeongjo Bold",
+    },
+];
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FontInstalled {
@@ -81,6 +100,7 @@ fn font_files(font: &str) -> Result<&'static [FontFile], CmdError> {
     match font {
         "nanum-gothic" => Ok(&NANUM_GOTHIC),
         "nanum-square" => Ok(&NANUM_SQUARE),
+        "nanum-myeongjo" => Ok(&NANUM_MYEONGJO),
         _ => Err(CmdError::new("InvalidChoice", "설치할 수 없는 글꼴입니다.")),
     }
 }
@@ -463,7 +483,17 @@ mod tests {
             font_files("nanum-square").unwrap()[0].name,
             "NanumSquareNeoTTF-bRg.ttf"
         );
-        for invalid in ["system", "d2coding", "NanumGothic", "../nanum-gothic", ""] {
+        let myeongjo = font_files("nanum-myeongjo").unwrap();
+        assert_eq!(myeongjo[0].name, "NanumMyeongjo.ttf");
+        assert_eq!(myeongjo[1].name, "NanumMyeongjoBold.ttf");
+        for invalid in [
+            "system",
+            "system-serif",
+            "d2coding",
+            "NanumGothic",
+            "../nanum-gothic",
+            "",
+        ] {
             assert_eq!(font_files(invalid).err().unwrap().code, "InvalidChoice");
         }
     }
@@ -490,7 +520,7 @@ mod tests {
             check_size_limit(MAX_FONT_BYTES + 1).unwrap_err().code,
             "FontSize"
         );
-        for spec in NANUM_GOTHIC.iter().chain(&NANUM_SQUARE) {
+        for spec in NANUM_GOTHIC.iter().chain(&NANUM_SQUARE).chain(&NANUM_MYEONGJO) {
             assert!(verify_size(spec.size, spec).is_ok());
             assert_eq!(
                 verify_size(spec.size - 1, spec).unwrap_err().code,

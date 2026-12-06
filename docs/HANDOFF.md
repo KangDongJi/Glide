@@ -6,6 +6,12 @@
 
 2026-12-04 기준 `main`에 P01~P11, 네이티브 메뉴, UI 구조 개선 및 전체 코드·메모리 리팩토링이 반영돼 있다.
 
+### 본문 글꼴 선택 상자 검증 (2026-12-06, `design/doc-font-select`)
+
+- macOS에서 `cargo test` 101개 통과·네트워크 시험 1개 제외, `cargo check` 및 `cargo tauri build --debug --bundles app` 통과. 나눔명조 TTF 두 파일의 고정 URL·크기·SHA-256 상수가 §6.5 표와 일치했다.
+- JavaScriptCore에서 `ui/app.js`, `ui/p4.js`, 미리보기 mock의 구문을 확인했다. 기준 글꼴 하나에서만 폭이 달라지는 시스템 명조 감지와 설치 성공·재시작 필요·실패 처리를 모의 입력으로 확인했다.
+- 요청 범위에 따라 실제 앱 실행·글꼴 설치·P02 수용 시험을 생략했다. Windows 빌드와 실제 WebView에서의 글꼴 감지·등록은 미검증이다.
+
 ### 본문 글꼴 설정 검증 (2026-12-06, `feat/doc-font-install`)
 
 - macOS `cargo test` 100개 통과·1개 제외. `cargo check` 통과. 공식 TTF 4개의 내려받기 응답 크기·SHA-256이 §6.5 표와 일치했다.

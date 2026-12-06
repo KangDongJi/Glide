@@ -91,6 +91,8 @@
   --doc-font-system:"MarkGlide Hangul",var(--sans);
   --doc-font-nanum-gothic:"NanumGothic","나눔고딕",var(--sans);
   --doc-font-nanum-square:"NanumSquare Neo","NanumSquare Neo TTF","NanumSquare Neo OTF","NanumSquare Neo Variable","나눔스퀘어 네오 TTF",var(--sans);
+  --doc-font-system-serif:"AppleMyungjo",serif,var(--sans);
+  --doc-font-nanum-myeongjo:"NanumMyeongjo","나눔명조",var(--sans);
   --doc-font-d2coding:"D2Coding",var(--sans);
   --doc-font:var(--doc-font-system);
   color-scheme: light;
@@ -880,6 +882,9 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .doc{width:100%;padding:27px var(--doc-gutter) 110px;line-height:var(--doc-lh);letter-spacing:normal;overflow-wrap:anywhere}
 :root[data-doc-font="nanum-gothic"]{--doc-font:var(--doc-font-nanum-gothic)}
 :root[data-doc-font="nanum-square"]{--doc-font:var(--doc-font-nanum-square)}
+:root[data-platform="windows"]{--doc-font-system-serif:"Batang","바탕",serif,var(--sans)}
+:root[data-doc-font="system-serif"]{--doc-font:var(--doc-font-system-serif)}
+:root[data-doc-font="nanum-myeongjo"]{--doc-font:var(--doc-font-nanum-myeongjo)}
 :root[data-doc-font="d2coding"]{--doc-font:var(--doc-font-d2coding)}
 :where(#docBody) :is(.mermaid-card,.empty){--doc-font:var(--doc-font-system)}
 :where(#docBody) :is(p,li,th,td,dd,blockquote):not(.inline-toc *,.erd-card *){font-family:var(--doc-font)}
@@ -1101,17 +1106,35 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .setting-options.with-icons label span { gap: 4px; min-height: 30px; }
 .setting-options.with-icons.cols-4 label span { gap: 3px; }
 .setting-options.with-icons svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round; transform: translateY(-1px); }
-#settingDocFont .doc-font-sample { text-align: center; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; line-height: 1.15; }
+.doc-font-picker { min-width: 0; max-width: 100%; margin-inline-start: auto; }
+.doc-font-trigger { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 34px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--seg-track); color: var(--doc-text); text-align: start; font-size: var(--fs-sm); }
+.doc-font-trigger:is(:hover:not(:disabled), [aria-expanded="true"]) { background: var(--shell-panel); }
+.doc-font-trigger:focus-visible { outline-offset: -2px; }
+.doc-font-chevron, .doc-font-check { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round; }
+.doc-font-trigger[aria-expanded="true"] .doc-font-chevron { transform: rotate(180deg); }
+.doc-font-sample { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-font-sample[data-font="system"] { font-family: var(--doc-font-system); }
 .doc-font-sample[data-font="nanum-gothic"] { font-family: var(--doc-font-nanum-gothic); }
 .doc-font-sample[data-font="nanum-square"] { font-family: var(--doc-font-nanum-square); }
+.doc-font-sample[data-font="system-serif"] { font-family: var(--doc-font-system-serif); }
+.doc-font-sample[data-font="nanum-myeongjo"] { font-family: var(--doc-font-nanum-myeongjo); }
 .doc-font-sample[data-font="d2coding"] { font-family: var(--doc-font-d2coding); }
-#settingDocFont input:disabled { cursor: default; }
-#settingDocFont input:disabled + span { color: var(--doc-text-muted); opacity: .65; }
-.doc-font-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; width: 100%; }
-.doc-font-actions > span { display: inline-flex; align-items: center; gap: 4px; }
-.doc-font-status { width: 100%; margin: 0; text-align: end; }
-.doc-font-status:empty { position: absolute; }
+.doc-font-popup { position: fixed; z-index: 1; width: max-content; overflow: auto; overscroll-behavior: contain; padding: 6px; border: 1px solid var(--doc-border-strong); border-radius: 12px; background: var(--shell-elev); box-shadow: var(--shadow); }
+.doc-font-list:focus { outline: none; }
+.doc-font-divider { margin: 3px 0; border-block-start: 1px solid var(--doc-border); }
+.doc-font-row { display: flex; align-items: center; gap: 8px; min-height: 32px; padding-inline: 8px; border-radius: 8px; }
+.doc-font-row:hover, :where(.doc-font-list:focus-within) .doc-font-row:has([data-active]) { background: var(--shell-sidebar); }
+.doc-font-row:has([aria-selected="true"]) { background: var(--accent-soft); }
+.doc-font-list:focus-visible .doc-font-row:has([data-active]) { outline: 1px solid var(--accent); outline-offset: -1px; }
+.doc-font-option { display: flex; flex: 1; align-items: center; align-self: stretch; justify-content: space-between; gap: 8px; min-width: 0; cursor: pointer; }
+.doc-font-option[aria-disabled="true"] { color: var(--doc-text-muted); cursor: default; }
+.doc-font-check { display: none; color: var(--accent); }
+.doc-font-option[aria-selected="true"] .doc-font-check { display: block; }
+.doc-font-row .pill.doc-font-action { flex: none; height: 24px; min-height: 24px; padding-inline: 5px; border-radius: 5px; }
+.doc-font-result { flex: none; color: var(--doc-text-muted); font-size: var(--fs-sm); white-space: nowrap; }
+.doc-font-result:empty { position: absolute; }
+.doc-font-result[data-error] { color: var(--caution); }
+.doc-font-note { margin: 4px 0 0; padding: 5px 3px 1px; border-block-start: 1px solid var(--doc-border); color: var(--doc-text-muted); font-size: var(--fs-xs); word-break: keep-all; overflow-wrap: anywhere; }
 .setting-row .pill { min-height: 28px; font-size: var(--fs-sm); }
 .settings-popup .setting-toggle { appearance: none; display: flex; align-items: center; justify-content: flex-start; flex: 0 0 40px; width: auto; height: 24px; margin: 0; padding: 3px; border: 1px solid var(--doc-text-muted); border-radius: 12px; background: var(--shell-bg); color: var(--doc-text-muted); cursor: pointer; }
 .setting-toggle::before { content: ""; flex: 0 0 14px; height: 14px; border-radius: 50%; background: currentColor; }
