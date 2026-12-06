@@ -1147,8 +1147,32 @@ const Diagram = (() => {
     }
   }
 
+  // 라이브 프리뷰 위젯처럼 카드 밖에서 그림만 필요할 때 쓴다. 읽기 화면과 같은 캐시·직렬화·정화 경로를 쓴다.
+  async function renderSvgElement(src) {
+    const theme = effectiveTheme();
+    const key = cacheKey(src, theme, '');
+    let rendered = cacheGet(key);
+    if (!rendered) {
+      const { svgText, model } = await renderMermaid('mdv-m-' + (++uidCounter), src, theme, { captureFlow: true });
+      const probe = document.createElement('template');
+      probe.innerHTML = svgText;
+      const probeSvg = probe.content.querySelector('svg');
+      rendered = { svgText, box: probeSvg ? parseViewBox(probeSvg) : { x: 0, y: 0, width: 600, height: 400 }, model };
+      cacheSet(key, rendered);
+    }
+    // Mermaid securityLevel:'strict' 내장 DOMPurify를 거친 SVG만 삽입
+    const tpl = document.createElement('template');
+    tpl.innerHTML = rendered.svgText;
+    const svg = tpl.content.querySelector('svg');
+    if (!svg) throw new Error('렌더링 결과에 SVG 요소가 없습니다');
+    // 읽기 화면에 같은 그림이 남아 있어도 ID·마커 참조가 섞이지 않게 한다.
+    scopeFlowSvg(svg);
+    return svg;
+  }
+
   return {
     renderAll,
+    renderSvgElement,
     cleanup: () => { clearTimeout(errorConfirmTimer); cleanupCards(true); },
     flushDeferred,
     onThemeChange,

@@ -1112,3 +1112,7 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .cm-live .cm-lp-table tr:last-child td{border-bottom:0}
 .cm-live .cm-lp-math-block{padding:8px 48px;text-align:center;cursor:text}
 .cm-live .cm-lp-math{cursor:text}
+.cm-live .cm-lp-mermaid{margin:6px 48px;padding:14px;border:var(--doc-rule-width) solid var(--doc-border);border-radius:10px;background:var(--doc-code-block-bg);text-align:center;cursor:text;overflow:auto}
+.cm-live .cm-lp-mermaid svg{max-width:100%;height:auto}
+.cm-live .cm-lp-mermaid-status{font-size:var(--fs-md);color:var(--doc-text-muted);padding:20px 0}
+.cm-live .cm-lp-mermaid-error .cm-lp-mermaid-status{color:var(--danger, #e5534b);text-align:left;padding:0}

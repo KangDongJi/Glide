@@ -131,6 +131,70 @@ const LivePreview = (() => {
 
     // 읽기 화면(enhance.js)과 같은 이름표를 쓴다.
     const calloutLabels = {note:'참고', tip:'팁', important:'중요', warning:'주의', caution:'주의'};
+    // 구문 강조: 읽기 화면과 같이 등록된 언어만 hljs로 나누고, 결과는 장식 범위로만 쓴다(HTML을 넣지 않는다).
+    const highlightCache = new Map();
+    function highlight(code, lang, offset, out) {
+      if (typeof hljs === 'undefined' || !hljs.getLanguage(lang) || code.length > 200_000) return;
+      const key = lang + '\n' + code;
+      let tokens = highlightCache.get(key);
+      if (!tokens) {
+        tokens = [];
+        try {
+          const html = hljs.highlight(code, {language:lang, ignoreIllegals:true}).value;
+          // 화면에 붙이지 않는 별도 문서에서 읽어 글자 위치와 class만 뽑는다.
+          const parsed = new DOMParser().parseFromString(`<pre>${html}</pre>`, 'text/html').body.firstChild;
+          let at = 0;
+          const walk = (node, cls) => {
+            for (const child of node.childNodes) {
+              if (child.nodeType === Node.TEXT_NODE) {
+                if (cls && child.data.length) tokens.push([at, at + child.data.length, cls]);
+                at += child.data.length;
+              } else if (child.nodeType === Node.ELEMENT_NODE) {
+                const own = [...child.classList].filter(c => /^hljs-[\w-]+$|^[\w-]+_$/.test(c)).join(' ');
+                walk(child, own || cls);
+              }
+            }
+          };
+          walk(parsed, '');
+          if (at !== code.length) tokens = [];
+        } catch { tokens = []; }
+        if (highlightCache.size > 200) highlightCache.clear();
+        highlightCache.set(key, tokens);
+      }
+      for (const [a, b, cls] of tokens) out.push(mark(cls).range(offset + a, offset + b));
+    }
+
+    // Mermaid 위젯: 읽기 화면과 같은 렌더러로 그리고, 실패하면 오류 문구를 보인다.
+    class Mermaid extends WidgetType {
+      constructor(source, pos) { super(); this.source = source; this.pos = pos; }
+      eq(other) { return other.source === this.source; }
+      toDOM(view) {
+        const wrap = document.createElement('div');
+        wrap.className = 'cm-lp-mermaid';
+        const status = document.createElement('div');
+        status.className = 'cm-lp-mermaid-status';
+        status.textContent = this.source ? '다이어그램을 그리는 중…' : '빈 Mermaid 블록입니다';
+        wrap.appendChild(status);
+        if (this.source) {
+          Diagram.renderSvgElement(this.source).then(svg => {
+            wrap.replaceChildren(svg);
+            view.requestMeasure();
+          }).catch(err => {
+            status.textContent = `다이어그램 오류: ${String(err?.str || err?.message || err).split('\n')[0]}`;
+            wrap.classList.add('cm-lp-mermaid-error');
+          });
+        }
+        wrap.addEventListener('mousedown', e => {
+          e.preventDefault();
+          view.dispatch({selection:{anchor:this.pos}});
+          view.focus();
+        });
+        return wrap;
+      }
+      get estimatedHeight() { return 240; }
+      ignoreEvent() { return false; }
+    }
+
     const hide = Decoration.replace({});
     const line = cls => Decoration.line({class:cls});
     const mark = cls => Decoration.mark({class:cls});
@@ -262,6 +326,17 @@ const LivePreview = (() => {
           case 'FencedCode': {
             const first = doc.lineAt(from), last = doc.lineAt(to);
             const active = touches(from, to);
+            const lang = first.text.replace(/^\s*(`{3,}|~{3,})\s*/, '').split(/[\s{]/)[0].toLowerCase();
+            const closed = last.number > first.number && /^\s*(`{3,}|~{3,})\s*$/.test(last.text);
+            const bodyFrom = first.number < doc.lines ? doc.line(first.number + 1).from : first.to;
+            const bodyTo = closed ? doc.line(last.number - 1).to : last.to;
+            // Mermaid는 커서가 없으면 그림으로 보이고, 그림을 누르면 원문으로 펼친다.
+            if (lang === 'mermaid' && closed && !active && typeof Diagram !== 'undefined') {
+              const source = bodyTo > bodyFrom ? doc.sliceString(bodyFrom, bodyTo) : '';
+              ranges.push(Decoration.replace({widget:new Mermaid(source.trim(), bodyFrom), block:true}).range(from, to));
+              return false;
+            }
+            if (lang && bodyTo > bodyFrom) highlight(doc.sliceString(bodyFrom, bodyTo), lang, bodyFrom, ranges);
             for (let n = first.number; n <= last.number; n++) {
               const l = doc.line(n);
               const fence = (n === first.number || (n === last.number && /^\s*(`{3,}|~{3,})\s*$/.test(l.text)));
