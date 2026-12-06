@@ -135,14 +135,28 @@ const P4 = (() => {
       button.type = 'button';
       button.className = 'recent-doc';
       button.dataset.recentId = item.id;
-      button.textContent = item.name;
-      button.title = item.name;
+      const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      icon.setAttribute('aria-hidden', 'true');
+      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      use.setAttribute('href', '#i-file');
+      icon.appendChild(use);
+      const name = document.createElement('span');
+      name.className = 'recent-doc-name';
+      name.textContent = item.name;
+      button.append(icon, name);
+      if (item.parentName) {
+        const parent = document.createElement('span');
+        parent.className = 'recent-doc-parent';
+        parent.textContent = item.parentName;
+        button.appendChild(parent);
+      }
+      button.title = item.parentName ? `${item.parentName} / ${item.name}` : item.name;
       button.onclick = () => openRecent(item.id);
       li.appendChild(button);
       list.appendChild(li);
       if (focusedId === item.id) button.focus();
     }
-    if (focusedId && !recent.some((item) => item.id === focusedId)) $('#emptyOpen').focus();
+    if (focusedId && !recent.some((item) => item.id === focusedId)) $('#emptyPrimary').focus();
   }
 
   async function openRecent(id) {

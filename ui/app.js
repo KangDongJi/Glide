@@ -804,17 +804,52 @@ function renderDoc(anchorInfo, opts = {}) {
   return null;
 }
 
-function updateEmptyMessage() {
-  const message = $('#emptyMessage');
-  if (!message) return;
-  $('#emptyProductDescription').hidden = !!folderView;
+// 빈 화면 상태별 제목·설명·버튼 (SPEC §8.2)
+function emptyState() {
+  const open = { label: '파일 열기', run: () => invoke('pick_open') };
+  const folder = { label: '폴더 열기', run: () => invoke('pick_folder') };
   if (!folderView) {
-    message.textContent = 'Markdown 파일이나 폴더를 열거나 창으로 끌어다 놓으세요.';
-  } else if (workspaceTree?.rootGen !== folderView.rootGen) {
-    message.textContent = '불러오는 중…';
-  } else {
-    message.textContent = workspaceTree.nodes.length ? '왼쪽 목록에서 문서를 선택하세요.' : '문서 없음';
+    return { title: 'Markdown 문서 열기', message: '기술 문서를 읽고 편집하는 마크다운 앱이에요. 파일이나 폴더를 열거나 창으로 끌어다 놓으세요.', primary: open, secondary: folder };
   }
+  if (workspaceTree?.rootGen !== folderView.rootGen) {
+    return { title: '불러오는 중…', message: '', primary: open, secondary: folder };
+  }
+  if (!workspaceTree.nodes.length) {
+    return {
+      title: '이 폴더에 문서가 없어요',
+      message: '새 Markdown 문서를 만들거나 다른 폴더를 여세요.',
+      primary: { label: '새 문서', run: () => $('#btnNewDoc').click() },
+      secondary: { label: '다른 폴더 열기', run: folder.run },
+    };
+  }
+  return { title: '문서를 선택하세요', message: '왼쪽 목록에서 고르거나 파일, 문서 검색으로 찾으세요.', primary: open, secondary: folder };
+}
+
+function updateEmptyMessage() {
+  const title = $('#emptyTitle');
+  if (!title) return;
+  const view = emptyState();
+  title.textContent = view.title;
+  const message = $('#emptyMessage');
+  message.textContent = view.message;
+  message.hidden = !view.message;
+  for (const [id, action] of [['#emptyPrimary', view.primary], ['#emptySecondary', view.secondary]]) {
+    const button = $(id);
+    button.textContent = action.label;
+    button.onclick = action.run;
+  }
+}
+
+function renderEmptyHint() {
+  const list = $('#emptyHint');
+  const items = [['O', '파일 열기'], ['⇧O', '폴더 열기'], ['K', '파일, 문서 검색']].map(([key, label]) => {
+    const li = document.createElement('li');
+    const kbd = document.createElement('kbd');
+    kbd.textContent = shortcutLabel(key);
+    li.append(kbd, ` ${label}`);
+    return li;
+  });
+  list.replaceChildren(...items);
 }
 
 function showEmpty() {
@@ -838,9 +873,7 @@ function showEmpty() {
   toc.open = false;
   $('#docBanners').after(meta, toc);
   $('#docBody').replaceChildren($('#emptyTemplate').content.cloneNode(true));
-  $('#emptyOpen').onclick = () => invoke('pick_open');
-  $('#emptyFolder').onclick = () => invoke('pick_folder');
-  $('#emptyHint').textContent = `${shortcutLabel('O')} 파일 열기 · ${shortcutLabel('⇧O')} 폴더 열기 · ${shortcutLabel('K')} 파일, 문서 검색`;
+  renderEmptyHint();
   updateEmptyMessage();
   P4.renderRecentDocs();
   renderStatusbar();
