@@ -26,6 +26,7 @@ fn main() {
             "pick_folder",
             "pick_open",
             "open_external",
+            "font_install",
             "open_in_editor",
             "timeline_list",
             "timeline_diff",

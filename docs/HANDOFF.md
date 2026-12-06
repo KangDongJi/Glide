@@ -6,6 +6,12 @@
 
 2026-12-04 기준 `main`에 P01~P11, 네이티브 메뉴, UI 구조 개선 및 전체 코드·메모리 리팩토링이 반영돼 있다.
 
+### 본문 글꼴 설정 검증 (2026-12-06, `feat/doc-font-install`)
+
+- macOS `cargo test` 100개 통과·1개 제외. `cargo check` 통과. 공식 TTF 4개의 내려받기 응답 크기·SHA-256이 §6.5 표와 일치했다.
+- Windows `cargo check --target x86_64-pc-windows-msvc`는 임시 Rust 타깃을 추가한 재시도에서도 Windows SDK의 C 헤더가 없어 중단됐다. Windows 글꼴 등록 함수는 같은 타깃에서 별도로 타입 검사를 통과했다.
+- 헤드리스 Chrome이 시작 중 종료됐다. JavaScriptCore에서 앱·프로토타입 스크립트의 구문과 글꼴 감지, 시스템 고딕 대체, 모의 설치 결과를 확인했다. 요청 범위에 따라 실제 앱 실행·글꼴 설치·수용 시험을 생략했다.
+
 ### macOS 블록 편집 검증 (2026-12-05, `codex/viewer-editing`)
 
 - 읽기 화면 본문 편집을 블록 단위(CM6, `data-sourcepos` 범위)로 바꾼 작업 트리에서 Rust 시험 95개 통과·1개 제외, macOS 디버그 앱 빌드, P02 14/14, P03 15/15(신규 ⑪: frontmatter 문서의 블록 편집, 다시 그리기 전 표 셀 더블클릭, 저장 바이트 확인)를 확인했다.

@@ -454,6 +454,16 @@
       }
       case 'allow_remote_images':
         return { base: `${location.origin}/mdlocal/r-preview/${args.docId}/` };
+      case 'font_install': {
+        const files = {
+          'nanum-gothic': ['NanumGothic.ttf', 'NanumGothicBold.ttf'],
+          'nanum-square': ['NanumSquareNeoTTF-bRg.ttf', 'NanumSquareNeoTTF-cBd.ttf'],
+        };
+        if (!Object.hasOwn(files, args.font)) throw { code: 'InvalidChoice', message: '설치할 수 없는 글꼴입니다.' };
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        if (params.has('fontInstallError')) throw { code: 'FontNetwork', message: '글꼴 다운로드에 실패했습니다. 네트워크 연결을 확인해 주세요.' };
+        return { files: files[args.font], alreadyInstalled: false, registered: false };
+      }
       case 'mark_edited':
       case 'print_doc':
       case 'set_native_menu_state':

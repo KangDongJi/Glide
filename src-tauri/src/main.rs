@@ -11,6 +11,7 @@ mod save;
 mod anchor;
 mod commands;
 mod fileio;
+mod fonts;
 mod frontmatter;
 mod native_menu;
 mod open_queue;
@@ -80,6 +81,7 @@ fn main() {
             commands::pick_folder,
             commands::pick_open,
             commands::open_external,
+            fonts::font_install,
             external_editor::open_in_editor,
             timeline::timeline_list,
             timeline::timeline_diff,
