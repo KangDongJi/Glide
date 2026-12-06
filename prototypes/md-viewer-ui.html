@@ -289,11 +289,11 @@ input::placeholder { color: var(--muted); opacity: 1; }
   unicode-range: U+0020, U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7FF;
 }
 .article { --doc-width: 780px; --doc-fs: 16px; --doc-lh: 1.76; --doc-gutter: 44px; width: min(100%, var(--doc-width)); padding: 27px var(--doc-gutter) 110px; margin: 0 auto; color: var(--ink); font-size: var(--doc-fs); line-height: var(--doc-lh); word-break: keep-all; overflow-wrap: anywhere; }
-:root[data-doc-font="nanum-gothic"] { --doc-font: var(--doc-font-nanum-gothic); }
-:root[data-doc-font="nanum-square"] { --doc-font: var(--doc-font-nanum-square); }
-:root[data-doc-font="d2coding"] { --doc-font: var(--doc-font-d2coding); }
+.article[data-doc-font="nanum-gothic"] { --doc-font: var(--doc-font-nanum-gothic); }
+.article[data-doc-font="nanum-square"] { --doc-font: var(--doc-font-nanum-square); }
+.article[data-doc-font="d2coding"] { --doc-font: var(--doc-font-d2coding); }
 .article :is(p,li,th,td,dd,blockquote):not(.doc-path,.doc-alert *,.inline-toc *,.erd-card *,.diagram *) { font-family: var(--doc-font); }
-:where(:root[data-doc-font]:not([data-doc-font="system"])) .article :is(h1,h2,h3,h4,h5,h6):not(.inline-toc *,.erd-card *,.diagram *) { font-family: var(--doc-font); }
+.article:where([data-doc-font]:not([data-doc-font="system"])) :is(h1,h2,h3,h4,h5,h6):not(.inline-toc *,.erd-card *,.diagram *) { font-family: var(--doc-font); }
 .article h1, .article h2, .article h3, .article h4 { color: var(--ink); line-height: 1.28; letter-spacing: -.027em; text-wrap: balance; }
 .article h1 { font-size: 2em; margin: 0 0 14px; font-weight: 750; letter-spacing: -.034em; }
 .article h2 { font-size: 1.5em; margin: 48px 0 12px; font-weight: 700; }
@@ -616,22 +616,34 @@ details[open] summary .chev { transform: rotate(180deg); }
 .setting-options label:hover span { color: var(--ink); }
 .setting-options input:checked + span { background: var(--setting-active-bg); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font-weight: 650; }
 .setting-options input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
-.setting-options.with-icons { width: min(324px, 100%); }
-.setting-options.with-icons label span { gap: 4px; min-height: 30px; }
+.setting-options.with-icons { --setting-option-height: 30px; width: min(324px, 100%); }
+.setting-options.with-icons label span { gap: 4px; min-height: var(--setting-option-height); }
 .setting-options.with-icons.cols-4 label span { gap: 3px; }
 .setting-options.with-icons svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; transform: translateY(-1px); }
-#settingDocFont .doc-font-sample { text-align: center; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; line-height: 1.15; }
+.setting-options.doc-font-picker { padding: 0; }
+.doc-font-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; min-height: calc(var(--setting-option-height) + 4px); padding: 0 10px; border: 0; border-radius: inherit; background: var(--nav); text-align: start; font-size: 12px; }
+.doc-font-trigger:is(:hover, [aria-expanded="true"]) { background: var(--setting-active-bg); }
+.doc-font-trigger:focus-visible { outline-offset: -2px; }
+.doc-font-trigger[aria-expanded="true"] svg { transform: rotate(180deg); }
+.doc-font-sample { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-font-sample[data-font="system"] { font-family: var(--doc-font-system); }
 .doc-font-sample[data-font="nanum-gothic"] { font-family: var(--doc-font-nanum-gothic); }
 .doc-font-sample[data-font="nanum-square"] { font-family: var(--doc-font-nanum-square); }
 .doc-font-sample[data-font="d2coding"] { font-family: var(--doc-font-d2coding); }
-#settingDocFont input:disabled { cursor: default; }
-#settingDocFont input:disabled + span { color: var(--muted); opacity: .65; }
-.doc-font-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; width: 100%; }
-.doc-font-actions > span { display: inline-flex; align-items: center; gap: 4px; }
-.doc-font-actions a { color: inherit; text-decoration: none; }
-.doc-font-status { width: 100%; margin: 0; text-align: end; }
-.doc-font-status:empty { position: absolute; }
+.popup.doc-font-popup { min-width: 0; border: 1px solid var(--line); overscroll-behavior: contain; }
+.doc-font-list:focus { outline: none; }
+.doc-font-row { display: flex; align-items: center; gap: 4px; min-height: 31px; padding-inline: 7px 3px; border-radius: 5px; }
+.doc-font-row:hover, .doc-font-list:focus-within .doc-font-row:has([data-active]) { background: var(--nav); }
+.doc-font-list:focus-visible .doc-font-row:has([data-active]) { outline: 1px solid var(--accent); outline-offset: -1px; }
+.doc-font-option { display: flex; flex: 1; align-items: center; align-self: stretch; gap: 6px; min-width: 0; cursor: pointer; }
+.doc-font-option[aria-disabled="true"] { color: var(--muted); cursor: default; }
+.doc-font-check { width: 12px; flex: none; color: var(--accent); visibility: hidden; }
+.doc-font-option[aria-selected="true"] .doc-font-check { visibility: visible; }
+.doc-font-row .button.doc-font-action { min-height: 24px; flex: none; padding-inline: 5px; text-decoration: none; }
+.doc-font-result { flex: none; padding-inline: 5px; color: var(--muted); font-size: 12px; }
+.doc-font-result:empty { position: absolute; padding: 0; }
+.doc-font-result[data-error] { color: var(--danger); }
+.doc-font-popup .doc-font-note { margin: 4px 0 0; padding: 5px 3px 1px; border-block-start: 1px solid var(--hairline); font-size: 11px; word-break: keep-all; }
 .setting-row .button { min-height: 28px; font-size: 12px; }
 .settings-popup .setting-toggle { appearance: none; display: flex; align-items: center; justify-content: flex-start; flex: 0 0 40px; width: auto; height: 24px; margin: 0; padding: 3px; border: 1px solid var(--muted); border-radius: 12px; background: var(--shell); color: var(--muted); cursor: pointer; }
 .setting-toggle::before { content: ""; flex: 0 0 14px; height: 14px; border-radius: 50%; background: currentColor; }
@@ -941,18 +953,42 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       </div>
       <div class="setting-row">
         <span id="settingDocFontLabel">본문 글꼴</span>
-        <div class="setting-options with-icons cols-4" id="settingDocFont" role="radiogroup" aria-labelledby="settingDocFontLabel">
-          <label><input type="radio" name="settingsDocFont" value="system" checked><span class="doc-font-sample" data-font="system">시스템 고딕</span></label>
-          <label><input type="radio" name="settingsDocFont" value="nanum-gothic" disabled><span class="doc-font-sample" data-font="nanum-gothic">나눔고딕</span></label>
-          <label><input type="radio" name="settingsDocFont" value="nanum-square" disabled><span class="doc-font-sample" data-font="nanum-square" title="나눔스퀘어 네오">나눔스퀘어</span></label>
-          <label><input type="radio" name="settingsDocFont" value="d2coding" disabled><span class="doc-font-sample" data-font="d2coding">D2Coding</span></label>
+        <div class="setting-options with-icons doc-font-picker" id="settingDocFont">
+          <button type="button" class="doc-font-trigger" id="docFontTrigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="docFontList" aria-labelledby="settingDocFontLabel docFontValue">
+            <span class="doc-font-sample" id="docFontValue" data-font="system">시스템 고딕</span>
+            <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
+          </button>
+          <div class="popup doc-font-popup" id="docFontPopup" hidden>
+            <div class="doc-font-list" id="docFontList" role="listbox" aria-labelledby="settingDocFontLabel" aria-describedby="docFontNote" tabindex="0">
+              <div class="doc-font-row" role="presentation">
+                <div class="doc-font-option" id="docFontSystem" role="option" data-font="system" aria-selected="true" aria-disabled="false">
+                  <span class="doc-font-check" aria-hidden="true">✓</span><span class="doc-font-sample" data-font="system">시스템 고딕</span>
+                </div>
+              </div>
+              <div class="doc-font-row" role="presentation">
+                <div class="doc-font-option" id="docFontNanumGothic" role="option" data-font="nanum-gothic" aria-selected="false" aria-disabled="true" aria-describedby="docFontNanumGothicResult">
+                  <span class="doc-font-check" aria-hidden="true">✓</span><span class="doc-font-sample" data-font="nanum-gothic">나눔고딕</span>
+                </div>
+                <button type="button" class="button outline doc-font-action" aria-label="나눔고딕 설치">설치</button>
+                <span class="doc-font-result" id="docFontNanumGothicResult" role="status"></span>
+              </div>
+              <div class="doc-font-row" role="presentation">
+                <div class="doc-font-option" id="docFontNanumSquare" role="option" data-font="nanum-square" aria-selected="false" aria-disabled="true" aria-describedby="docFontNanumSquareResult">
+                  <span class="doc-font-check" aria-hidden="true">✓</span><span class="doc-font-sample" data-font="nanum-square">나눔스퀘어 네오</span>
+                </div>
+                <button type="button" class="button outline doc-font-action" aria-label="나눔스퀘어 네오 설치">설치</button>
+                <span class="doc-font-result" id="docFontNanumSquareResult" role="status"></span>
+              </div>
+              <div class="doc-font-row" role="presentation">
+                <div class="doc-font-option" id="docFontD2Coding" role="option" data-font="d2coding" aria-selected="false" aria-disabled="true">
+                  <span class="doc-font-check" aria-hidden="true">✓</span><span class="doc-font-sample" data-font="d2coding">D2Coding</span>
+                </div>
+                <a class="button outline doc-font-action" href="https://github.com/naver/d2-coding-font/releases/latest" target="_blank" rel="noopener" aria-label="D2Coding 내려받기">내려받기 ↗</a>
+              </div>
+            </div>
+            <p class="doc-font-note" id="docFontNote">나눔 글꼴은 네이버 공식 배포본을 받아 이 계정에만 설치해요.</p>
+          </div>
         </div>
-        <div class="doc-font-actions" id="docFontActions" hidden>
-          <span data-font="nanum-gothic">나눔고딕 <button type="button" class="button outline" data-install-font="nanum-gothic" aria-label="나눔고딕 설치">설치</button></span>
-          <span data-font="nanum-square">나눔스퀘어 네오 <button type="button" class="button outline" data-install-font="nanum-square" aria-label="나눔스퀘어 네오 설치">설치</button></span>
-          <span data-font="d2coding">D2Coding <a class="button outline" href="https://github.com/naver/d2-coding-font/releases/latest" target="_blank" rel="noopener" aria-label="D2Coding 내려받기">내려받기</a></span>
-        </div>
-        <p class="setting-detail doc-font-status" id="docFontStatus" role="status"></p>
       </div>
       <div class="setting-row">
         <span id="settingFontSizeLabel">본문 글자 크기</span>
@@ -1310,6 +1346,15 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   const settingsPanel = $('settingsPanel');
   const settingsCategories = $('settingsCategories');
   const settingsTabs = [...settingsCategories.querySelectorAll('[role="tab"]')];
+  const docFontPicker = $('settingDocFont');
+  const docFontTrigger = $('docFontTrigger');
+  const docFontPopup = $('docFontPopup');
+  const docFontList = $('docFontList');
+  const docFontOptions = [...docFontList.querySelectorAll('[role="option"]')];
+  const docFontValue = $('docFontValue');
+  const docFontInstallMode = previewQuery.get('fontInstall');
+  const docFontInstallResults = new Map();
+  let installingDocFont = null;
   const findBar = $('findBar');
   const findInput = $('findInput');
   const workspaceSearch = $('workspaceSearch');
@@ -2942,7 +2987,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     $('settingPanelWidths').textContent = `파일 트리 ${state.left}px / 미니맵 ${state.navigator}px`;
   }
 
-  function refreshDocFontSettings() {
+  function detectDocFonts() {
     const installed = new Set(['system']);
     const ctx = document.createElement('canvas').getContext('2d');
     if (ctx) {
@@ -2958,20 +3003,129 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
         }
       }
     }
-    const active = installed.has(state.docFont) ? state.docFont : 'system';
-    const options = $('settingDocFont');
-    const windows = previewQuery.get('platform') === 'windows' || /^Win/.test(navigator.platform);
-    options.querySelector('[data-font="system"]').textContent = windows ? '맑은 고딕' : '시스템 고딕';
-    for (const input of options.querySelectorAll('input')) {
-      input.disabled = !installed.has(input.value);
-      input.checked = input.value === active;
+    for (const [font, result] of docFontInstallResults) {
+      if (result === 'installed') installed.add(font);
     }
-    const actions = $('docFontActions');
-    for (const item of actions.children) item.hidden = installed.has(item.dataset.font);
-    actions.hidden = Array.from(actions.children).every((item) => item.hidden);
-    const changed = document.documentElement.dataset.docFont !== active;
-    document.documentElement.dataset.docFont = active;
+    return installed;
+  }
+
+  function refreshDocFontSettings(installed = detectDocFonts()) {
+    const active = installed.has(state.docFont) ? state.docFont : 'system';
+    for (const option of docFontOptions) {
+      const font = option.dataset.font;
+      const sample = option.querySelector('.doc-font-sample');
+      const available = installed.has(font);
+      option.setAttribute('aria-disabled', String(!available));
+      option.setAttribute('aria-selected', String(font === active));
+      if (font === active) {
+        docFontValue.dataset.font = font;
+        docFontValue.textContent = sample.textContent;
+      }
+
+      const row = option.parentElement;
+      const action = row.querySelector('.doc-font-action');
+      if (!action) continue;
+      const result = docFontInstallResults.get(font);
+      action.hidden = available || result === 'restart' || result === 'error';
+      const status = row.querySelector('.doc-font-result');
+      if (!status) continue;
+
+      action.disabled = installingDocFont !== null;
+      action.textContent = installingDocFont === font ? '설치 중…' : '설치';
+      action.setAttribute('aria-label', `${sample.textContent} ${action.textContent}`);
+      const restart = !available && result === 'restart';
+      const error = !available && result === 'error';
+      const message = restart ? '다시 시작 필요' : error ? '설치 실패' : '';
+      if (status.textContent !== message) status.textContent = message;
+      status.toggleAttribute('data-error', error);
+      status.title = restart ? '앱을 다시 시작하면 적용돼요' : error ? '네트워크 오류로 글꼴을 내려받지 못했어요.' : '';
+    }
+    const changed = article.dataset.docFont !== active;
+    article.dataset.docFont = active;
     return changed;
+  }
+
+  function setDocFont(font, installed) {
+    state.docFont = font;
+    storePreferences();
+    if (refreshDocFontSettings(installed)) applyLayout();
+  }
+
+  function setActiveDocFontOption(option) {
+    const previous = $(docFontList.getAttribute('aria-activedescendant'));
+    previous?.removeAttribute('data-active');
+    option.setAttribute('data-active', '');
+    docFontList.setAttribute('aria-activedescendant', option.id);
+    const row = option.parentElement.getBoundingClientRect();
+    const popup = docFontPopup.getBoundingClientRect();
+    if (row.top < popup.top) docFontPopup.scrollTop += row.top - popup.top;
+    else if (row.bottom > popup.bottom) docFontPopup.scrollTop += row.bottom - popup.bottom;
+  }
+
+  function placeDocFontPopup() {
+    if (docFontPopup.hidden) return;
+    const anchor = docFontTrigger.getBoundingClientRect();
+    const bounds = $('settingsDisplay').getBoundingClientRect();
+    if (anchor.bottom <= bounds.top || anchor.top >= bounds.bottom) {
+      closeDocFontPopup();
+      return;
+    }
+
+    // 설정 스크롤 영역에 잘리지 않도록 창 좌표로 배치한다.
+    const gap = 4;
+    const above = Math.max(0, anchor.top - bounds.top - gap);
+    const below = Math.max(0, bounds.bottom - anchor.bottom - gap);
+    docFontPopup.style.width = anchor.width + 'px';
+    docFontPopup.style.left = anchor.left + 'px';
+    docFontPopup.style.maxHeight = 'none';
+    const opensUp = docFontPopup.offsetHeight > below && above > below;
+    docFontPopup.style.maxHeight = (opensUp ? above : below) + 'px';
+    docFontPopup.style.top = (opensUp ? anchor.top - gap - docFontPopup.offsetHeight : anchor.bottom + gap) + 'px';
+  }
+
+  function closeDocFontPopup(restoreFocus = false) {
+    if (docFontPopup.hidden) return;
+    docFontPopup.hidden = true;
+    docFontTrigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) docFontTrigger.focus({ preventScroll: true });
+  }
+
+  function openDocFontPopup() {
+    docFontTrigger.scrollIntoView({ block: 'nearest' });
+    docFontPopup.hidden = false;
+    docFontTrigger.setAttribute('aria-expanded', 'true');
+    placeDocFontPopup();
+    if (docFontPopup.hidden) return;
+    docFontPopup.scrollTop = 0;
+    setActiveDocFontOption(docFontOptions.find((option) => option.getAttribute('aria-selected') === 'true'));
+    docFontList.focus({ preventScroll: true });
+  }
+
+  function chooseDocFontOption(option) {
+    if (option.getAttribute('aria-disabled') === 'true') return;
+    setDocFont(option.dataset.font);
+    closeDocFontPopup(true);
+  }
+
+  async function installDocFont(option) {
+    const font = option.dataset.font;
+    if (installingDocFont !== null) return;
+    setActiveDocFontOption(option);
+    docFontList.focus({ preventScroll: true });
+    installingDocFont = font;
+    if (refreshDocFontSettings()) applyLayout();
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+
+    installingDocFont = null;
+    // 성공 시 이 페이지에서 설치된 글꼴로 간주한다.
+    if (docFontInstallMode === 'ok') docFontInstallResults.set(font, 'installed');
+    const installed = detectDocFonts();
+    if (docFontInstallMode !== 'error' && installed.has(font)) {
+      setDocFont(font, installed);
+    } else {
+      docFontInstallResults.set(font, docFontInstallMode === 'error' ? 'error' : 'restart');
+      if (refreshDocFontSettings(installed)) applyLayout();
+    }
   }
 
   function openSettings() {
@@ -3798,6 +3952,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   $('folderMenu').addEventListener('click', showFolderMenu);
   $('appMenuButton').addEventListener('click', showAppMenu);
   $('settingsClose').addEventListener('click', () => settingsPanel.close());
+  settingsPanel.addEventListener('close', () => closeDocFontPopup());
   let settingsBackdropPressed = false;
   settingsPanel.addEventListener('pointerdown', (event) => {
     settingsBackdropPressed = event.target === settingsPanel;
@@ -3823,25 +3978,50 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     storePreferences();
     applyLayout();
   });
-  $('settingDocFont').addEventListener('change', (event) => {
-    state.docFont = event.target.value;
-    storePreferences();
-    if (refreshDocFontSettings()) applyLayout();
+  docFontTrigger.addEventListener('click', () => {
+    if (docFontPopup.hidden) openDocFontPopup();
+    else closeDocFontPopup(true);
   });
-  const fontInstallButtons = $('docFontActions').querySelectorAll('[data-install-font]');
-  for (const button of fontInstallButtons) {
-    button.addEventListener('click', async () => {
-      const status = $('docFontStatus');
-      status.textContent = '';
-      button.textContent = '설치 중…';
-      for (const item of fontInstallButtons) item.disabled = true;
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      if (refreshDocFontSettings()) applyLayout();
-      status.textContent = '앱을 다시 시작하면 적용돼요';
-      button.textContent = '설치';
-      for (const item of fontInstallButtons) item.disabled = false;
+  docFontTrigger.addEventListener('keydown', (event) => {
+    if (!docFontPopup.hidden || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
+    event.preventDefault();
+    openDocFontPopup();
+  });
+  docFontPicker.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !docFontPicker.contains(event.relatedTarget)) closeDocFontPopup();
+  });
+  docFontList.addEventListener('focusin', (event) => {
+    const option = event.target.closest('.doc-font-row')?.querySelector('[role="option"]');
+    if (option) setActiveDocFontOption(option);
+  });
+  docFontList.addEventListener('keydown', (event) => {
+    const active = $(docFontList.getAttribute('aria-activedescendant'));
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const index = clamp(docFontOptions.indexOf(active) + step, 0, docFontOptions.length - 1);
+      setActiveDocFontOption(docFontOptions[index]);
+      docFontList.focus({ preventScroll: true });
+    } else if (event.target === docFontList && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      chooseDocFontOption(active);
+    } else if (event.target === docFontList && event.key === 'Tab' && !event.shiftKey) {
+      const action = active.parentElement.querySelector('.doc-font-action:not([hidden], :disabled)');
+      if (action) {
+        event.preventDefault();
+        action.focus({ preventScroll: true });
+      }
+    }
+  });
+  for (const option of docFontOptions) {
+    option.addEventListener('click', () => {
+      setActiveDocFontOption(option);
+      docFontList.focus({ preventScroll: true });
+      chooseDocFontOption(option);
     });
+    option.parentElement.querySelector('button.doc-font-action')?.addEventListener('click', () => installDocFont(option));
   }
+  $('settingsDisplay').addEventListener('scroll', placeDocFontPopup, { passive: true });
   $('settingFontSize').addEventListener('change', (event) => {
     state.fontSize = event.target.value;
     storePreferences();
@@ -3931,12 +4111,18 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     }
   });
   document.addEventListener('pointerdown', (event) => {
+    if (!docFontPopup.hidden && !docFontPicker.contains(event.target)) closeDocFontPopup();
     if (activePopup && !activePopup.contains(event.target) && !popupAnchor?.contains(event.target)) closePopup();
     if (!workspaceSearch.hidden && !workspaceSearch.contains(event.target) && !workspaceSearchButton.contains(event.target)) {
       closeWorkspaceSearch(false);
     }
   });
   document.addEventListener('keydown', (event) => {
+    if (!docFontPopup.hidden && event.key === 'Escape') {
+      event.preventDefault();
+      closeDocFontPopup(true);
+      return;
+    }
     if (activePopup && event.key === 'Escape') {
       event.preventDefault();
       closePopup(true);
@@ -4032,6 +4218,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   article.addEventListener('scroll', refreshMap, true);
   window.addEventListener('resize', () => {
     applyLayout();
+    placeDocFontPopup();
     if (activePopup && popupAnchor) placePopup(activePopup, popupAnchor);
   });
   media.addEventListener('change', applyTheme);
@@ -4087,6 +4274,9 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     firstTab ??= state.tabs[0];
   }
   applyTheme();
+  if (previewQuery.get('platform') === 'windows' || /^Win/.test(navigator.platform)) {
+    $('docFontSystem').querySelector('.doc-font-sample').textContent = '맑은 고딕';
+  }
   refreshDocFontSettings();
   displayTab(firstTab, 0);
 })();
