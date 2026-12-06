@@ -228,7 +228,7 @@ md-viewer/
 | `export_file` | P04/P08 | 다이어그램·단일 HTML 저장 | `kind`, `suggestedName`, `dataBase64` | `{name}` | 대화상자 승인 필수(`svg`/`png`/`html`), 저장된 파일명만 반환 |
 | `ddl_to_erd` | P06 | SQL ERD 토글 | `sql`, `dialect?` | `ErdResult{dialect, tables, relations, unsupported, mermaid}` | Rust ERD 모델 + `erDiagram` 원문, 입력 상한 2MB (§4.7) |
 | `open_external` | P01 | 외부 링크 | `url` | `()` | `http`, `https`, `mailto`만 |
-| `font_install` | — | 설정의 글꼴 설치 버튼 | `font` (`nanum-gothic`/`nanum-square`) | `{files, alreadyInstalled, registered}` | 고정 URL·SHA-256 검증 후 사용자 글꼴 폴더에 설치(§6.5). URL·경로 인자 없음 |
+| `font_install` | — | 설정의 글꼴 설치 버튼 | `font` (`nanum-gothic`/`nanum-square`/`nanum-myeongjo`) | `{files, alreadyInstalled, registered}` | 고정 URL·SHA-256 검증 후 사용자 글꼴 폴더에 설치(§6.5). URL·경로 인자 없음 |
 | `open_in_editor` | P09 | 외부 편집기 | `docId`, `line`, `editor` | `()` | 경로 전달 없이 열린 문서를 지정 줄(`1..=lineCount` 제한)에서 열기 (§14.3) |
 | `toggle_task` | P09 | 읽기 모드 체크 변경 | `docId`, `line`, `col`, `expected`, `baseHash` | `TaskSaved{docId, diskHash, text, html, frontmatter, textInfo, version, modifiedAt?}` | §14.2 |
 | `timeline_list` / `timeline_diff` / `timeline_text` | P09 | 변경 기록 | `docId` / `docId`, `fromSeq`, `toSeq` / `docId`, `seq` | `Entry[]` / `{docId, diff}` / `{docId, seq, text}` | §14.1 |
@@ -672,18 +672,19 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 - **본문 글자색**: 문서 본문은 제목과 같은 기본 글자색(`--doc-text`)을 쓰고, 제목은 크기와 굵기로 구분한다. 보조 글자색(`--doc-text-secondary`)은 인용문·알림 본문과 셸 UI에 쓴다.
 - **본문 제목**: H2는 글자 크기와 상하 여백으로 구분한다.
 - **본문 세부 조판**: 고정폭 글꼴은 `ui-monospace`·SF Mono·Menlo를 먼저 두고 Cascadia Mono·Consolas로 이어, macOS에서 Courier로 대체되지 않게 한다. 한글 조판 글꼴은 문단뿐 아니라 목록·표·인용·속성 값에도 쓴다. 인라인 코드는 테두리 없이 옅은 바탕으로만 구분하고, 링크는 여러 줄에 걸쳐도 이어지는 옅은 밑줄을 쓴다. 표는 숫자 폭을 고정하고 셀을 위쪽에 맞추며, 마우스를 올린 행을 옅게 표시한다. 코드 블록 머리줄은 코드 바탕과 같은 색으로 두고 줄 번호 칸을 가는 선으로 나눈다. 알림 제목 앞에는 유형별 SVG 아이콘을 표시한다.
-- **본문 글꼴**: 시스템 고딕(기본)·나눔고딕·나눔스퀘어 네오·D2Coding 중에서 고른다. 글꼴 파일은 앱에 내장하지 않고 OS에 설치된 글꼴을 이름으로 불러온다.
+- **본문 글꼴**: 시스템 고딕(기본)·나눔고딕·나눔스퀘어 네오·시스템 명조·나눔명조·D2Coding 중에서 고른다. 선택 상자에는 고딕 계열, 명조 계열, D2Coding 순으로 둔다. 글꼴 파일은 앱에 내장하지 않고 OS에 설치된 글꼴을 이름으로 불러온다.
   - **시스템 고딕**: 위 한글 조판 글꼴(`"MarkGlide Hangul"`, `--sans`)을 그대로 쓴다. 선택지 이름은 Windows에서 "맑은 고딕", macOS에서 "시스템 고딕"으로 표시한다. 항상 선택할 수 있다.
-  - **글꼴 이름**: 나눔고딕 `NanumGothic`·`나눔고딕`, 나눔스퀘어 네오 `NanumSquare Neo`·`NanumSquare Neo TTF`·`NanumSquare Neo OTF`·`NanumSquare Neo Variable`·`나눔스퀘어 네오 TTF`, D2Coding `D2Coding`. 각 목록 뒤에 `--sans`를 둬서 글꼴이 없으면 시스템 고딕으로 대체된다.
+  - **시스템 명조**: OS 기본 한글 명조를 쓴다. macOS는 `AppleMyungjo`(이름 "시스템 명조"), Windows는 `Batang`·`바탕`(이름 "바탕", Windows 한국어 추가 글꼴). 앱이 설치하지 않는다. 감지되지 않으면 항목을 비활성으로 두고 상태에 "없음"을 표시한다(버튼 없음). 영문은 같은 글꼴의 영문을 쓰고, 뒤에 `serif`, `--sans` 순으로 대체한다.
+  - **글꼴 이름**: 나눔고딕 `NanumGothic`·`나눔고딕`, 나눔스퀘어 네오 `NanumSquare Neo`·`NanumSquare Neo TTF`·`NanumSquare Neo OTF`·`NanumSquare Neo Variable`·`나눔스퀘어 네오 TTF`, 나눔명조 `NanumMyeongjo`·`나눔명조`, D2Coding `D2Coding`. 각 목록 뒤에 `--sans`를 둬서 글꼴이 없으면 시스템 고딕으로 대체된다. macOS는 서체 관리자에서 나눔고딕·나눔명조를 무료로 받을 수 있으며, 이미 받은 경우 설치된 것으로 감지된다.
   - **적용 범위**: 문단·목록·표·인용·속성 값과 제목. 수식·다이어그램·앱 UI는 바꾸지 않는다. 시스템 고딕일 때 제목은 기존처럼 `--sans`를 쓴다.
   - **설치 확인**: 설정 팝업을 열 때와 설치 직후 글자 폭 측정(캔버스 `measureText`, 기준 글꼴 두 가지와 비교)으로 설치 여부를 확인한다.
   - **선택 상자**: 네이티브 `<select>` 대신 직접 만든 선택 상자를 쓴다(항목 안에 버튼을 넣어야 하므로). 닫힌 상태는 다른 설정 줄의 세그먼트와 같은 폭(`min(324px, 100%)`)·높이의 버튼 하나로, 현재 글꼴 이름을 그 글꼴로 표시하고 오른쪽에 펼침 화살표를 둔다. 누르면 버튼 바로 아래(공간이 없으면 위)에 같은 폭의 목록이 열린다.
-    - **항목**: 한 줄에 글꼴 하나. 왼쪽에 선택 표시(✓)와 글꼴 이름(그 글꼴로 표시), 오른쪽에 상태를 둔다. 설치된 글꼴은 상태를 비운다. 설치되지 않은 글꼴은 이름을 흐리게 표시하고 선택할 수 없으며(`aria-disabled`), 오른쪽에 나눔고딕·나눔스퀘어 네오는 **설치**(앱이 내려받아 설치, 아래 글꼴 설치), D2Coding은 **내려받기 ↗**(`open_external`로 `https://github.com/naver/d2-coding-font/releases/latest`를 기본 브라우저에서 연다) 버튼을 둔다. 설치 중에는 "설치 중…", 설치했지만 아직 감지되지 않으면 "다시 시작 필요", 실패하면 짧은 오류 문구(전체 이유는 `title`)를 표시한다.
+    - **항목**: 한 줄에 글꼴 하나. 왼쪽에 선택 표시(✓)와 글꼴 이름(그 글꼴로 표시), 오른쪽에 상태를 둔다. 설치된 글꼴은 상태를 비운다. 설치되지 않은 글꼴은 이름을 흐리게 표시하고 선택할 수 없으며(`aria-disabled`), 오른쪽에 나눔고딕·나눔스퀘어 네오·나눔명조는 **설치**(앱이 내려받아 설치, 아래 글꼴 설치), D2Coding은 **내려받기 ↗**(`open_external`로 `https://github.com/naver/d2-coding-font/releases/latest`를 기본 브라우저에서 연다) 버튼을 둔다. 설치 중에는 "설치 중…", 설치했지만 아직 감지되지 않으면 "다시 시작 필요", 실패하면 짧은 오류 문구(전체 이유는 `title`)를 표시한다.
     - 목록 아래에 "나눔 글꼴은 네이버 공식 배포본을 받아 이 계정에만 설치해요." 안내를 한 줄 둔다.
     - **키보드·접근성**: 닫힌 버튼은 `aria-haspopup="listbox"`·`aria-expanded`, 목록은 `role="listbox"`, 항목은 `role="option"`·`aria-selected`. 열린 상태에서 위·아래 화살표로 항목 이동(비활성 항목에도 머물러 상태 버튼에 접근 가능), `Enter`·`Space`로 선택하고 닫기, `Esc`로 닫고 버튼에 포커스, 바깥 클릭으로 닫기. 항목 안의 설치·내려받기 버튼은 `Tab`으로도 이동할 수 있다. `Esc`는 설정 팝업 전체를 닫지 않고 목록만 닫는다.
   - 저장한 글꼴이 나중에 없어지면 화면은 시스템 고딕으로 대체되고, 설정에는 시스템 고딕을 선택한 것으로 표시한다(저장값은 유지).
-- **글꼴 설치**: `font_install`(§2.5)이 나눔고딕·나눔스퀘어 네오의 공식 TTF를 내려받아 현재 사용자 계정에 설치한다. 관리자 권한을 요구하지 않는다.
-  - **출처 고정**: 내려받을 URL·파일 이름·크기·SHA-256은 Rust 코드에 고정한다. JS는 글꼴 식별자(`nanum-gothic`/`nanum-square`)만 넘기며 URL·경로를 넘길 수 없다. HTTPS만 쓰고, 크기 초과(파일당 8MB)·해시 불일치면 쓰지 않고 실패한다.
+- **글꼴 설치**: `font_install`(§2.5)이 나눔고딕·나눔스퀘어 네오·나눔명조의 공식 TTF를 내려받아 현재 사용자 계정에 설치한다. 관리자 권한을 요구하지 않는다.
+  - **출처 고정**: 내려받을 URL·파일 이름·크기·SHA-256은 Rust 코드에 고정한다. JS는 글꼴 식별자(`nanum-gothic`/`nanum-square`/`nanum-myeongjo`)만 넘기며 URL·경로를 넘길 수 없다. HTTPS만 쓰고, 크기 초과(파일당 8MB)·해시 불일치면 쓰지 않고 실패한다.
 
     | 식별자 | 파일 | URL | 크기 (bytes) | SHA-256 |
     |---|---|---|---:|---|
@@ -691,6 +692,8 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
     | `nanum-gothic` | `NanumGothicBold.ttf` | `https://hangeul.pstatic.net/hangeul_static/webfont/NanumGothic/NanumGothicBold.ttf` | 4,642,244 | `454eb3f503f377782a99eb84fc4bb7dde22a0f075d41b47427737f2985053bc9` |
     | `nanum-square` | `NanumSquareNeoTTF-bRg.ttf` | `https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareNeo/NanumSquareNeoTTF-bRg.ttf` | 2,189,832 | `febd47394486a7dade8980461238fed53c5cbf4b9cb2791957d56f58feacdff7` |
     | `nanum-square` | `NanumSquareNeoTTF-cBd.ttf` | `https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareNeo/NanumSquareNeoTTF-cBd.ttf` | 2,173,448 | `1bfcb932c60974155d2e30bf8be9b0dd36f6a4a1868e24e2af2ccde2790c3140` |
+    | `nanum-myeongjo` | `NanumMyeongjo.ttf` | `https://hangeul.pstatic.net/hangeul_static/webfont/NanumMyeongjo/NanumMyeongjo.ttf` | 2,536,032 | `eb4a9de3022ed2744c062a4c45332e87715462bf72f35edc34fe84529b4ac13d` |
+    | `nanum-myeongjo` | `NanumMyeongjoBold.ttf` | `https://hangeul.pstatic.net/hangeul_static/webfont/NanumMyeongjo/NanumMyeongjoBold.ttf` | 4,638,736 | `cf4e037a3b0f179715a7d8563d507f952858bc6e00092c5c69ef81af2e3be1f1` |
 
   - **설치 위치**: macOS는 `~/Library/Fonts/`, Windows는 `%LOCALAPPDATA%\Microsoft\Windows\Fonts\`에 같은 이름으로 쓴다(임시 파일에 받은 뒤 검증하고 이름 바꾸기). 같은 이름의 파일이 이미 있고 해시가 같으면 다시 받지 않는다. 다르면 덮어쓰지 않고 실패한다.
   - **등록**: Windows는 `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts`에 `<글꼴 이름> (TrueType)` = 전체 경로를 기록하고 `AddFontResourceW` 후 `WM_FONTCHANGE`를 알린다. macOS는 사용자 글꼴 폴더에 두는 것으로 등록되며, 실행 중인 앱에서 바로 쓰도록 Core Text 등록(`CTFontManagerRegisterFontsForURL`, 프로세스 범위)을 시도한다. 등록 실패는 설치 실패로 보지 않는다.
@@ -768,7 +771,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
   - "새 문서"는 사이드바의 새 문서 버튼과 같은 동작(작업 폴더 최상위에 `create_doc`)을 실행한다.
   - 단축키 안내는 파일 열기·폴더 열기·파일, 문서 검색을 항목별로 나누고, 키는 `<kbd>` 칩(테두리·옅은 바탕)으로 표시한다.
   - 최근 문서는 최대 5개를 파일 아이콘, 이름, 상위 폴더 이름(보조 글자색, 오른쪽 정렬) 순으로 한 줄에 표시하고, 기존 세션의 불투명 ID와 일회성 요청으로 연다. 목록 폭은 최대 420px다. 상위 폴더 이름은 `SessionView.recent[].parentName`으로 받으며 전체 경로는 WebView에 전달하지 않는다.
-- **세션 필드**: `session_load`·`session_save`는 선택 필드로 `sidebarHidden`, `rightHidden`, `rightWidth`(80~240px 정수, 화면에서는 160px 상한 적용), `sideWidth`(160~340px), `docWidth`(`narrow`/`normal`/`wide`/`xwide`), `docFont`(`system`/`nanum-gothic`/`nanum-square`/`d2coding`), `theme`(`system`/`light`/`dark`), `editor`, `showHidden`, `autoOpenTabs`, 문서별 `anchors`(최대 100개), 루트별 `tabs`(최대 20개 루트)를 다룬다. 창 위치·크기(`window`)는 `640×400`~`8000×6000` 범위에서 검증해 저장·복원한다. 폴더 응답과 트리 이벤트는 `rootGen`으로 연결한다(§2.5). 활성 루트가 없는 상태에서 `--root` 없이 파일을 열면, 파일이 마지막 작업 폴더(`last_root`) 안에 있을 때 그 루트를 재사용한다.
+- **세션 필드**: `session_load`·`session_save`는 선택 필드로 `sidebarHidden`, `rightHidden`, `rightWidth`(80~240px 정수, 화면에서는 160px 상한 적용), `sideWidth`(160~340px), `docWidth`(`narrow`/`normal`/`wide`/`xwide`), `docFont`(`system`/`nanum-gothic`/`nanum-square`/`system-serif`/`nanum-myeongjo`/`d2coding`), `theme`(`system`/`light`/`dark`), `editor`, `showHidden`, `autoOpenTabs`, 문서별 `anchors`(최대 100개), 루트별 `tabs`(최대 20개 루트)를 다룬다. 창 위치·크기(`window`)는 `640×400`~`8000×6000` 범위에서 검증해 저장·복원한다. 폴더 응답과 트리 이벤트는 `rootGen`으로 연결한다(§2.5). 활성 루트가 없는 상태에서 `--root` 없이 파일을 열면, 파일이 마지막 작업 폴더(`last_root`) 안에 있을 때 그 루트를 재사용한다.
 
 - **CLI**: `md-viewer [파일|폴더] [--root <dir>]` (`--root=<dir>` 및 `--` 위치 인수 구분 지원).
 
