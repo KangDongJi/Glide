@@ -69,6 +69,12 @@ struct SessionDisk {
     right_width: Option<u16>,
     side_width: Option<String>,
     doc_width: Option<String>,
+    doc_font_size: Option<String>,
+    doc_line_height: Option<String>,
+    auto_fold_code: Option<bool>,
+    edit_split: Option<bool>,
+    sync_scroll: Option<bool>,
+    inline_edit: Option<bool>,
     theme: Option<String>,
     editor: Option<crate::external_editor::Editor>,
     show_hidden: Option<bool>,
@@ -102,6 +108,12 @@ pub struct SessionView {
     pub right_width: Option<u16>,
     pub side_width: Option<String>,
     pub doc_width: Option<String>,
+    pub doc_font_size: Option<String>,
+    pub doc_line_height: Option<String>,
+    pub auto_fold_code: Option<bool>,
+    pub edit_split: Option<bool>,
+    pub sync_scroll: Option<bool>,
+    pub inline_edit: Option<bool>,
     pub theme: Option<String>,
     pub editor: Option<crate::external_editor::Editor>,
     pub show_hidden: Option<bool>,
@@ -118,6 +130,12 @@ pub struct SessionPatch {
     pub right_width: Option<u16>,
     pub side_width: Option<String>,
     pub doc_width: Option<String>,
+    pub doc_font_size: Option<String>,
+    pub doc_line_height: Option<String>,
+    pub auto_fold_code: Option<bool>,
+    pub edit_split: Option<bool>,
+    pub sync_scroll: Option<bool>,
+    pub inline_edit: Option<bool>,
     pub theme: Option<String>,
     pub editor: Option<crate::external_editor::Editor>,
     pub show_hidden: Option<bool>,
@@ -251,6 +269,12 @@ pub fn session_load(app: AppHandle) -> SessionView {
             right_width: None,
             side_width: None,
             doc_width: None,
+            doc_font_size: None,
+            doc_line_height: None,
+            auto_fold_code: None,
+            edit_split: None,
+            sync_scroll: None,
+            inline_edit: None,
             theme: None,
             editor: None,
             show_hidden: None,
@@ -282,6 +306,12 @@ pub fn session_load(app: AppHandle) -> SessionView {
         right_width: disk.right_width.map(|n| n.clamp(80, 240)),
         side_width: disk.side_width,
         doc_width: disk.doc_width,
+        doc_font_size: disk.doc_font_size,
+        doc_line_height: disk.doc_line_height,
+        auto_fold_code: disk.auto_fold_code,
+        edit_split: disk.edit_split,
+        sync_scroll: disk.sync_scroll,
+        inline_edit: disk.inline_edit,
         theme: disk.theme,
         editor: disk.editor,
         show_hidden: disk.show_hidden,
@@ -367,9 +397,19 @@ fn apply_patch(disk: &mut SessionDisk, patch: SessionPatch) {
     if let Some(v) = patch.right_hidden { disk.right_hidden = Some(v); }
     if let Some(v) = patch.right_width.filter(|n| (80..=240).contains(n)) { disk.right_width = Some(v); }
     if let Some(v) = patch.side_width.as_deref().and_then(valid_side_width) { disk.side_width = Some(v); }
-    if let Some(v) = patch.doc_width.filter(|s| matches!(s.as_str(), "narrow" | "normal" | "wide")) {
+    if let Some(v) = patch.doc_width.filter(|s| matches!(s.as_str(), "narrow" | "normal" | "wide" | "xwide")) {
         disk.doc_width = Some(v);
     }
+    if let Some(v) = patch.doc_font_size.filter(|s| matches!(s.as_str(), "small" | "normal" | "large")) {
+        disk.doc_font_size = Some(v);
+    }
+    if let Some(v) = patch.doc_line_height.filter(|s| matches!(s.as_str(), "compact" | "normal" | "relaxed")) {
+        disk.doc_line_height = Some(v);
+    }
+    if let Some(v) = patch.auto_fold_code { disk.auto_fold_code = Some(v); }
+    if let Some(v) = patch.edit_split { disk.edit_split = Some(v); }
+    if let Some(v) = patch.sync_scroll { disk.sync_scroll = Some(v); }
+    if let Some(v) = patch.inline_edit { disk.inline_edit = Some(v); }
     if let Some(v) = patch.theme.filter(|s| matches!(s.as_str(), "system" | "light" | "dark")) {
         disk.theme = Some(v);
     }
@@ -537,7 +577,13 @@ mod tests {
             right_hidden: Some(false),
             right_width: Some(210),
             side_width: Some("280px".into()),
-            doc_width: Some("wide".into()),
+            doc_width: Some("xwide".into()),
+            doc_font_size: Some("large".into()),
+            doc_line_height: Some("relaxed".into()),
+            auto_fold_code: Some(false),
+            edit_split: Some(true),
+            sync_scroll: Some(false),
+            inline_edit: Some(false),
             theme: Some("dark".into()),
             editor: Some(crate::external_editor::Editor::Vscode),
             show_hidden: Some(true),
@@ -550,6 +596,13 @@ mod tests {
         assert_eq!(loaded.sidebar_hidden, Some(true));
         assert_eq!(loaded.right_width, Some(210));
         assert_eq!(loaded.side_width.as_deref(), Some("280px"));
+        assert_eq!(loaded.doc_width.as_deref(), Some("xwide"));
+        assert_eq!(loaded.doc_font_size.as_deref(), Some("large"));
+        assert_eq!(loaded.doc_line_height.as_deref(), Some("relaxed"));
+        assert_eq!(loaded.auto_fold_code, Some(false));
+        assert_eq!(loaded.edit_split, Some(true));
+        assert_eq!(loaded.sync_scroll, Some(false));
+        assert_eq!(loaded.inline_edit, Some(false));
         assert!(matches!(loaded.editor, Some(crate::external_editor::Editor::Vscode)));
         assert_eq!(loaded.anchors.get("docs/a.md"), Some(&ScrollAnchor { line: 42, ratio: 0.35 }));
         let _ = fs::remove_dir_all(&dir);

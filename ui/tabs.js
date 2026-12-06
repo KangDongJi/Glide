@@ -581,15 +581,36 @@ const Tabs = (() => {
     };
     document.addEventListener('keydown', keydown, true);
     const strip = $('#docTabs');
-    strip.addEventListener('mousedown', e => {
-      if (e.button === 1 && e.target.closest('.doc-tab')) e.preventDefault();
-    });
-    strip.addEventListener('auxclick', e => {
+    let middleTabId = null;
+    let middleHandled = false;
+    function finishMiddleClose(e) {
       const tab = e.target.closest('.doc-tab');
+      const id = tab?.dataset.tab ?? null;
+      const expected = middleTabId;
+      middleTabId = null;
       if (e.button !== 1 || !tab || modalOpen()) return;
+      if (expected !== null && expected !== id) return;
       e.preventDefault();
-      const doc = find(Number(tab.dataset.tab));
+      const doc = find(Number(id));
       if (doc) void Editing.exclusive(() => close([doc]));
+    }
+    strip.addEventListener('mousedown', e => {
+      if (e.button !== 1) return;
+      const tab = e.target.closest('.doc-tab');
+      middleTabId = tab?.dataset.tab ?? null;
+      middleHandled = false;
+      if (tab) e.preventDefault();
+    });
+    strip.addEventListener('mouseup', e => {
+      if (e.button !== 1 || middleTabId === null) return;
+      middleHandled = true;
+      setTimeout(() => { middleHandled = false; }, 0);
+      finishMiddleClose(e);
+    });
+    window.addEventListener('mouseup', () => { middleTabId = null; });
+    strip.addEventListener('auxclick', e => {
+      if (e.button !== 1 || middleHandled) return;
+      finishMiddleClose(e);
     });
     initTabDrag(strip);
     new ResizeObserver(() => revealActiveTab(strip)).observe(strip);
