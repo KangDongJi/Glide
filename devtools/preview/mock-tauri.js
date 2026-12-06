@@ -458,6 +458,7 @@
         const files = {
           'nanum-gothic': ['NanumGothic.ttf', 'NanumGothicBold.ttf'],
           'nanum-square': ['NanumSquareNeoTTF-bRg.ttf', 'NanumSquareNeoTTF-cBd.ttf'],
+          'nanum-myeongjo': ['NanumMyeongjo.ttf', 'NanumMyeongjoBold.ttf'],
         };
         if (!Object.hasOwn(files, args.font)) throw { code: 'InvalidChoice', message: '설치할 수 없는 글꼴입니다.' };
         await new Promise((resolve) => setTimeout(resolve, 1000));

@@ -405,7 +405,9 @@ fn apply_patch(disk: &mut SessionDisk, patch: SessionPatch) {
     if let Some(v) = patch.doc_width.filter(|s| matches!(s.as_str(), "narrow" | "normal" | "wide" | "xwide")) {
         disk.doc_width = Some(v);
     }
-    if let Some(v) = patch.doc_font.filter(|s| matches!(s.as_str(), "system" | "nanum-gothic" | "nanum-square" | "d2coding")) {
+    if let Some(v) = patch.doc_font.filter(|font| {
+        matches!(font.as_str(), "system" | "nanum-gothic" | "nanum-square" | "system-serif" | "nanum-myeongjo" | "d2coding")
+    }) {
         disk.doc_font = Some(v);
     }
     if let Some(v) = patch.doc_font_size.filter(|s| matches!(s.as_str(), "small" | "normal" | "large")) {
@@ -574,6 +576,18 @@ mod tests {
         record_opened_in(&mut updated, folder, None, true);
         assert_eq!(updated.recent[0].id, id);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn doc_font_patch_roundtrip_accepts_all_supported_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut disk = SessionDisk::default();
+        for font in ["system", "nanum-gothic", "nanum-square", "system-serif", "nanum-myeongjo", "d2coding"] {
+            let patch = SessionPatch { doc_font: Some(font.into()), ..Default::default() };
+            apply_patch(&mut disk, patch);
+            save_disk(dir.path(), &disk).unwrap();
+            assert_eq!(load_disk(dir.path()).doc_font.as_deref(), Some(font));
+        }
     }
 
     #[test]

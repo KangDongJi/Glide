@@ -139,10 +139,18 @@ const DOC_FONTS = {
   system: [],
   'nanum-gothic': ['NanumGothic', '나눔고딕'],
   'nanum-square': ['NanumSquare Neo', 'NanumSquare Neo TTF', 'NanumSquare Neo OTF', 'NanumSquare Neo Variable', '나눔스퀘어 네오 TTF'],
+  'system-serif': ['AppleMyungjo'],
+  'nanum-myeongjo': ['NanumMyeongjo', '나눔명조'],
   d2coding: ['D2Coding'],
 };
+const docFontPicker = $('#settingDocFont');
+const docFontTrigger = $('#docFontTrigger');
+const docFontPopup = $('#docFontPopup');
+const docFontList = $('#docFontList');
+const docFontOptions = [...docFontList.querySelectorAll('[role="option"]')];
+const docFontInstallResults = new Map();
 let preferredDocFont = 'system';
-let installingDocFont = false;
+let installingDocFont = null;
 
 function measureInstalledDocFonts() {
   const installed = new Set(['system']);
@@ -153,69 +161,220 @@ function measureInstalledDocFonts() {
     ctx.font = `32px ${family}`;
     return ctx.measureText(sample).width;
   };
-  const baselines = ['monospace', 'serif'].map((family) => [family, measure(family)]);
-  for (const [font, names] of Object.entries(DOC_FONTS)) {
-    if (names.some((name) => baselines.every(([family, width]) => measure(`"${name}", ${family}`) !== width))) {
+  // 기준 글꼴의 한글 대체가 후보와 겹칠 수 있으므로 폭이 하나라도 다르면 설치로 본다.
+  const baselines = ['monospace', 'serif', 'sans-serif'].map((family) => [family, measure(family)]);
+  for (const [font, defaultNames] of Object.entries(DOC_FONTS)) {
+    const names = font === 'system-serif' && state.platform === 'windows' ? ['Batang', '바탕'] : defaultNames;
+    if (names.some((name) => baselines.some(([family, width]) => measure(`"${name}", ${family}`) !== width))) {
       installed.add(font);
     }
   }
   return installed;
 }
 
-function refreshDocFontSettings() {
-  const installed = measureInstalledDocFonts();
+function refreshDocFontSettings(installed = measureInstalledDocFonts()) {
   const active = installed.has(preferredDocFont) ? preferredDocFont : 'system';
+  const windows = state.platform === 'windows';
+  const value = $('#docFontValue');
+  $('#docFontSystemSerif .doc-font-sample').textContent = windows ? '바탕' : '시스템 명조';
+  for (const option of docFontOptions) {
+    const font = option.dataset.font;
+    const available = installed.has(font);
+    const name = option.querySelector('.doc-font-sample').textContent;
+    option.setAttribute('aria-disabled', String(!available));
+    option.setAttribute('aria-selected', String(font === active));
+    if (font === active) {
+      value.dataset.font = font;
+      value.textContent = font === 'system' ? `${name} · ${windows ? '맑은 고딕' : '산돌고딕'}` : name;
+    }
+
+    const row = option.parentElement;
+    const action = row.querySelector('.doc-font-action');
+    const status = row.querySelector('.doc-font-result');
+    if (available) docFontInstallResults.delete(font);
+    const result = docFontInstallResults.get(font);
+    if (action) {
+      action.hidden = available || !!result;
+      if (action.hasAttribute('data-install-font')) {
+        action.disabled = installingDocFont !== null;
+        action.textContent = installingDocFont === font ? '설치 중…' : '설치';
+        action.setAttribute('aria-label', `${name} ${action.textContent}`);
+      }
+    }
+    if (status) {
+      const message = result?.message ?? (!available && !action ? '없음' : '');
+      if (status.textContent !== message) status.textContent = message;
+      status.title = result?.detail ?? '';
+      status.toggleAttribute('data-error', !!result?.failed);
+    }
+  }
+  const note = $('#docFontNote');
+  note.hidden = !docFontList.querySelector('[data-install-font]:not([hidden])');
+  if (note.hidden) docFontList.removeAttribute('aria-describedby');
+  else docFontList.setAttribute('aria-describedby', note.id);
+  placeDocFontPopup();
+
   const root = document.documentElement;
   if (root.dataset.docFont !== active) {
     root.dataset.docFont = active;
     if (typeof Enhance !== 'undefined') Enhance.refreshNavigation();
   }
-  const options = $('#settingDocFont');
-  options.querySelector('[data-font="system"]').textContent = state.platform === 'windows' ? '맑은 고딕' : '시스템 고딕';
-  for (const input of options.querySelectorAll('input')) {
-    input.disabled = !installed.has(input.value);
-    input.checked = input.value === active;
-  }
-  const actions = $('#docFontActions');
-  for (const item of actions.children) item.hidden = installed.has(item.dataset.font);
-  for (const button of actions.querySelectorAll('[data-install-font]')) button.disabled = installingDocFont;
-  actions.hidden = Array.from(actions.children).every((item) => item.hidden);
-  return installed;
 }
 
-function applyDocFont(v, persist = true) {
+function applyDocFont(v, persist = true, installed) {
   preferredDocFont = Object.hasOwn(DOC_FONTS, v) ? v : 'system';
   if (persist) {
     try { localStorage.setItem('mdv.docFont', preferredDocFont); } catch {}
     if (typeof P4 !== 'undefined') P4.saveSession({ docFont: preferredDocFont });
   }
-  refreshDocFontSettings();
+  refreshDocFontSettings(installed);
 }
 
-async function installDocFont(button) {
-  if (installingDocFont) return;
-  const font = button.dataset.installFont;
-  const status = $('#docFontStatus');
-  installingDocFont = true;
-  status.textContent = '';
-  button.textContent = '설치 중…';
+async function installDocFont(option) {
+  if (installingDocFont !== null) return;
+  const font = option.dataset.font;
+  setActiveDocFontOption(option);
+  docFontList.focus({ preventScroll: true });
+  installingDocFont = font;
   refreshDocFontSettings();
+  let installed;
   try {
     await invoke('font_install', { font });
+    installed = measureInstalledDocFonts();
     for (const delay of [150, 300, 600]) {
+      if (installed.has(font)) break;
       await new Promise((resolve) => setTimeout(resolve, delay));
-      if (refreshDocFontSettings().has(font)) break;
+      installed = measureInstalledDocFonts();
     }
-    applyDocFont(font);
-    status.textContent = document.documentElement.dataset.docFont === font
-      ? '글꼴을 설치했어요.' : '앱을 다시 시작하면 적용돼요';
+    if (!installed.has(font)) {
+      docFontInstallResults.set(font, { message: '다시 시작 필요', detail: '앱을 다시 시작하면 적용돼요' });
+    }
   } catch (error) {
-    status.textContent = errText(error);
+    docFontInstallResults.set(font, { message: '설치 실패', detail: errText(error), failed: true });
   } finally {
-    installingDocFont = false;
-    button.textContent = '설치';
-    refreshDocFontSettings();
+    installingDocFont = null;
+    if (installed?.has(font)) applyDocFont(font, true, installed);
+    else refreshDocFontSettings(installed);
   }
+}
+
+function setActiveDocFontOption(option) {
+  docFontList.querySelector('[data-active]')?.removeAttribute('data-active');
+  option.setAttribute('data-active', '');
+  docFontList.setAttribute('aria-activedescendant', option.id);
+  const row = option.parentElement.getBoundingClientRect();
+  const popup = docFontPopup.getBoundingClientRect();
+  if (row.top < popup.top) docFontPopup.scrollTop += row.top - popup.top;
+  else if (row.bottom > popup.bottom) docFontPopup.scrollTop += row.bottom - popup.bottom;
+}
+
+function placeDocFontPopup() {
+  if (docFontPopup.hidden) return;
+  const anchor = docFontTrigger.getBoundingClientRect();
+  const bounds = $('#settingsDisplay').getBoundingClientRect();
+  if (anchor.bottom <= bounds.top || anchor.top >= bounds.bottom) {
+    closeDocFontPopup();
+    return;
+  }
+
+  // 설정의 스크롤 영역에 잘리지 않도록 창 좌표로 배치한다.
+  const gap = 4;
+  const above = Math.max(0, anchor.top - bounds.top - gap);
+  const below = Math.max(0, bounds.bottom - anchor.bottom - gap);
+  docFontPopup.style.minWidth = `${anchor.width}px`;
+  docFontPopup.style.maxWidth = `${anchor.right - $('#settingsPanel').getBoundingClientRect().left - gap}px`;
+  docFontPopup.style.maxHeight = 'none';
+  const opensUp = docFontPopup.offsetHeight > below && above > below;
+  docFontPopup.style.maxHeight = `${opensUp ? above : below}px`;
+  const popup = docFontPopup.getBoundingClientRect();
+  docFontPopup.style.left = `${anchor.right - popup.width}px`;
+  docFontPopup.style.top = `${opensUp ? anchor.top - gap - popup.height : anchor.bottom + gap}px`;
+}
+
+function closeDocFontPopup(restoreFocus = false) {
+  if (docFontPopup.hidden) return;
+  docFontPopup.hidden = true;
+  docFontTrigger.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) docFontTrigger.focus({ preventScroll: true });
+}
+
+function openDocFontPopup() {
+  docFontTrigger.scrollIntoView({ block: 'nearest' });
+  docFontPopup.hidden = false;
+  docFontTrigger.setAttribute('aria-expanded', 'true');
+  placeDocFontPopup();
+  if (docFontPopup.hidden) return;
+  docFontPopup.scrollTop = 0;
+  setActiveDocFontOption(docFontList.querySelector('[aria-selected="true"]'));
+  docFontList.focus({ preventScroll: true });
+}
+
+function chooseDocFontOption(option) {
+  if (option.getAttribute('aria-disabled') === 'true') return;
+  applyDocFont(option.dataset.font);
+  closeDocFontPopup(true);
+}
+
+function initDocFontPicker(panel) {
+  docFontTrigger.onclick = () => {
+    if (docFontPopup.hidden) openDocFontPopup();
+    else closeDocFontPopup(true);
+  };
+  docFontTrigger.onkeydown = (event) => {
+    if (!docFontPopup.hidden || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
+    event.preventDefault();
+    openDocFontPopup();
+  };
+  docFontPicker.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !docFontPicker.contains(event.relatedTarget)) closeDocFontPopup();
+  });
+  panel.addEventListener('pointerdown', (event) => {
+    if (!docFontPicker.contains(event.target)) closeDocFontPopup();
+  });
+  panel.addEventListener('cancel', (event) => {
+    if (docFontPopup.hidden) return;
+    event.preventDefault();
+    closeDocFontPopup(true);
+  });
+  panel.addEventListener('close', () => closeDocFontPopup());
+  $('#settingsDisplay').addEventListener('scroll', placeDocFontPopup, { passive: true });
+  window.addEventListener('resize', placeDocFontPopup);
+
+  docFontList.addEventListener('focusin', (event) => {
+    const option = event.target.closest('.doc-font-row')?.querySelector('[role="option"]');
+    if (option) setActiveDocFontOption(option);
+  });
+  docFontList.onkeydown = (event) => {
+    const active = document.getElementById(docFontList.getAttribute('aria-activedescendant'));
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const index = Math.max(0, Math.min(docFontOptions.length - 1, docFontOptions.indexOf(active) + step));
+      setActiveDocFontOption(docFontOptions[index]);
+      docFontList.focus({ preventScroll: true });
+    } else if (event.target === docFontList && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      chooseDocFontOption(active);
+    } else if (event.target === docFontList && event.key === 'Tab' && !event.shiftKey) {
+      const action = active.parentElement.querySelector('.doc-font-action:not([hidden], :disabled)');
+      if (action) {
+        event.preventDefault();
+        action.focus({ preventScroll: true });
+      }
+    }
+  };
+  for (const option of docFontOptions) {
+    option.onclick = () => {
+      setActiveDocFontOption(option);
+      docFontList.focus({ preventScroll: true });
+      chooseDocFontOption(option);
+    };
+    const install = option.parentElement.querySelector('[data-install-font]');
+    if (install) install.onclick = () => installDocFont(option);
+  }
+  $('#downloadD2Coding').onclick = () => invoke('open_external', {
+    url: 'https://github.com/naver/d2-coding-font/releases/latest',
+  }).catch((error) => setStatus(errText(error)));
 }
 
 const DOC_FONT_SIZES = ['small', 'normal', 'large'];
@@ -298,7 +457,7 @@ function openSettings() {
   $('#settingHiddenFolders').checked = DocTree.isShowHidden();
   updateSettingWidths();
   panel.showModal();
-  panel.querySelector('[aria-selected="true"]').focus();
+  panel.querySelector('[role="tab"][aria-selected="true"]').focus();
 }
 
 function updateSettingWidths() {
@@ -337,16 +496,7 @@ function initSettings() {
   };
   $('#settingTheme').onchange = (event) => applyTheme(event.target.value);
   $('#settingWidth').onchange = (event) => applyDocWidth(event.target.value);
-  $('#settingDocFont').onchange = (event) => applyDocFont(event.target.value);
-  for (const button of $('#docFontActions').querySelectorAll('[data-install-font]')) {
-    button.onclick = () => installDocFont(button);
-  }
-  $('#downloadD2Coding').onclick = async () => {
-    const status = $('#docFontStatus');
-    status.textContent = '';
-    try { await invoke('open_external', { url: 'https://github.com/naver/d2-coding-font/releases/latest' }); }
-    catch (error) { status.textContent = errText(error); }
-  };
+  initDocFontPicker(panel);
   $('#settingFontSize').onchange = (event) => applyDocFontSize(event.target.value);
   $('#settingLineHeight').onchange = (event) => applyDocLineHeight(event.target.value);
   $('#settingAutoFoldCode').onchange = (event) => Enhance.setAutoFoldCode(event.target.checked);
