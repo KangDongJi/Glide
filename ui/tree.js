@@ -340,7 +340,7 @@ const DocTree = (() => {
         label.append(suffix);
       }
       row.title = n.dir ? n.rel : `${n.title ? `${n.title}\n` : ''}${n.rel}${n.status ? `\n상태: ${n.status}` : ''}`;
-      row.append(twisty, icon(n.dir ? 'i-folder' : 'i-file'), label);
+      row.append(twisty, icon(n.dir ? (open ? 'i-folder-open' : 'i-folder') : 'i-file'), label);
       if (n.dir) row.title = `${n.rel} · 문서 ${countFiles(n)}개`;
       row.setAttribute('aria-label', n.status ? `${n.name} · ${n.status}` : n.name);
       nodeByRel.set(n.rel, n);
