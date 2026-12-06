@@ -228,6 +228,7 @@ md-viewer/
 | `export_file` | P04/P08 | 다이어그램·단일 HTML 저장 | `kind`, `suggestedName`, `dataBase64` | `{name}` | 대화상자 승인 필수(`svg`/`png`/`html`), 저장된 파일명만 반환 |
 | `ddl_to_erd` | P06 | SQL ERD 토글 | `sql`, `dialect?` | `ErdResult{dialect, tables, relations, unsupported, mermaid}` | Rust ERD 모델 + `erDiagram` 원문, 입력 상한 2MB (§4.7) |
 | `open_external` | P01 | 외부 링크 | `url` | `()` | `http`, `https`, `mailto`만 |
+| `font_install` | — | 설정의 글꼴 설치 버튼 | `font` (`nanum-gothic`/`nanum-square`) | `{files, alreadyInstalled, registered}` | 고정 URL·SHA-256 검증 후 사용자 글꼴 폴더에 설치(§6.5). URL·경로 인자 없음 |
 | `open_in_editor` | P09 | 외부 편집기 | `docId`, `line`, `editor` | `()` | 경로 전달 없이 열린 문서를 지정 줄(`1..=lineCount` 제한)에서 열기 (§14.3) |
 | `toggle_task` | P09 | 읽기 모드 체크 변경 | `docId`, `line`, `col`, `expected`, `baseHash` | `TaskSaved{docId, diskHash, text, html, frontmatter, textInfo, version, modifiedAt?}` | §14.2 |
 | `timeline_list` / `timeline_diff` / `timeline_text` | P09 | 변경 기록 | `docId` / `docId`, `fromSeq`, `toSeq` / `docId`, `seq` | `Entry[]` / `{docId, diff}` / `{docId, seq, text}` | §14.1 |
@@ -662,7 +663,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 - **테마 변수와 색 계층**: 앱 자체 스타일(`ui/app.css`, `:root` 토큰 선언 제외)은 테마 변수만으로 색을 지정한다(하드코딩 색 0건). 셸(UI)과 문서(종이) 색을 층으로 나눈다. 링크·인라인 코드·코드 블록은 색으로, 목록·굵게는 들여쓰기와 굵기로 구분한다. 일반 인용문은 얇은 중립색 세로선과 들여쓰기로 구분한다. Markdown 알림은 중립 배경에 아이콘과 제목을 표시하며, `Warning`과 `Caution`은 아이콘과 제목에만 의미색을 쓴다. 문서 안 가로선 굵기는 하나로 통일한다.
 - **본문 폭 4단계**: 좁게(640px)·보통(780px)·넓게(1080px)·아주 넓게(1360px)를 설정·문서 메뉴·단축키(`Cmd/Ctrl+Shift+L`)로 전환하고 기기별로 저장한다. 화면과 인쇄가 같은 `--doc-max-w` 변수를 쓰되, `@media print`에서는 `max-width: min(var(--doc-max-w), 100%)`로 용지 인쇄 가능 폭을 넘지 않게 제한한다.
 - **설정 팝업**: 좌측 파일 트리 하단 고정 영역의 **설정**(톱니바퀴 아이콘) 버튼이나 `Cmd/Ctrl+,`로 창 상단 쪽에 설정 팝업(최대 648×560px)을 연다(앱 메뉴에서는 중복을 피해 제외한다). 왼쪽에 **화면·편집·파일 탐색** 세 카테고리를 두고 오른쪽에 상세 설정을 배치한다. 키보드 방향키로 카테고리와 그룹 안의 선택을 바꿀 수 있다.
-  - **화면**: 모두 동일한 가로 폭(`min(324px, 100%)`)의 한 줄 인라인 아이콘 세그먼트로 구성된 **테마**(시스템·라이트·다크), **본문 폭**(좁게 640px·보통 780px·넓게 1080px·아주 넓게 1360px), **본문 글자 크기**(작게 15px·보통 16px·크게 18px), **줄 간격**(조밀 1.6·보통 1.76·여유 1.95)과 함께 **긴 코드 블록 자동 접기**(기본 켜짐), **미니맵 표시**, **패널 너비 기본값 복원**을 제공한다.
+  - **화면**: 모두 동일한 가로 폭(`min(324px, 100%)`)의 한 줄 인라인 아이콘 세그먼트로 구성된 **테마**(시스템·라이트·다크), **본문 폭**(좁게 640px·보통 780px·넓게 1080px·아주 넓게 1360px), **본문 글꼴**(시스템 고딕·나눔고딕·나눔스퀘어 네오·D2Coding, 아래 참고), **본문 글자 크기**(작게 15px·보통 16px·크게 18px), **줄 간격**(조밀 1.6·보통 1.76·여유 1.95)과 함께 **긴 코드 블록 자동 접기**(기본 켜짐), **미니맵 표시**, **패널 너비 기본값 복원**을 제공한다.
   - **편집**: **편집 기본 보기**(원문만·나란히 분할), **분할 편집 스크롤 연동**(기본 켜짐), **본문 직접 편집**(읽기 화면 더블클릭·`F2`·문서 속성 편집, 기본 켜짐)을 제공한다.
   - **파일 탐색**: **숨김 폴더 표시**를 제공한다.
   - 위 설정은 기기별로 저장(`localStorage` 및 `session.json`)하며 프로토타입(`/preview`)에도 같은 구성을 반영한다.
@@ -671,6 +672,28 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 - **본문 글자색**: 문서 본문은 제목과 같은 기본 글자색(`--doc-text`)을 쓰고, 제목은 크기와 굵기로 구분한다. 보조 글자색(`--doc-text-secondary`)은 인용문·알림 본문과 셸 UI에 쓴다.
 - **본문 제목**: H2는 글자 크기와 상하 여백으로 구분한다.
 - **본문 세부 조판**: 고정폭 글꼴은 `ui-monospace`·SF Mono·Menlo를 먼저 두고 Cascadia Mono·Consolas로 이어, macOS에서 Courier로 대체되지 않게 한다. 한글 조판 글꼴은 문단뿐 아니라 목록·표·인용·속성 값에도 쓴다. 인라인 코드는 테두리 없이 옅은 바탕으로만 구분하고, 링크는 여러 줄에 걸쳐도 이어지는 옅은 밑줄을 쓴다. 표는 숫자 폭을 고정하고 셀을 위쪽에 맞추며, 마우스를 올린 행을 옅게 표시한다. 코드 블록 머리줄은 코드 바탕과 같은 색으로 두고 줄 번호 칸을 가는 선으로 나눈다. 알림 제목 앞에는 유형별 SVG 아이콘을 표시한다.
+- **본문 글꼴**: 시스템 고딕(기본)·나눔고딕·나눔스퀘어 네오·D2Coding 중에서 고른다. 글꼴 파일은 앱에 내장하지 않고 OS에 설치된 글꼴을 이름으로 불러온다.
+  - **시스템 고딕**: 위 한글 조판 글꼴(`"MarkGlide Hangul"`, `--sans`)을 그대로 쓴다. 선택지 이름은 Windows에서 "맑은 고딕", macOS에서 "시스템 고딕"으로 표시한다. 항상 선택할 수 있다.
+  - **글꼴 이름**: 나눔고딕 `NanumGothic`·`나눔고딕`, 나눔스퀘어 네오 `NanumSquare Neo`·`NanumSquare Neo TTF`·`NanumSquare Neo OTF`·`NanumSquare Neo Variable`·`나눔스퀘어 네오 TTF`, D2Coding `D2Coding`. 각 목록 뒤에 `--sans`를 둬서 글꼴이 없으면 시스템 고딕으로 대체된다.
+  - **적용 범위**: 문단·목록·표·인용·속성 값과 제목. 수식·다이어그램·앱 UI는 바꾸지 않는다. 시스템 고딕일 때 제목은 기존처럼 `--sans`를 쓴다.
+  - **설치 확인**: 설정 팝업을 열 때와 설치 직후 글자 폭 측정(캔버스 `measureText`, 기준 글꼴 두 가지와 비교)으로 설치 여부를 확인한다. 설정의 각 선택지 이름은 그 글꼴로 표시한다.
+  - **설치되지 않은 글꼴**: 선택지를 비활성으로 두고, 설정의 본문 글꼴 아래 줄에 글꼴별 버튼을 둔다. 나눔고딕·나눔스퀘어 네오는 **설치**(앱이 내려받아 설치, 아래 글꼴 설치), D2Coding은 **내려받기**(`open_external`로 `https://github.com/naver/d2-coding-font/releases/latest`를 기본 브라우저에서 연다)다.
+  - 저장한 글꼴이 나중에 없어지면 화면은 시스템 고딕으로 대체되고, 설정에는 시스템 고딕을 선택한 것으로 표시한다(저장값은 유지).
+- **글꼴 설치**: `font_install`(§2.5)이 나눔고딕·나눔스퀘어 네오의 공식 TTF를 내려받아 현재 사용자 계정에 설치한다. 관리자 권한을 요구하지 않는다.
+  - **출처 고정**: 내려받을 URL·파일 이름·크기·SHA-256은 Rust 코드에 고정한다. JS는 글꼴 식별자(`nanum-gothic`/`nanum-square`)만 넘기며 URL·경로를 넘길 수 없다. HTTPS만 쓰고, 크기 초과(파일당 8MB)·해시 불일치면 쓰지 않고 실패한다.
+
+    | 식별자 | 파일 | URL | 크기 (bytes) | SHA-256 |
+    |---|---|---|---:|---|
+    | `nanum-gothic` | `NanumGothic.ttf` | `https://hangeul.pstatic.net/hangeul_static/webfont/NanumGothic/NanumGothic.ttf` | 3,410,172 | `10dc859dc65fe34a9e41ce55755605ca76f46170d4e829e17501038981bb2084` |
+    | `nanum-gothic` | `NanumGothicBold.ttf` | `https://hangeul.pstatic.net/hangeul_static/webfont/NanumGothic/NanumGothicBold.ttf` | 4,642,244 | `454eb3f503f377782a99eb84fc4bb7dde22a0f075d41b47427737f2985053bc9` |
+    | `nanum-square` | `NanumSquareNeoTTF-bRg.ttf` | `https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareNeo/NanumSquareNeoTTF-bRg.ttf` | 2,189,832 | `febd47394486a7dade8980461238fed53c5cbf4b9cb2791957d56f58feacdff7` |
+    | `nanum-square` | `NanumSquareNeoTTF-cBd.ttf` | `https://hangeul.pstatic.net/hangeul_static/webfont/NanumSquareNeo/NanumSquareNeoTTF-cBd.ttf` | 2,173,448 | `1bfcb932c60974155d2e30bf8be9b0dd36f6a4a1868e24e2af2ccde2790c3140` |
+
+  - **설치 위치**: macOS는 `~/Library/Fonts/`, Windows는 `%LOCALAPPDATA%\Microsoft\Windows\Fonts\`에 같은 이름으로 쓴다(임시 파일에 받은 뒤 검증하고 이름 바꾸기). 같은 이름의 파일이 이미 있고 해시가 같으면 다시 받지 않는다. 다르면 덮어쓰지 않고 실패한다.
+  - **등록**: Windows는 `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts`에 `<글꼴 이름> (TrueType)` = 전체 경로를 기록하고 `AddFontResourceW` 후 `WM_FONTCHANGE`를 알린다. macOS는 사용자 글꼴 폴더에 두는 것으로 등록되며, 실행 중인 앱에서 바로 쓰도록 Core Text 등록(`CTFontManagerRegisterFontsForURL`, 프로세스 범위)을 시도한다. 등록 실패는 설치 실패로 보지 않는다.
+  - **화면**: 설치 버튼은 진행 중 "설치 중…"으로 바뀌고 다른 설치 버튼과 함께 비활성화된다. 성공하면 설치 여부를 다시 확인해 선택지를 활성화하고 해당 글꼴을 선택한다. 다시 확인해도 보이지 않으면 "앱을 다시 시작하면 적용돼요"를 표시한다. 실패하면 이유(네트워크, 크기·해시 불일치, 쓰기 실패)를 한국어로 표시한다.
+  - 앱은 글꼴을 제거하지 않는다. 글꼴 라이선스(SIL OFL 1.1)는 원 배포처 고지를 따른다.
+- **코드 글꼴**: D2Coding이 설치되어 있으면 코드 블록·인라인 코드·원문 편집기와 앱의 고정폭 표시에 먼저 쓴다(`--mono` 맨 앞). 없으면 위 고정폭 글꼴 목록으로 대체한다. 내보내기 HTML은 시스템 글꼴을 유지한다.
 - **UI 규칙**: 아이콘 버튼 누름 영역은 24×24 이상, 모든 아이콘 버튼에 `aria-label`을 두고 같은 선 굵기의 SVG만 사용한다(이모지·문자 아이콘 금지). 툴팁은 페이드 없이 표시하며, 숨은 동작(섹션 도구 등)과 주요 툴바 동작은 문서 메뉴·단축키로도 실행할 수 있다. 상태 바와 읽기|편집 전환은 유지한다.
 - **툴바 구성**: 앱 메뉴·사이드바·뒤로/앞으로와 파일·문서 검색을 표시한다. 사이드바 토글과 관계없이 왼쪽 아이콘 위치를 유지한다. 오른쪽은 미리보기·Markdown 편집·관련 링크 순서다. 파일명은 탭과 문서 상단 상대 경로에서 확인한다.
 - **상태줄**: 왼쪽에 인코딩·개행, 저장 상태와 필요 시 저장 단축키, 작성 중 표시, 외부 변경점과 이동 버튼, 일반 피드백(`#status`)을 표시한다. 마지막 수정 시각은 오른쪽 끝에 표시하고 파일 저장 성공 응답에 따라 갱신한다. 수정 시각을 알 수 없으면 숨긴다.
@@ -742,7 +765,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
   - "새 문서"는 사이드바의 새 문서 버튼과 같은 동작(작업 폴더 최상위에 `create_doc`)을 실행한다.
   - 단축키 안내는 파일 열기·폴더 열기·파일, 문서 검색을 항목별로 나누고, 키는 `<kbd>` 칩(테두리·옅은 바탕)으로 표시한다.
   - 최근 문서는 최대 5개를 파일 아이콘, 이름, 상위 폴더 이름(보조 글자색, 오른쪽 정렬) 순으로 한 줄에 표시하고, 기존 세션의 불투명 ID와 일회성 요청으로 연다. 목록 폭은 최대 420px다. 상위 폴더 이름은 `SessionView.recent[].parentName`으로 받으며 전체 경로는 WebView에 전달하지 않는다.
-- **세션 필드**: `session_load`·`session_save`는 선택 필드로 `sidebarHidden`, `rightHidden`, `rightWidth`(80~240px 정수, 화면에서는 160px 상한 적용), `sideWidth`(160~340px), `docWidth`(`narrow`/`normal`/`wide`), `theme`(`system`/`light`/`dark`), `editor`, `showHidden`, `autoOpenTabs`, 문서별 `anchors`(최대 100개), 루트별 `tabs`(최대 20개 루트)를 다룬다. 창 위치·크기(`window`)는 `640×400`~`8000×6000` 범위에서 검증해 저장·복원한다. 폴더 응답과 트리 이벤트는 `rootGen`으로 연결한다(§2.5). 활성 루트가 없는 상태에서 `--root` 없이 파일을 열면, 파일이 마지막 작업 폴더(`last_root`) 안에 있을 때 그 루트를 재사용한다.
+- **세션 필드**: `session_load`·`session_save`는 선택 필드로 `sidebarHidden`, `rightHidden`, `rightWidth`(80~240px 정수, 화면에서는 160px 상한 적용), `sideWidth`(160~340px), `docWidth`(`narrow`/`normal`/`wide`/`xwide`), `docFont`(`system`/`nanum-gothic`/`nanum-square`/`d2coding`), `theme`(`system`/`light`/`dark`), `editor`, `showHidden`, `autoOpenTabs`, 문서별 `anchors`(최대 100개), 루트별 `tabs`(최대 20개 루트)를 다룬다. 창 위치·크기(`window`)는 `640×400`~`8000×6000` 범위에서 검증해 저장·복원한다. 폴더 응답과 트리 이벤트는 `rootGen`으로 연결한다(§2.5). 활성 루트가 없는 상태에서 `--root` 없이 파일을 열면, 파일이 마지막 작업 폴더(`last_root`) 안에 있을 때 그 루트를 재사용한다.
 
 - **CLI**: `md-viewer [파일|폴더] [--root <dir>]` (`--root=<dir>` 및 `--` 위치 인수 구분 지원).
 
@@ -792,7 +815,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 
 | 구분 | 결정 |
 |---|---|
-| **오프라인 실행** | **보장한다.** 모든 UI 자원을 내장했으므로 네트워크 없이 모든 기능이 동작해야 한다(원격 이미지 제외) |
+| **오프라인 실행** | **보장한다.** 모든 UI 자원을 내장했으므로 네트워크 없이 모든 기능이 동작해야 한다(원격 이미지, 설정의 글꼴 설치 제외. 글꼴을 설치하지 않아도 시스템 고딕으로 모든 기능이 동작한다) |
 | **오프라인 최초 설치** | WebView2가 없는 PC에는 별도 변형이 필요하다. 기본 설치기는 `"bundle":{"windows":{"webviewInstallMode":{"type":"embedBootstrapper"}}}`(약 +1.8MB, Tauri 기본값 `downloadBootstrapper`를 명시적으로 바꿈). Windows 11과 대부분의 Windows 10에는 WebView2가 이미 있어 추가 다운로드가 없다. 없을 때만 설치 중에 인터넷이 필요하다 |
 | **폐쇄망 배포가 필요할 때** | 별도 빌드 변형 `{"type":"offlineInstaller"}`를 같은 소스에서 생성한다 |
 | 데이터 폴더 | WebView2 사용자 데이터는 Tauri 기본값(사용자별 앱 데이터)을 쓴다. 일반 사용자 계정의 첫 실행을 검증한다 |
