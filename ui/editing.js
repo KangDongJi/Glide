@@ -225,7 +225,7 @@ const Editing = (() => {
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
     let text = '', at = 0;
     for (let item = walker.nextNode(); item; item = walker.nextNode()) {
-      if (item.parentElement.closest('.blk-bar, button, [aria-hidden="true"]')) continue;
+      if (item.parentElement.closest('.blk-bar, button, .markdown-alert-title, [aria-hidden="true"]')) continue;
       if (item === node) at = text.length + offset;
       else if (caret.comparePoint(item, item.length) < 0) at = text.length + item.length;
       text += item.data;
@@ -350,8 +350,21 @@ const Editing = (() => {
     const caret = point && inlineCaret(block, point.x, point.y);
     const cell = e.target.closest('td,th');
     document.getSelection()?.removeAllRanges();
+    if (typeof LivePreview !== 'undefined' && LivePreview.enabled()) { void openLive(block, caret); return; }
     if (cell && block.contains(cell)) void editCell(cell, point);
     else void openInline(block, caret, point);
+  }
+
+  // 라이브 프리뷰 시제품: 읽기 화면을 더블클릭하면 같은 자리에 커서를 둔 채 라이브 편집 화면으로 들어간다.
+  async function openLive(block, caret) {
+    const {first, last} = blockLines(block);
+    await changeMode();
+    if (!visible) return;
+    const range = Editor.lineRange(first, last);
+    if (!range) return;
+    Editor.revealLine(first);
+    Editor.select(range.from + sourceOffset(range.text, caret), range.from + sourceOffset(range.text, caret));
+    Editor.focus();
   }
 
   function blockKey(e) {

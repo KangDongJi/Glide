@@ -116,9 +116,12 @@ const Editor = (() => {
     const { EditorView, basicSetup } = api;
       // 단일 번들이 공개하는 뷰에서 같은 모듈의 상태 타입과 번역 facet을 얻는다.
       const State = view.state.constructor;
+      // 라이브 프리뷰 시제품은 Markdown 구문 트리로 기호를 숨기고 꾸민다.
+      const live = typeof LivePreview !== 'undefined' && LivePreview.enabled() && api.markdown && api.syntaxTree
+        ? [api.markdown({base:api.markdownLanguage, extensions:[Writing.math]}), LivePreview.extension(api)] : [];
       return State.create({
         doc:text,
-        extensions: [State.phrases.of(phrases), basicSetup, EditorView.lineWrapping, EditorView.contentAttributes.of({'aria-label':'Markdown 편집기'}),
+        extensions: [State.phrases.of(phrases), basicSetup, ...live, EditorView.lineWrapping, EditorView.contentAttributes.of({'aria-label':'Markdown 편집기'}),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
             for (const mark of pending) mark.pos = u.changes.mapPos(mark.pos, 1);
