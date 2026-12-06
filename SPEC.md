@@ -716,7 +716,18 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 
 ### 8.2 기타
 
-- **문서가 없는 화면**: 최근 문서를 이름으로 최대 5개 표시하고 기존 세션의 불투명 ID와 일회성 요청으로 연다. 폴더의 트리가 준비되는 동안 “불러오는 중”, Markdown 문서가 없으면 “문서 없음”, 문서가 있으면 선택 안내를 표시한다. 파일·폴더 열기와 빠른 열기 안내는 유지한다.
+- **문서가 없는 화면**: 로고(64px), 제목, 설명, 버튼, 단축키 안내, 최근 문서 순으로 가운데 정렬한다. 제목은 셸 최대 글자 크기(`--fs-xl`)·굵게, 설명은 보조 글자색으로 둔다. 상태별 문구와 버튼은 다음과 같다.
+
+  | 상태 | 제목 | 설명 | 기본 버튼 / 보조 버튼 |
+  |---|---|---|---|
+  | 작업 폴더 없음 | Markdown 문서 열기 | 기술 문서를 읽고 편집하는 마크다운 앱이에요. 파일이나 폴더를 열거나 창으로 끌어다 놓으세요. | 파일 열기 / 폴더 열기 |
+  | 폴더 트리 준비 중 | 불러오는 중… | (없음) | 파일 열기 / 폴더 열기 |
+  | 폴더에 Markdown 문서 없음 | 이 폴더에 문서가 없어요 | 새 Markdown 문서를 만들거나 다른 폴더를 여세요. | 새 문서 / 다른 폴더 열기 |
+  | 폴더에 문서 있음 | 문서를 선택하세요 | 왼쪽 목록에서 고르거나 파일, 문서 검색으로 찾으세요. | 파일 열기 / 폴더 열기 |
+
+  - "새 문서"는 사이드바의 새 문서 버튼과 같은 동작(작업 폴더 최상위에 `create_doc`)을 실행한다.
+  - 단축키 안내는 파일 열기·폴더 열기·파일, 문서 검색을 항목별로 나누고, 키는 `<kbd>` 칩(테두리·옅은 바탕)으로 표시한다.
+  - 최근 문서는 최대 5개를 파일 아이콘, 이름, 상위 폴더 이름(보조 글자색, 오른쪽 정렬) 순으로 한 줄에 표시하고, 기존 세션의 불투명 ID와 일회성 요청으로 연다. 목록 폭은 최대 420px다. 상위 폴더 이름은 `SessionView.recent[].parentName`으로 받으며 전체 경로는 WebView에 전달하지 않는다.
 - **세션 필드**: `session_load`·`session_save`는 선택 필드로 `sidebarHidden`, `rightHidden`, `rightWidth`(80~240px 정수, 화면에서는 160px 상한 적용), `sideWidth`(160~340px), `docWidth`(`narrow`/`normal`/`wide`), `theme`(`system`/`light`/`dark`), `editor`, `showHidden`, `autoOpenTabs`, 문서별 `anchors`(최대 100개), 루트별 `tabs`(최대 20개 루트)를 다룬다. 창 위치·크기(`window`)는 `640×400`~`8000×6000` 범위에서 검증해 저장·복원한다. 폴더 응답과 트리 이벤트는 `rootGen`으로 연결한다(§2.5). 활성 루트가 없는 상태에서 `--root` 없이 파일을 열면, 파일이 마지막 작업 폴더(`last_root`) 안에 있을 때 그 루트를 재사용한다.
 
 - **CLI**: `md-viewer [파일|폴더] [--root <dir>]` (`--root=<dir>` 및 `--` 위치 인수 구분 지원).
@@ -745,6 +756,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
   - `character/extract-character.py`가 원본에서 캐릭터만 분리해 `character/character.png`를 만들고, `character/compose-icon.py`가 이를 차콜 판에 얹어 `icon-1024.png`를 만든다.
   - 두 스크립트는 `uv run --with`로 외부 패키지(OpenCV, Pillow, NumPy)를 받아 실행한다. 아이콘을 바꿀 때만 실행하며, 앱 빌드에는 필요 없다.
 - **재생성**: `packaging/icon/build-icons.sh`(macOS 도구 + python3 표준 라이브러리)가 `icon-1024.png`에서 `icon-256.png`, `icon.icns`, `icon.ico`를 만든다. 빈 화면 로고 `ui/icon.png`는 `icon-256.png`와 같다.
+- **빈 화면 로고 테두리**: 다크 테마에서는 차콜 판이 배경과 섞이므로 판 윤곽(투명 여백 제외)을 따라 1px 테두리를 그린다. 색은 `--logo-ring` 토큰(다크 `--doc-border-strong`, 라이트 `transparent`)이다.
 - 이전 아이콘("Soft Dark" 보라 "M"과 핑크 노드)의 원본은 `packaging/icon/options/soft-dark-m.svg`에 보관한다.
 - **Tauri 적용**: `cargo tauri icon packaging/icon/icon-1024.png`로 `src-tauri/icons/` 세트를 만들고 `bundle.icon`에 지정한다. 창 아이콘도 이 세트를 쓴다.
 - 배포 빌드는 **커밋된 아이콘 산출물**을 그대로 쓰고, 재생성 스크립트는 아이콘을 바꿀 때만 실행한다.
