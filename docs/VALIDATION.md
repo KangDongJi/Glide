@@ -14,7 +14,7 @@ macOS
 
 ```sh
 (cd src-tauri && cargo tauri build --debug --bundles app) && \
-  python3 -I scripts/p1b_acceptance.py
+  python3 -I scripts/p02_acceptance.py
 ```
 
 Windows PowerShell
@@ -31,7 +31,7 @@ try {
 빌드가 성공하면 저장소 루트에서 실행한다.
 
 ```powershell
-python -I scripts/p1b_acceptance.py
+python -I scripts/p02_acceptance.py
 ```
 
 ## 수용 시험
@@ -40,14 +40,14 @@ python -I scripts/p1b_acceptance.py
 
 | 단계 | 실행 대상 |
 |---|---|
-| P01 앱 셸 | [디버그 앱 자체 보고서](#디버그-앱-자체-보고서) |
-| P02 뷰어 코어 | [p1b_acceptance.py](../scripts/p1b_acceptance.py), 기본 20초 연속 쓰기. 수용 기준의 2분 연속 쓰기는 `--burst-seconds 120`으로 실행 |
-| P03 편집 | [p2_acceptance.py](../scripts/p2_acceptance.py) |
-| P04 렌더링 확장 | [p3a_acceptance.py](../scripts/p3a_acceptance.py) |
-| P05 읽기 화면 보강 | [p3a_plus_acceptance.py](../scripts/p3a_plus_acceptance.py). 스크립트는 640·780·1080px를 판정하므로 **아주 넓게**(1360px)의 화면 폭·재시작 복원·인쇄 시 용지 폭 제한은 앱에서 추가 확인 |
-| P06 ERD | [p3b_acceptance.py](../scripts/p3b_acceptance.py) |
-| P07 편의·배포 | [p4_acceptance.py](../scripts/p4_acceptance.py), 설치 검증은 [배포 안내](RELEASE.md) 참고 |
-| P08 문서 연결·내보내기 | [p5_acceptance.py](../scripts/p5_acceptance.py) |
+| P01 앱 셸 | [p01_acceptance.py](../scripts/p01_acceptance.py). 네트워크 원격 이미지 허용까지 확인하려면 `--with-network` 추가 |
+| P02 뷰어 코어 | [p02_acceptance.py](../scripts/p02_acceptance.py), 기본 20초 연속 쓰기. 수용 기준의 2분 연속 쓰기는 `--burst-seconds 120`으로 실행 |
+| P03 편집 | [p03_acceptance.py](../scripts/p03_acceptance.py) |
+| P04 렌더링 확장 | [p04_acceptance.py](../scripts/p04_acceptance.py) |
+| P05 읽기 화면 보강 | [p05_acceptance.py](../scripts/p05_acceptance.py). 화면 폭 4단계(640·780·1080·1360px)와 인쇄 CSS 규칙을 자동 판정하며, 재시작 복원과 인쇄 용지 폭 제한은 앱에서 추가 확인 |
+| P06 ERD | [p06_acceptance.py](../scripts/p06_acceptance.py) |
+| P07 편의·배포 | [p07_acceptance.py](../scripts/p07_acceptance.py), 설치 검증은 [배포 안내](RELEASE.md) 참고 |
+| P08 문서 연결·내보내기 | [p08_acceptance.py](../scripts/p08_acceptance.py) |
 | P09 에이전트 문서 도구 | [변경 기록·체크박스·외부 편집기 수동 시험](#p09-변경-기록체크박스외부-편집기) |
 | P10 플로차트 도구 | [플로차트 수동 시험](#p10-플로차트-탐색과-성능) |
 | P11 문서 탭 | [p11_acceptance.py](../scripts/p11_acceptance.py), [탭 수동 시험](#p11-탭-전환복원일괄-갱신) |

@@ -137,7 +137,7 @@ md-viewer/
 ├─ ui/                      # 정적 프론트엔드 (frontendDist)
 │  ├─ index.html, app.css, agent-tools.css, flowchart.css, tabs.css, icon.png
 │  ├─ startup.js, app.js, viewer.js, enhance.js, tree.js
-│  ├─ editor.js, editing.js, find-pattern.js, p4.js, p5.js, p2-selftest.js, app-selftest.js
+│  ├─ editor.js, editing.js, find-pattern.js, p4.js, p5.js, app-selftest.js
 │  ├─ diagram.js, erd.js, flowchart.js, agent-tools.js, tabs.js
 │  └─ vendor/               # 내장 라이브러리 + VENDOR.md
 ├─ devtools/preview/        # 브라우저 미리보기 서버·모의 Tauri API·샘플 문서
@@ -830,7 +830,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 | 데이터 폴더 | WebView2 사용자 데이터는 Tauri 기본값(사용자별 앱 데이터)을 쓴다. 일반 사용자 계정의 첫 실행을 검증한다 |
 
 ### 9.4 서명·공증·업데이트
-- **macOS**: Developer ID 서명, 공증, 스테이플 → 깨끗한 Mac에서 첫 실행을 확인한다(P07). 개인용 빌드는 서명 없이 써도 된다.
+- **macOS**: Developer ID 서명, 공증, 스테이플 → 깨끗한 Mac에서 첫 실행을 확인한다(P07). 인증서가 없는 개인용·프리릴리스 빌드는 번들 전체를 임시(ad-hoc) 서명한다(`bundle.macOS.signingIdentity: "-"`). 서명을 생략한 번들은 내려받으면 "손상됨"으로 차단되므로 배포하지 않는다.
 - **Windows**: Authenticode 서명(P07). 서명하지 않으면 SmartScreen 경고가 뜬다는 점을 배포 안내에 적는다.
 - **자동 업데이트**: 범위 밖. 나중에 `tauri-plugin-updater`를 쓰면 업데이트 아티팩트 서명 키를 운영해야 한다.
 

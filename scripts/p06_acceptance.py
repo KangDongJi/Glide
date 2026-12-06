@@ -1,4 +1,4 @@
-"""P3b ERD 수용 시험 (SPEC §4.7, §10 P3b ①~⑨, macOS 디버그 빌드).
+"""P06 ERD 수용 시험 (SPEC §4.7, §10 P06 ①~⑨, macOS·Windows 디버그 빌드).
 
 검증 항목:
   ① 직접 ```mermaid erDiagram 블록: ERD 도구(컬럼 검색, 테이블 선택·연관 강조, 컬럼 상세 PK/UK/관계, erDiagram 복사)
@@ -8,80 +8,17 @@
   ④ 방언별 PK NULL 판정 (PostgreSQL `||--o|` vs SQLite `|o--o|`)
   ⑤ CSP 위반 0건
 """
-import atexit
-import json
-import os
-import signal
-import subprocess
-import sys
-import tempfile
-import time
+from __future__ import annotations
+
 from pathlib import Path
+import sys
 
-ROOT = Path(__file__).resolve().parent.parent
-APP_BIN = ROOT / (
-    "src-tauri/target/debug/md-viewer.exe"
-    if os.name == "nt"
-    else "src-tauri/target/debug/bundle/macos/Glide.app/Contents/MacOS/md-viewer"
-)
-REPORT = Path(tempfile.gettempdir()) / f"mdv-p3b-report-{os.getpid()}.json"
-
-results = []
-_proc = None
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from acceptance_lib import AcceptanceRunner, temporary_workspace
 
 
-def check(name, ok, detail=""):
-    results.append((name, ok, detail))
-    print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}", flush=True)
-
-
-def stop_app():
-    """이 시험이 직접 띄운 프로세스 PID만 종료한다."""
-    global _proc
-    if _proc is not None:
-        if _proc.poll() is None:
-            try:
-                _proc.send_signal(signal.SIGTERM)
-                _proc.wait(3)
-            except (ProcessLookupError, subprocess.TimeoutExpired):
-                try:
-                    _proc.kill()
-                    _proc.wait(2)
-                except OSError:
-                    pass
-        _proc = None
-
-
-atexit.register(stop_app)
-
-
-def launch(doc: Path):
-    global _proc
-    stop_app()
-    REPORT.unlink(missing_ok=True)
-    env = dict(os.environ, MDV_SELFTEST=str(REPORT))
-    _proc = subprocess.Popen([str(APP_BIN), str(doc)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-def read_report():
-    try:
-        return json.loads(REPORT.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        return None
-
-
-def wait_report(pred, timeout=25.0):
-    end = time.time() + timeout
-    while time.time() < end:
-        r = read_report()
-        if r is not None and pred(r):
-            return r
-        time.sleep(0.05)
-    return read_report()
-
-
-def build_p3b_md():
-    return """# P3b ERD 검증
+def build_p06_md() -> str:
+    return """# P06 ERD 검증
 
 ## 1. 직접 erDiagram 블록
 
@@ -176,19 +113,19 @@ SELECT id, email FROM users WHERE active = true;
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="mdv-p3b-") as tmp:
-        ws = Path(tmp).resolve()
+    runner = AcceptanceRunner("p06")
+
+    with temporary_workspace("mdv-p06-", on_exit=runner.stop_app) as ws:
         doc = ws / "p3b-erd.md"
-        doc.write_text(build_p3b_md(), encoding="utf-8")
-        launch(doc)
-        r = wait_report(lambda x: x.get("phase") == "p3b-erd", 25.0)
+        doc.write_text(build_p06_md(), encoding="utf-8")
+        runner.launch_doc(doc)
+        r = runner.wait_report(lambda x: x.get("phase") == "p3b-erd", timeout=25.0)
         if not r:
-            check("p3b-erd 보고서 수신", False, "시간 초과")
-            stop_app()
-            sys.exit(1)
+            runner.check("p3b-erd 보고서 수신", False, "시간 초과")
+            runner.finish()
 
         d = r.get("direct") or {}
-        check(
+        runner.check(
             "① 직접 erDiagram 도구(컬럼 검색·테이블 선택·연관 강조·상세 PK/UK/관계·복사)",
             d.get("tableCount") == 4
             and d.get("relCount") == 3
@@ -205,7 +142,7 @@ def main():
         )
 
         amb = r.get("ambiguous") or {}
-        check(
+        runner.check(
             "② 완료 기준 ⑨: 모호한 매핑이면 강조만 꺼지고 그림·상세는 유지",
             amb.get("svgRendered") is True
             and amb.get("highlightEnabled") is False
@@ -218,7 +155,7 @@ def main():
         sql = r.get("sqlDdl") or {}
         names = sql.get("tableNames") or []
         cards = sql.get("relCards") or []
-        check(
+        runner.check(
             "③ SQL DDL → ERD 토글(한글·인용 식별자, 복합FK 1관계, 비식별 점선(..), 자기참조·다중FK, 미지원 표시, 일반 SELECT 미토글)",
             sql.get("plainSqlPresent") is True
             and sql.get("hasPlainSqlToggle") is False
@@ -233,21 +170,16 @@ def main():
             str(sql),
         )
 
-        check(
+        runner.check(
             "④ 방언별 식별 PK NULL 판정 (PostgreSQL ||--o| vs SQLite |o--o|)",
             sql.get("pgCardi") == "||--o|" and sql.get("sqliteCardi") == "|o--o|",
             f"pg={sql.get('pgCardi')} sqlite={sql.get('sqliteCardi')}",
         )
 
         csp = r.get("cspViolations") or []
-        check("⑤ CSP 위반 0건", len(csp) == 0, f"violations={csp}")
+        runner.check("⑤ CSP 위반 0건", len(csp) == 0, f"violations={csp}")
 
-        stop_app()
-        REPORT.unlink(missing_ok=True)
-
-    failed = [x for x in results if not x[1]]
-    print(f"\n결과: {len(results) - len(failed)}/{len(results)} 통과")
-    sys.exit(1 if failed else 0)
+    runner.finish()
 
 
 if __name__ == "__main__":

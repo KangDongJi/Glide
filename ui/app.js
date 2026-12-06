@@ -1534,9 +1534,7 @@ function errText(err) { return err && err.message ? err.message : String(err); }
   state.p2Case = info.p2Case;
   state.p11Case = info.p11Case;
   // 자체 시험 스크립트는 디버그 자체 시험 실행 시에만 동적 로드해 일반 실행 파싱 비용을 제거한다.
-  if (state.p2Case && typeof P2SelfTest === 'undefined') {
-    await Vendor.loadScript('p2-selftest.js');
-  } else if (state.selftest && typeof SelfTest === 'undefined') {
+  if (state.selftest && typeof SelfTest === 'undefined') {
     await Vendor.loadScript('app-selftest.js');
   }
   if (info.recoveries.length) {
