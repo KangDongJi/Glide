@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MarkGlide</title>
 <!-- 내장 라이브러리 (SPEC §1.2, 오프라인) -->
-<link rel="stylesheet" href="app.css">
+<link id="appStyle" rel="stylesheet" href="app.css">
 <script src="startup.js" defer></script>
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
 <link rel="stylesheet" href="agent-tools.css">
@@ -15,12 +15,14 @@
 <script src="vendor/katex/katex.min.js" defer></script>
 <script src="vendor/svg-pan-zoom/svg-pan-zoom.min.js" defer></script>
 <script src="vendor/mermaid/mermaid.min.js" defer></script>
+<script src="structured-edit.js" defer></script>
 <script src="viewer.js" defer></script>
 <script src="flowchart.js" defer></script>
 <script src="diagram.js" defer></script>
 <script src="erd.js" defer></script>
 <script src="enhance.js" defer></script>
 <script src="tree.js" defer></script>
+<script src="writing.js" defer></script>
 <script src="editor.js" defer></script>
 <script src="find-pattern.js" defer></script>
 <script src="editing.js" defer></script>
@@ -56,6 +58,11 @@
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
   <symbol id="i-sidebar-closed" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8.5 12h7m-3-3 3 3-3 3"/></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-12-2 14"/></symbol>
+  <symbol id="i-bold" viewBox="0 0 24 24"><path d="M6 12h8a4 4 0 0 1 0 8H6V4h7a4 4 0 0 1 0 8"/></symbol>
+  <symbol id="i-italic" viewBox="0 0 24 24"><path d="M10 4h9M5 20h9M15 4 9 20"/></symbol>
+  <symbol id="i-heading" viewBox="0 0 24 24"><path d="M5 5v14M19 5v14M5 12h14"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-quote" viewBox="0 0 24 24"><path d="M4 13V8h6v5c0 3-2 5-5 5m9-5V8h6v5c0 3-2 5-5 5"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3 20h18zM12 10v4m0 3h.01"/></symbol>
   <symbol id="i-error" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3h.01"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
@@ -144,7 +151,18 @@
     </form>
     <div id="sourcePane" hidden>
       <div id="sourceDocInfo"></div>
-      <section id="editor" aria-label="문서 원문" hidden></section>
+      <section id="editor" aria-label="문서 원문" hidden>
+        <div id="formatTools" class="format-tools" role="group" aria-label="Markdown 서식 도구" hidden>
+          <button type="button" class="icon-btn" data-format="heading" aria-label="제목" title="제목"><svg aria-hidden="true"><use href="#i-heading"/></svg></button>
+          <button type="button" class="icon-btn" data-format="bold" aria-label="굵게" title="굵게"><svg aria-hidden="true"><use href="#i-bold"/></svg></button>
+          <button type="button" class="icon-btn" data-format="italic" aria-label="기울임" title="기울임"><svg aria-hidden="true"><use href="#i-italic"/></svg></button>
+          <button type="button" class="icon-btn" data-format="code" aria-label="인라인 코드" title="인라인 코드"><svg aria-hidden="true"><use href="#i-code"/></svg></button>
+          <button type="button" class="icon-btn" data-format="link" aria-label="링크 삽입" title="링크 삽입"><svg aria-hidden="true"><use href="#i-link"/></svg></button>
+          <button type="button" class="icon-btn" data-format="list" aria-label="목록" title="목록"><svg aria-hidden="true"><use href="#i-list"/></svg></button>
+          <button type="button" class="icon-btn" data-format="quote" aria-label="인용" title="인용"><svg aria-hidden="true"><use href="#i-quote"/></svg></button>
+        </div>
+        <div id="editorInput"></div>
+      </section>
     </div>
     <section class="content" id="content" aria-label="문서 보기" tabindex="0">
       <section class="startup-loading" id="startupLoading" aria-labelledby="startupStatus">
@@ -163,14 +181,16 @@
         <div id="docBody" aria-busy="true"></div>
         <template id="emptyTemplate">
           <div class="empty">
-            <img class="empty-logo" src="icon.png" alt="" width="48" height="48">
-            <p id="emptyProductDescription">기술 문서를 읽고 편집하는 마크다운 앱</p>
-            <p id="emptyMessage" role="status"></p>
-            <div class="empty-actions">
-              <button id="emptyOpen" class="pill primary">파일 열기</button>
-              <button id="emptyFolder" class="pill">폴더 열기</button>
+            <img class="empty-logo" src="icon.png" alt="" width="64" height="64">
+            <div role="status">
+              <h2 id="emptyTitle" class="empty-title"></h2>
+              <p id="emptyMessage" class="empty-message"></p>
             </div>
-            <p class="muted empty-hint" id="emptyHint"></p>
+            <div class="empty-actions">
+              <button type="button" id="emptyPrimary" class="pill primary"></button>
+              <button type="button" id="emptySecondary" class="pill"></button>
+            </div>
+            <ul class="empty-hint" id="emptyHint" aria-label="단축키"></ul>
             <section id="emptyRecents" class="empty-recents" aria-labelledby="emptyRecentHeading" hidden>
               <h2 id="emptyRecentHeading">최근 문서</h2>
               <ul id="emptyRecentList"></ul>
@@ -287,6 +307,19 @@
       <div class="create-doc-actions">
         <button type="button" id="createDocCancel" class="pill">취소</button>
         <button type="submit" class="pill primary">만들기</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="formatLinkDialog" class="p4-modal" aria-labelledby="formatLinkTitle">
+    <form method="dialog" class="create-doc-form">
+      <h2 id="formatLinkTitle">링크 삽입</h2>
+      <div class="create-doc-field">
+        <label for="formatLinkUrl">링크 주소</label>
+        <input id="formatLinkUrl" type="text" autocomplete="off" spellcheck="false" required>
+      </div>
+      <div class="create-doc-actions">
+        <button type="submit" class="pill" value="cancel" formnovalidate>취소</button>
+        <button type="submit" class="pill primary" value="insert">삽입</button>
       </div>
     </form>
   </dialog>

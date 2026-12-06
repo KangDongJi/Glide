@@ -73,7 +73,12 @@ const Viewer = (() => {
     // 블록이 삭제됐으면 다음 블록의 맨 위로
     const ratio = exact && startLine(el) === line ? anchor.ratio : 0;
     // 이전 렌더링의 요소(이미 DOM에서 빠짐)로 보정하면 스크롤이 엉뚱하게 움직인다
-    const apply = () => { if (gen === generation && el.isConnected) scrollToBlock(el, ratio); };
+    // 문서 맨 위에서 다시 그리면 문서 정보까지 보이도록 맨 위를 유지한다.
+    const apply = () => {
+      if (gen !== generation || !el.isConnected) return;
+      if (anchor.atTop) content().scrollTop = 0;
+      else scrollToBlock(el, ratio);
+    };
     apply();
     requestAnimationFrame(apply);
     for (const img of body().querySelectorAll('img')) {
@@ -84,10 +89,11 @@ const Viewer = (() => {
   }
 
   /** frontmatter 표: 모든 값은 textContent로만 넣는다 */
-  function frontmatterNode(fm) {
+  function frontmatterNode(fm, edits = null) {
     if (!fm) return null;
     const wrap = document.createElement('details');
     wrap.className = 'frontmatter';
+    wrap.open = true;
     const summary = document.createElement('summary');
     summary.textContent = '문서 정보';
     wrap.appendChild(summary);
@@ -102,14 +108,37 @@ const Viewer = (() => {
       return wrap;
     }
     if (fm.entries.length === 0) return null;
-    // 속성 목록 (dl): 키는 회색, 값은 텍스트·칩. status는 색 칩
+    const items = edits ? StructuredEdit.properties(edits.text, fm.entries) : new Map();
     const dl = document.createElement('dl');
     dl.className = 'props';
     for (const [key, value] of fm.entries) {
       const dt = document.createElement('dt');
       dt.textContent = key;
       const dd = document.createElement('dd');
-      if (key.toLowerCase() === 'status' && typeof value === 'string') {
+      const tokens = items.get(key);
+      if (tokens?.length) {
+        tokens.forEach((item, index) => {
+          const slot = document.createElement('span');
+          slot.className = 'property-value';
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'property-edit';
+          if (Array.isArray(value)) button.classList.add('chip');
+          if (key.toLowerCase() === 'status' && typeof item.value === 'string') {
+            button.classList.add('chip', 'status', `status-${item.value.toLowerCase().replace(/[^a-z0-9-]/g, '')}`);
+          }
+          button.dataset.propertySlot = JSON.stringify([key, index]);
+          button.appendChild(valueNode(item.value));
+          const label = Array.isArray(value) ? `${key} ${index + 1}번째 값 편집` : `${key} 편집`;
+          button.setAttribute('aria-label', label);
+          button.onclick = () => StructuredEdit.openField(slot, {
+            value:item.value === null ? '' : String(item.value), label,
+            commit:next => edits.apply(key, index, item.source, next),
+          });
+          slot.appendChild(button);
+          dd.appendChild(slot);
+        });
+      } else if (key.toLowerCase() === 'status' && typeof value === 'string') {
         const chip = document.createElement('span');
         chip.className = `chip status status-${value.toLowerCase().replace(/[^a-z0-9-]/g, '')}`;
         chip.textContent = value;

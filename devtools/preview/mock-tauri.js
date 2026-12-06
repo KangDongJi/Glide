@@ -57,8 +57,8 @@
   let sessionPatch = {};
   try { sessionPatch = JSON.parse(localStorage.getItem('mdv.previewSession')) || {}; } catch {}
   const recent = [
-    { id: 'preview-architecture', name: 'architecture.md', folder: false },
-    { id: 'preview-adr', name: '007-idempotency.md', folder: false },
+    { id: 'preview-architecture', name: 'architecture.md', folder: false, parentName: 'docs' },
+    { id: 'preview-adr', name: '007-idempotency.md', folder: false, parentName: 'adr' },
     ...(sessionPatch.recentFolderIds ?? folders.map((folder) => folder.id))
       .map((id) => folders.find((folder) => folder.id === id)).filter(Boolean),
   ];
@@ -110,7 +110,41 @@
       const marker = lines[line - 1]?.slice(col - 1).match(/^(?:[-+*]|\d+[.)])\s+\[([ xX])\](?:\s|$)/);
       if (marker) checkbox.toggleAttribute('checked', marker[1] !== ' ');
     }
+    const originals = s.text.split('\n');
+    for (const table of body.querySelectorAll('table[data-sourcepos]')) {
+      const [from, to] = table.dataset.sourcepos.split('-').map(part => Number.parseInt(part, 10));
+      const before = originals.slice(from - 1, to).join('\n');
+      const after = lines.slice(from - 1, to).join('\n');
+      if (before === after) continue;
+      for (const row of table.rows) for (const cell of row.cells) {
+        const old = StructuredEdit.tableCell(before, 0, row.rowIndex, cell.cellIndex);
+        const next = StructuredEdit.tableCell(after, 0, row.rowIndex, cell.cellIndex);
+        if (next && next.source !== old?.source) cell.textContent = next.source.replace(/\\([|\\])/g, '$1');
+      }
+    }
     return body.innerHTML;
+  }
+
+  function sampleFrontmatter(text) {
+    const original = byRel[current].frontmatter;
+    const range = StructuredEdit.frontmatterRange(text);
+    if (!range) return null;
+    if (!original?.entries) return original;
+    const items = StructuredEdit.properties(text, original.entries);
+    const read = item => {
+      const raw = item.source;
+      if (!raw || /^(?:null|~)$/i.test(raw)) return null;
+      if (raw.startsWith('"')) { try { return JSON.parse(raw); } catch { return raw; } }
+      if (raw.startsWith("'")) return raw.slice(1, -1).replaceAll("''", "'");
+      if (/^(?:true|false)$/i.test(raw)) return raw.toLowerCase() === 'true';
+      if (/^[+-]?\d+$/.test(raw)) return Number(raw);
+      return raw;
+    };
+    const entries = original.entries.map(([key, value]) => {
+      const values = items.get(key);
+      return [key, values?.length ? (Array.isArray(value) ? values.map(read) : read(values[0])) : value];
+    });
+    return {...original, raw:text.slice(range.from, range.to), entries};
   }
   const emit = (event, payload) => {
     const set = handlers.get(event);
@@ -161,6 +195,7 @@
     return background ? { ...disk, html:null, frontmatter:null } : { ...disk };
   }
 
+  const renderDelay = Number(new URLSearchParams(location.search).get('renderDelay')) || 0;
   async function invoke(cmd, args = {}) {
     select(args.docId ?? activeId);
     switch (cmd) {
@@ -229,11 +264,13 @@
         return loaded(base.join('/'), args.replaceDocId);
       }
       case 'render_preview':
+        // ?renderDelay=400처럼 지정하면 느린 렌더링을 흉내 낸다.
+        if (renderDelay) await new Promise(resolve => setTimeout(resolve, renderDelay));
         return {
           docId: args.docId,
           rev: args.rev,
           html: renderSample(args.text),
-          frontmatter: byRel[current].frontmatter,
+          frontmatter: sampleFrontmatter(args.text),
         };
       case 'save_doc_as':
         return null;
@@ -241,6 +278,7 @@
         docVersion += 1;
         disk.text = args.text;
         disk.html = renderSample(disk.text);
+        disk.frontmatter = sampleFrontmatter(disk.text);
         disk.diskHash = 'saved-' + docVersion;
         disk.modifiedAt = Math.floor(Date.now() / 1000);
         savedDocuments.set(disk.rel, { ...disk });

@@ -72,7 +72,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (!mod(e)) return;
   const k = e.key.toLowerCase();
-  const inEditor = $('#editor')?.contains(e.target);
+  const inEditor = e.target.closest('#editor,.block-editor');
   if (state.platform === 'macos' && e.metaKey && !e.shiftKey && !e.altKey && !inEditor && (e.key === '[' || e.key === ']')) {
     e.preventDefault();
     e.stopPropagation();
@@ -134,7 +134,9 @@ function cycleDocWidth() {
 /* 인쇄: WKWebView는 window.print()를 무시하므로 네이티브 명령 사용. 인쇄 전 다이어그램 줌 리셋 (SPEC §4.4) */
 async function printDoc() {
   const doc = state.doc;
-  if (!doc || !await Editing.ensurePreview(doc)) return;
+  if (!doc || !await StructuredEdit.flush() || state.doc !== doc) return;
+  if (!Editing.closeInline(false)) return;
+  if (!await Editing.ensurePreview(doc)) return;
   try { await lastRenderTask; } catch (e) { setStatus(errText(e)); return; }
   if (doc !== state.doc) return;
   if (typeof Diagram !== 'undefined') Diagram.resetAllZoom();
@@ -737,6 +739,7 @@ function renderBanners(remoteCount = lastRemoteBlockedCount) {
 
 function renderDoc(anchorInfo, opts = {}) {
   const d = state.doc;
+  Editing.closeInline(false);
   Editing.refresh();
 
   // template에서 먼저 파싱: 이미지가 잘못된 주소로 먼저 요청되지 않도록 src를 바꾼 뒤 삽입
@@ -748,29 +751,34 @@ function renderDoc(anchorInfo, opts = {}) {
   const body = $('#docBody');
   const meta = $('#docMeta');
   const toc = $('#docToc');
-  const metadata = Viewer.frontmatterNode(d.frontmatter);
+  const propertyEdits = !d.textInfo?.readOnly && !state.missing ? {text:d.previewText ?? d.text,
+    apply:(key, index, expected, next) => Editing.editProperty(d, key, index, expected, next)} : null;
+  const metadata = Viewer.frontmatterNode(d.frontmatter, propertyEdits);
+  const propertyFocus = meta.contains(document.activeElement) ? document.activeElement.dataset.propertySlot : null;
   const previous = meta.querySelector('details');
-  if (metadata && previous?.open && anchorInfo) metadata.open = true;
+  if (metadata && previous && anchorInfo && !d.frontmatter.error) metadata.open = previous.open;
   metadata?.addEventListener('toggle', () => {
     Enhance.refreshNavigation();
     Editing.refreshFind('preview');
   });
   meta.replaceChildren(...[metadata].filter(Boolean));
   meta.hidden = !metadata;
+  if (propertyFocus) {
+    [...meta.querySelectorAll('[data-property-slot]')].find(button => button.dataset.propertySlot === propertyFocus)
+      ?.focus({preventScroll:true});
+  }
   printDisclosure = null;
   if (typeof Diagram !== 'undefined') Diagram.cleanup();
   body.replaceChildren(tpl.content);
-  if (body.firstElementChild?.tagName === 'H1') body.firstElementChild.after(meta, toc);
-  else {
-    body.before(meta, toc);
-    const title = d.frontmatter?.entries?.find(([key, value]) => key.toLowerCase() === 'title' && typeof value === 'string')?.[1];
-    if (title && !body.querySelector('h1')) {
-      const heading = document.createElement('h1');
-      heading.textContent = title;
-      body.prepend(heading);
-      heading.after(meta, toc);
-    }
+  // 문서 정보는 제목 위에 고정하고(§4.2), 본문 목차는 제목 아래에 둔다.
+  const title = d.frontmatter?.entries?.find(([key, value]) => key.toLowerCase() === 'title' && typeof value === 'string')?.[1];
+  if (title && !body.querySelector('h1')) {
+    const heading = document.createElement('h1');
+    heading.textContent = title;
+    body.prepend(heading);
   }
+  if (body.firstElementChild?.tagName === 'H1') body.firstElementChild.after(toc);
+  else body.before(toc);
   if (typeof Enhance !== 'undefined') {
     lastRenderTask = Enhance.apply($('#docBody'), {
       doc: d,
@@ -796,17 +804,52 @@ function renderDoc(anchorInfo, opts = {}) {
   return null;
 }
 
-function updateEmptyMessage() {
-  const message = $('#emptyMessage');
-  if (!message) return;
-  $('#emptyProductDescription').hidden = !!folderView;
+// 빈 화면 상태별 제목·설명·버튼 (SPEC §8.2)
+function emptyState() {
+  const open = { label: '파일 열기', run: () => invoke('pick_open') };
+  const folder = { label: '폴더 열기', run: () => invoke('pick_folder') };
   if (!folderView) {
-    message.textContent = 'Markdown 파일이나 폴더를 열거나 창으로 끌어다 놓으세요.';
-  } else if (workspaceTree?.rootGen !== folderView.rootGen) {
-    message.textContent = '불러오는 중…';
-  } else {
-    message.textContent = workspaceTree.nodes.length ? '왼쪽 목록에서 문서를 선택하세요.' : '문서 없음';
+    return { title: 'Markdown 문서 열기', message: '기술 문서를 읽고 편집하는 마크다운 앱이에요. 파일이나 폴더를 열거나 창으로 끌어다 놓으세요.', primary: open, secondary: folder };
   }
+  if (workspaceTree?.rootGen !== folderView.rootGen) {
+    return { title: '불러오는 중…', message: '', primary: open, secondary: folder };
+  }
+  if (!workspaceTree.nodes.length) {
+    return {
+      title: '이 폴더에 문서가 없어요',
+      message: '새 Markdown 문서를 만들거나 다른 폴더를 여세요.',
+      primary: { label: '새 문서', run: () => $('#btnNewDoc').click() },
+      secondary: { label: '다른 폴더 열기', run: folder.run },
+    };
+  }
+  return { title: '문서를 선택하세요', message: '왼쪽 목록에서 고르거나 파일, 문서 검색으로 찾으세요.', primary: open, secondary: folder };
+}
+
+function updateEmptyMessage() {
+  const title = $('#emptyTitle');
+  if (!title) return;
+  const view = emptyState();
+  title.textContent = view.title;
+  const message = $('#emptyMessage');
+  message.textContent = view.message;
+  message.hidden = !view.message;
+  for (const [id, action] of [['#emptyPrimary', view.primary], ['#emptySecondary', view.secondary]]) {
+    const button = $(id);
+    button.textContent = action.label;
+    button.onclick = action.run;
+  }
+}
+
+function renderEmptyHint() {
+  const list = $('#emptyHint');
+  const items = [['O', '파일 열기'], ['⇧O', '폴더 열기'], ['K', '파일, 문서 검색']].map(([key, label]) => {
+    const li = document.createElement('li');
+    const kbd = document.createElement('kbd');
+    kbd.textContent = shortcutLabel(key);
+    li.append(kbd, ` ${label}`);
+    return li;
+  });
+  list.replaceChildren(...items);
 }
 
 function showEmpty() {
@@ -828,11 +871,9 @@ function showEmpty() {
   const toc = $('#docToc');
   toc.hidden = true;
   toc.open = false;
-  $('#docBody').before(meta, toc);
+  $('#docBanners').after(meta, toc);
   $('#docBody').replaceChildren($('#emptyTemplate').content.cloneNode(true));
-  $('#emptyOpen').onclick = () => invoke('pick_open');
-  $('#emptyFolder').onclick = () => invoke('pick_folder');
-  $('#emptyHint').textContent = `${shortcutLabel('O')} 파일 열기 · ${shortcutLabel('⇧O')} 폴더 열기 · ${shortcutLabel('K')} 파일, 문서 검색`;
+  renderEmptyHint();
   updateEmptyMessage();
   P4.renderRecentDocs();
   renderStatusbar();
@@ -942,6 +983,10 @@ function remoteBanner(n) {
 function onExternalChange(ch, conflict = false) {
   if (!state.doc || ch.docId !== state.doc.docId) {
     Tabs.backgroundChange(ch, conflict);
+    return;
+  }
+  if (StructuredEdit.busy()) {
+    void StructuredEdit.flush().then(() => onExternalChange(ch, conflict));
     return;
   }
   const doc = state.doc;
