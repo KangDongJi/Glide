@@ -91,6 +91,7 @@ const P4 = (() => {
         if (typeof applyExternalEditor === 'function') applyExternalEditor(view.editor);
         if (view.theme && typeof applyTheme === 'function') applyTheme(view.theme, false);
         if (view.docWidth && typeof applyDocWidth === 'function') applyDocWidth(view.docWidth, false);
+        if (view.docFont && typeof applyDocFont === 'function') applyDocFont(view.docFont, false);
         if (view.docFontSize && typeof applyDocFontSize === 'function') applyDocFontSize(view.docFontSize, false);
         if (view.docLineHeight && typeof applyDocLineHeight === 'function') applyDocLineHeight(view.docLineHeight, false);
         if (typeof view.autoFoldCode === 'boolean') Enhance.setAutoFoldCode(view.autoFoldCode, false);

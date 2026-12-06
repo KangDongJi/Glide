@@ -34,6 +34,7 @@
     "allow-pick-folder",
     "allow-pick-open",
     "allow-open-external",
+    "allow-font-install",
     "allow-open-in-editor",
     "allow-timeline-list",
     "allow-timeline-diff",

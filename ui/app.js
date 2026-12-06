@@ -133,6 +133,91 @@ function cycleDocWidth() {
   const cur = document.documentElement.dataset.docWidth || 'normal';
   applyDocWidth(DOC_WIDTHS[(DOC_WIDTHS.indexOf(cur) + 1) % DOC_WIDTHS.length]);
 }
+
+/* 본문 글꼴은 저장한 값과 현재 사용할 수 있는 값을 구분한다 (SPEC §6.5, §8.2). */
+const DOC_FONTS = {
+  system: [],
+  'nanum-gothic': ['NanumGothic', '나눔고딕'],
+  'nanum-square': ['NanumSquare Neo', 'NanumSquare Neo TTF', 'NanumSquare Neo OTF', 'NanumSquare Neo Variable', '나눔스퀘어 네오 TTF'],
+  d2coding: ['D2Coding'],
+};
+let preferredDocFont = 'system';
+let installingDocFont = false;
+
+function measureInstalledDocFonts() {
+  const installed = new Set(['system']);
+  const ctx = document.createElement('canvas').getContext('2d');
+  if (!ctx) return installed;
+  const sample = '한글 글꼴 폭 확인 가나다라마 WWW iii 0123456789';
+  const measure = (family) => {
+    ctx.font = `32px ${family}`;
+    return ctx.measureText(sample).width;
+  };
+  const baselines = ['monospace', 'serif'].map((family) => [family, measure(family)]);
+  for (const [font, names] of Object.entries(DOC_FONTS)) {
+    if (names.some((name) => baselines.every(([family, width]) => measure(`"${name}", ${family}`) !== width))) {
+      installed.add(font);
+    }
+  }
+  return installed;
+}
+
+function refreshDocFontSettings() {
+  const installed = measureInstalledDocFonts();
+  const active = installed.has(preferredDocFont) ? preferredDocFont : 'system';
+  const root = document.documentElement;
+  if (root.dataset.docFont !== active) {
+    root.dataset.docFont = active;
+    if (typeof Enhance !== 'undefined') Enhance.refreshNavigation();
+  }
+  const options = $('#settingDocFont');
+  options.querySelector('[data-font="system"]').textContent = state.platform === 'windows' ? '맑은 고딕' : '시스템 고딕';
+  for (const input of options.querySelectorAll('input')) {
+    input.disabled = !installed.has(input.value);
+    input.checked = input.value === active;
+  }
+  const actions = $('#docFontActions');
+  for (const item of actions.children) item.hidden = installed.has(item.dataset.font);
+  for (const button of actions.querySelectorAll('[data-install-font]')) button.disabled = installingDocFont;
+  actions.hidden = Array.from(actions.children).every((item) => item.hidden);
+  return installed;
+}
+
+function applyDocFont(v, persist = true) {
+  preferredDocFont = Object.hasOwn(DOC_FONTS, v) ? v : 'system';
+  if (persist) {
+    try { localStorage.setItem('mdv.docFont', preferredDocFont); } catch {}
+    if (typeof P4 !== 'undefined') P4.saveSession({ docFont: preferredDocFont });
+  }
+  refreshDocFontSettings();
+}
+
+async function installDocFont(button) {
+  if (installingDocFont) return;
+  const font = button.dataset.installFont;
+  const status = $('#docFontStatus');
+  installingDocFont = true;
+  status.textContent = '';
+  button.textContent = '설치 중…';
+  refreshDocFontSettings();
+  try {
+    await invoke('font_install', { font });
+    for (const delay of [150, 300, 600]) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      if (refreshDocFontSettings().has(font)) break;
+    }
+    applyDocFont(font);
+    status.textContent = document.documentElement.dataset.docFont === font
+      ? '글꼴을 설치했어요.' : '앱을 다시 시작하면 적용돼요';
+  } catch (error) {
+    status.textContent = errText(error);
+  } finally {
+    installingDocFont = false;
+    button.textContent = '설치';
+    refreshDocFontSettings();
+  }
+}
+
 const DOC_FONT_SIZES = ['small', 'normal', 'large'];
 function applyDocFontSize(v, persist = true) {
   const next = DOC_FONT_SIZES.includes(v) ? v : 'normal';
@@ -202,6 +287,7 @@ function openSettings() {
   closePopupMenu(true);
   panel.querySelector(`[name="settingsTheme"][value="${document.documentElement.dataset.theme || 'system'}"]`).checked = true;
   panel.querySelector(`[name="settingsWidth"][value="${document.documentElement.dataset.docWidth || 'normal'}"]`).checked = true;
+  refreshDocFontSettings();
   panel.querySelector(`[name="settingsFontSize"][value="${document.documentElement.dataset.docFontSize || 'normal'}"]`).checked = true;
   panel.querySelector(`[name="settingsLineHeight"][value="${document.documentElement.dataset.docLineHeight || 'normal'}"]`).checked = true;
   $('#settingAutoFoldCode').checked = Enhance.isAutoFoldCode();
@@ -251,6 +337,16 @@ function initSettings() {
   };
   $('#settingTheme').onchange = (event) => applyTheme(event.target.value);
   $('#settingWidth').onchange = (event) => applyDocWidth(event.target.value);
+  $('#settingDocFont').onchange = (event) => applyDocFont(event.target.value);
+  for (const button of $('#docFontActions').querySelectorAll('[data-install-font]')) {
+    button.onclick = () => installDocFont(button);
+  }
+  $('#downloadD2Coding').onclick = async () => {
+    const status = $('#docFontStatus');
+    status.textContent = '';
+    try { await invoke('open_external', { url: 'https://github.com/naver/d2-coding-font/releases/latest' }); }
+    catch (error) { status.textContent = errText(error); }
+  };
   $('#settingFontSize').onchange = (event) => applyDocFontSize(event.target.value);
   $('#settingLineHeight').onchange = (event) => applyDocLineHeight(event.target.value);
   $('#settingAutoFoldCode').onchange = (event) => Enhance.setAutoFoldCode(event.target.checked);
@@ -1149,6 +1245,9 @@ function errText(err) { return err && err.message ? err.message : String(err); }
   let savedWidth = 'normal';
   try { savedWidth = localStorage.getItem('mdv.docWidth') || 'normal'; } catch {}
   applyDocWidth(DOC_WIDTHS.includes(savedWidth) ? savedWidth : 'normal', false);
+  let savedFont = 'system';
+  try { savedFont = localStorage.getItem('mdv.docFont') || 'system'; } catch {}
+  applyDocFont(savedFont, false);
   let savedFontSize = 'normal';
   try { savedFontSize = localStorage.getItem('mdv.docFontSize') || 'normal'; } catch {}
   applyDocFontSize(DOC_FONT_SIZES.includes(savedFontSize) ? savedFontSize : 'normal', false);
@@ -1230,6 +1329,7 @@ function errText(err) { return err && err.message ? err.message : String(err); }
   const info = await invoke('app_ready');
   state.localBase = info.localBase;
   state.platform = info.platform;
+  refreshDocFontSettings();
   initWindowControls();
   state.selftest = info.selftest;
   state.p2Case = info.p2Case;

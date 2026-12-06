@@ -69,6 +69,7 @@ struct SessionDisk {
     right_width: Option<u16>,
     side_width: Option<String>,
     doc_width: Option<String>,
+    doc_font: Option<String>,
     doc_font_size: Option<String>,
     doc_line_height: Option<String>,
     auto_fold_code: Option<bool>,
@@ -108,6 +109,7 @@ pub struct SessionView {
     pub right_width: Option<u16>,
     pub side_width: Option<String>,
     pub doc_width: Option<String>,
+    pub doc_font: Option<String>,
     pub doc_font_size: Option<String>,
     pub doc_line_height: Option<String>,
     pub auto_fold_code: Option<bool>,
@@ -130,6 +132,7 @@ pub struct SessionPatch {
     pub right_width: Option<u16>,
     pub side_width: Option<String>,
     pub doc_width: Option<String>,
+    pub doc_font: Option<String>,
     pub doc_font_size: Option<String>,
     pub doc_line_height: Option<String>,
     pub auto_fold_code: Option<bool>,
@@ -269,6 +272,7 @@ pub fn session_load(app: AppHandle) -> SessionView {
             right_width: None,
             side_width: None,
             doc_width: None,
+            doc_font: None,
             doc_font_size: None,
             doc_line_height: None,
             auto_fold_code: None,
@@ -306,6 +310,7 @@ pub fn session_load(app: AppHandle) -> SessionView {
         right_width: disk.right_width.map(|n| n.clamp(80, 240)),
         side_width: disk.side_width,
         doc_width: disk.doc_width,
+        doc_font: disk.doc_font,
         doc_font_size: disk.doc_font_size,
         doc_line_height: disk.doc_line_height,
         auto_fold_code: disk.auto_fold_code,
@@ -399,6 +404,9 @@ fn apply_patch(disk: &mut SessionDisk, patch: SessionPatch) {
     if let Some(v) = patch.side_width.as_deref().and_then(valid_side_width) { disk.side_width = Some(v); }
     if let Some(v) = patch.doc_width.filter(|s| matches!(s.as_str(), "narrow" | "normal" | "wide" | "xwide")) {
         disk.doc_width = Some(v);
+    }
+    if let Some(v) = patch.doc_font.filter(|s| matches!(s.as_str(), "system" | "nanum-gothic" | "nanum-square" | "d2coding")) {
+        disk.doc_font = Some(v);
     }
     if let Some(v) = patch.doc_font_size.filter(|s| matches!(s.as_str(), "small" | "normal" | "large")) {
         disk.doc_font_size = Some(v);
@@ -578,6 +586,7 @@ mod tests {
             right_width: Some(210),
             side_width: Some("280px".into()),
             doc_width: Some("xwide".into()),
+            doc_font: Some("nanum-square".into()),
             doc_font_size: Some("large".into()),
             doc_line_height: Some("relaxed".into()),
             auto_fold_code: Some(false),
@@ -591,12 +600,15 @@ mod tests {
             anchor: Some(ScrollAnchor { line: 42, ratio: 0.35 }),
             ..Default::default()
         });
+        let invalid = serde_json::from_str(r#"{"docFont":"unknown"}"#).unwrap();
+        apply_patch(&mut disk, invalid);
         save_disk(&dir, &disk).unwrap();
         let loaded = load_disk(&dir);
         assert_eq!(loaded.sidebar_hidden, Some(true));
         assert_eq!(loaded.right_width, Some(210));
         assert_eq!(loaded.side_width.as_deref(), Some("280px"));
         assert_eq!(loaded.doc_width.as_deref(), Some("xwide"));
+        assert_eq!(loaded.doc_font.as_deref(), Some("nanum-square"));
         assert_eq!(loaded.doc_font_size.as_deref(), Some("large"));
         assert_eq!(loaded.doc_line_height.as_deref(), Some("relaxed"));
         assert_eq!(loaded.auto_fold_code, Some(false));

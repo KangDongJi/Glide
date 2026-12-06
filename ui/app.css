@@ -86,8 +86,13 @@
   --doc-max-w:780px;
   --doc-rule-width:1px;
   --icon-stroke:1.65;
-  --mono:ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, monospace;
+  --mono:"D2Coding", ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, monospace;
   --sans:"Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --doc-font-system:"MarkGlide Hangul",var(--sans);
+  --doc-font-nanum-gothic:"NanumGothic","나눔고딕",var(--sans);
+  --doc-font-nanum-square:"NanumSquare Neo","NanumSquare Neo TTF","NanumSquare Neo OTF","NanumSquare Neo Variable","나눔스퀘어 네오 TTF",var(--sans);
+  --doc-font-d2coding:"D2Coding",var(--sans);
+  --doc-font:var(--doc-font-system);
   color-scheme: light;
   --source-bg:#fdfdfd;
   --map-bg:#f6f6f6;
@@ -365,7 +370,7 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .doc li > input[type=checkbox]{accent-color:var(--accent);margin:0 .6em 0 0;vertical-align:-.15em;width:15px;height:15px}
 .doc li:has(> input[type=checkbox]:checked){color:var(--doc-text-muted)}
 .doc code{font-family:var(--mono);font-size:.875em;background:var(--doc-code-inline-bg);color:var(--doc-text);padding:.12em .36em;border-radius:4px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
-.doc pre{background:var(--doc-code-block-bg);border:var(--doc-rule-width) solid var(--doc-border);padding:16px 18px;border-radius:8px;overflow:auto;font-size:var(--fs-md);line-height:1.7;tab-size:4}
+.doc pre{background:var(--doc-code-block-bg);border:var(--doc-rule-width) solid var(--doc-border);padding:16px 18px;border-radius:8px;overflow:auto;font-family:var(--mono);font-size:var(--fs-md);line-height:1.7;tab-size:4}
 .doc pre code{background:none;border:0;padding:0;font-size:inherit;color:var(--doc-text)}
 .doc table{border-collapse:separate;border-spacing:0;display:block;overflow:auto;width:max-content;max-width:100%;border:var(--doc-rule-width) solid var(--doc-border);border-radius:8px;font-size:var(--fs-lg);line-height:1.6;font-variant-numeric:tabular-nums}
 .doc th,.doc td{padding:9px 14px;border-bottom:var(--doc-rule-width) solid var(--doc-border);text-align:left;vertical-align:top}
@@ -835,7 +840,13 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
   unicode-range:U+0020,U+1100-11FF,U+3130-318F,U+A960-A97F,U+AC00-D7FF;
 }
 .doc{width:100%;padding:27px var(--doc-gutter) 110px;line-height:var(--doc-lh);letter-spacing:normal;overflow-wrap:anywhere}
-:where(#docBody) :is(p,li,th,td,dd,blockquote):not(.inline-toc *,.erd-card *){font-family:"MarkGlide Hangul",var(--sans)}
+:root[data-doc-font="nanum-gothic"]{--doc-font:var(--doc-font-nanum-gothic)}
+:root[data-doc-font="nanum-square"]{--doc-font:var(--doc-font-nanum-square)}
+:root[data-doc-font="d2coding"]{--doc-font:var(--doc-font-d2coding)}
+:where(#docBody) :is(.mermaid-card,.empty){--doc-font:var(--doc-font-system)}
+:where(#docBody) :is(p,li,th,td,dd,blockquote):not(.inline-toc *,.erd-card *){font-family:var(--doc-font)}
+:where(:root[data-doc-font]:not([data-doc-font="system"]) #docBody) :is(h1,h2,h3,h4,h5,h6):not(.inline-toc *,.erd-card *,.mermaid-card *,.empty *){font-family:var(--doc-font)}
+:where(:root[data-doc-font]:not([data-doc-font="system"]) #docMeta) .props dd{font-family:var(--doc-font)}
 .doc .doc-path{margin:0 0 8px;line-height:1.55;color:var(--doc-text-muted);font-size:var(--fs-sm);overflow-wrap:anywhere}
 .startup-loading{
   grid-column:1/-1;
@@ -1052,6 +1063,17 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .setting-options.with-icons label span { gap: 4px; min-height: 30px; }
 .setting-options.with-icons.cols-4 label span { gap: 3px; }
 .setting-options.with-icons svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round; transform: translateY(-1px); }
+#settingDocFont .doc-font-sample { text-align: center; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; line-height: 1.15; }
+.doc-font-sample[data-font="system"] { font-family: var(--doc-font-system); }
+.doc-font-sample[data-font="nanum-gothic"] { font-family: var(--doc-font-nanum-gothic); }
+.doc-font-sample[data-font="nanum-square"] { font-family: var(--doc-font-nanum-square); }
+.doc-font-sample[data-font="d2coding"] { font-family: var(--doc-font-d2coding); }
+#settingDocFont input:disabled { cursor: default; }
+#settingDocFont input:disabled + span { color: var(--doc-text-muted); opacity: .65; }
+.doc-font-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; width: 100%; }
+.doc-font-actions > span { display: inline-flex; align-items: center; gap: 4px; }
+.doc-font-status { width: 100%; margin: 0; text-align: end; }
+.doc-font-status:empty { position: absolute; }
 .setting-row .pill { min-height: 28px; font-size: var(--fs-sm); }
 .settings-popup .setting-toggle { appearance: none; display: flex; align-items: center; justify-content: flex-start; flex: 0 0 40px; width: auto; height: 24px; margin: 0; padding: 3px; border: 1px solid var(--doc-text-muted); border-radius: 12px; background: var(--shell-bg); color: var(--doc-text-muted); cursor: pointer; }
 .setting-toggle::before { content: ""; flex: 0 0 14px; height: 14px; border-radius: 50%; background: currentColor; }
