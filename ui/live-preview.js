@@ -549,13 +549,14 @@ const LivePreview = (() => {
      * 장식 계산. blocks가 참이면 문서 전체에서 블록 위젯만, 거짓이면 [from, to] 안의 줄·글자 장식만 만든다.
      * 블록 위젯은 StateField가, 나머지는 화면에 보이는 범위만 ViewPlugin이 맡아 큰 문서에서도 입력이 밀리지 않는다.
      */
-    function build(state, {blocks, tables, tableModels, from:start = 0, to:end = state.doc.length}) {
+    function build(state, {blocks, tables, tableModels, focused = true, from:start = 0, to:end = state.doc.length}) {
       const {doc, selection} = state;
       const ranges = [];
       const listLines = new Map();
       const add = blocks ? () => {} : r => ranges.push(r);
       const addBlock = blocks ? r => ranges.push(r) : () => {};
-      const touches = (from, to, includeEnd = true) => selection.ranges.some(r => r.empty
+      // 편집기에 포커스가 없으면(문서를 막 연 직후 등) 커서 위치의 기호도 숨겨 읽기 화면처럼 보인다.
+      const touches = (from, to, includeEnd = true) => focused && selection.ranges.some(r => r.empty
         ? r.from >= from && (r.from < to || (includeEnd && r.from === to))
         : r.from < to && r.to > from);
       const activeElement = (from, to) => touches(from, to, false);
@@ -829,9 +830,9 @@ const LivePreview = (() => {
     // 줄·글자 장식은 화면에 그리는 범위(viewport)만 계산한다.
     const inlinePlugin = ViewPlugin.fromClass(class {
       constructor(view) { this.decorations = this.compute(view); }
-      compute(view) { return build(view.state, {blocks:false, from:view.viewport.from, to:view.viewport.to}); }
+      compute(view) { return build(view.state, {blocks:false, focused:view.hasFocus, from:view.viewport.from, to:view.viewport.to}); }
       update(u) {
-        if (u.docChanged || u.selectionSet || u.viewportChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) {
+        if (u.docChanged || u.selectionSet || u.viewportChanged || u.focusChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) {
           this.decorations = this.compute(u.view);
         }
       }
