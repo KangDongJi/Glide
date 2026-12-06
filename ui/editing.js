@@ -4,6 +4,7 @@ const Editing = (() => {
   let mounted = false, visible = false, sync = true, scrollOwner = null;
   let inline = null, inlineRequest = 0;
   let previewTimer, structureTimer, navigating = Promise.resolve(), modalQueue = Promise.resolve();
+  const live = () => typeof LivePreview !== 'undefined' && LivePreview.enabled();
 
   function ask(title, detail, choices, filename = '') {
     const show = () => new Promise(resolve => {
@@ -43,7 +44,7 @@ const Editing = (() => {
       d.html = null;
       d.frontmatter = null;
     }
-    d.editVisible = visible;
+    if (!live() || (!d.missing && !d.textInfo.readOnly)) d.editVisible = visible;
     d.scrollSync = sync;
   }
 
@@ -60,9 +61,15 @@ const Editing = (() => {
     scrollOwner = null;
     closeFind(false);
     state.doc = d;
+    // 라이브 이미지 위젯이 만들어지기 전에 활성 문서의 주소 정책을 적용한다.
+    state.remoteImagesAllowed = !!d?.remoteAllowed;
+    state.remoteBase = d?.remoteBase ?? null;
     renderSaveError();
     if (d && !restore) Object.assign(d,{rev:0,savedRev:0,version:0,baseText:d.text,previewText:d.text,conflict:null,confirmOverwrite:false});
-    visible = !!d && !d.textInfo.readOnly && (restore ? !!d.editVisible : inheritMode);
+    // 기존 디버그 보고서는 읽기 화면에서 시작해 직접 모드를 전환한다.
+    const defaultMode = (live() && !state.selftest) || (!restore && inheritMode);
+    visible = !!d && !d.textInfo.readOnly && (!live() || !d.missing) &&
+      (restore ? d.editVisible ?? defaultMode : defaultMode);
     sync = d?.scrollSync ?? true;
     $('#btnSync').setAttribute('aria-pressed', String(sync));
     if (visible) syncMode(d, true).catch(e => { if (state.doc === d) setStatus(errText(e)); });
@@ -74,25 +81,57 @@ const Editing = (() => {
     $('#layout').classList.toggle('editing',visible);
     syncSplit();
     closeFind(false);
-    // 읽기·원문 중 현재 모드를 표시한다.
+    // 읽기·편집 중 현재 모드를 표시한다.
     $('#btnRead').setAttribute('aria-pressed', String(!visible));
     $('#btnEdit').setAttribute('aria-pressed', String(visible));
-    $('#btnRead').disabled = !d;
-    // UTF-16은 "UTF-8로 변환해 편집"으로 들어갈 수 있으므로 비활성화하지 않는다 (SPEC §6.3)
-    const utf16 = ['UTF-16LE','UTF-16BE'].includes(d?.textInfo?.encoding);
-    const locked = !!d?.textInfo?.readOnly && !utf16;
-    $('#btnEdit').disabled = !d || locked;
-    const editBtn = $('#btnEdit');
-    if (d?.textInfo?.readOnly) {
-      editBtn.dataset.baseTitle ??= editBtn.title;   // 단축키가 붙은 원래 툴팁 보관
-      editBtn.title = utf16 ? 'UTF-16 문서: UTF-8로 변환한 뒤 편집합니다' : `읽기 전용 문서라 편집할 수 없습니다: ${d.textInfo.readOnly}`;
-    } else if (editBtn.dataset.baseTitle) editBtn.title = editBtn.dataset.baseTitle;
+    updateModeButtons();
     if (visible && !mounted) { Editor.setValue(d.text, d.editorState); mounted = true; }
     $('#formatTools').hidden = !visible || !Editor.isCM();
     Enhance.syncRightPanel();
-    invoke('set_native_menu_state', { hasDoc: !!d, editEnabled: !editBtn.disabled, editing: visible })
+    invoke('set_native_menu_state', { hasDoc: !!d, editEnabled: !$('#btnEdit').disabled, editing: visible })
       .catch((err) => console.warn(errText(err)));
     refresh();
+  }
+  function updateModeButtons() {
+    const d = state.doc;
+    const readBtn = $('#btnRead'), editBtn = $('#btnEdit');
+    const readLabel = live() ? '읽기' : '미리보기';
+    const editLabel = live() ? '편집' : 'Markdown 편집';
+    $('#modeTools').classList.toggle('live-mode', live());
+    readBtn.title = readLabel;
+    readBtn.setAttribute('aria-label', readLabel);
+    editBtn.setAttribute('aria-label', editLabel);
+    readBtn.disabled = !d;
+    // UTF-16은 "UTF-8로 변환해 편집"으로 들어갈 수 있으므로 비활성화하지 않는다 (SPEC §6.3)
+    const utf16 = ['UTF-16LE','UTF-16BE'].includes(d?.textInfo?.encoding);
+    const locked = !!d?.textInfo?.readOnly && !utf16;
+    editBtn.disabled = !d || locked || (live() && !!d.missing);
+    editBtn.title = live() && d?.missing ? '파일 없음' : d?.textInfo?.readOnly
+      ? (utf16 ? 'UTF-16 문서: UTF-8로 변환한 뒤 편집합니다' : `읽기 전용 문서라 편집할 수 없습니다: ${d.textInfo.readOnly}`)
+      : `${editLabel} (${shortcutLabel('E')})`;
+  }
+  function syncAvailability() {
+    const d = state.doc;
+    if (!d || !live()) return;
+    if (visible && (d.missing || d.textInfo.readOnly)) {
+      const line = Editor.getTopLine();
+      visible = false;
+      syncMode(d, false).catch(e => { if (state.doc === d) setStatus(errText(e)); });
+      display();
+      return {line, ratio:0, atTop:line === 1};
+    }
+    const editBtn = $('#btnEdit');
+    const wasDisabled = editBtn.disabled;
+    updateModeButtons();
+    if (editBtn.disabled !== wasDisabled) {
+      invoke('set_native_menu_state', {hasDoc:true, editEnabled:!editBtn.disabled, editing:visible})
+        .catch(err => console.warn(errText(err)));
+    }
+  }
+  function viewAnchor() {
+    if (!live() || !visible || $('#layout').classList.contains('split-edit')) return Viewer.captureAnchor();
+    const line = Editor.getTopLine();
+    return {line, ratio:0, atTop:Editor.scrollElement().scrollTop === 0};
   }
   function dirty(d) { return d.rev !== d.savedRev; }
   function value(d) { return mounted && state.doc === d ? Editor.getValue() : Editor.snapshotText(d.editorState, d.text); }
@@ -137,7 +176,7 @@ const Editing = (() => {
       closeInline(false);
       if (typeof AgentTools !== 'undefined') AgentTools.refresh();
       if (d.taskToggle) await d.taskToggle;
-      if (state.doc !== d) return;
+      if (state.doc !== d || (!visible && live() && d.missing)) return;
       if (!visible && d.textInfo.readOnly) {
         if (!['UTF-16LE','UTF-16BE'].includes(d.textInfo.encoding)) { setStatus(d.textInfo.readOnly); return; }
         if (await ask('UTF-8로 변환해 편집', '이 파일을 UTF-8로 저장한 뒤 편집합니다.', [['yes','변환'],['','취소']]) !== 'yes') return;
@@ -148,9 +187,10 @@ const Editing = (() => {
       const next = !visible;
       const line = visible && mounted ? Editor.getTopLine() : Viewer.captureAnchor()?.line;
       await syncMode(d, next);
-      if (state.doc !== d || (next && d.textInfo.readOnly)) return;
+      if (state.doc !== d || (next && (d.textInfo.readOnly || (live() && d.missing)))) return;
       if (!next && !await ensurePreview(d)) return;
       visible = next;
+      d.editVisible = next;
       display();
       if (visible) {
         if (line) Editor.revealLine(line);
@@ -350,14 +390,15 @@ const Editing = (() => {
     const caret = point && inlineCaret(block, point.x, point.y);
     const cell = e.target.closest('td,th');
     document.getSelection()?.removeAllRanges();
-    if (typeof LivePreview !== 'undefined' && LivePreview.enabled()) { void openLive(block, caret); return; }
+    if (live()) { void openLive(block, caret, cell); return; }
     if (cell && block.contains(cell)) void editCell(cell, point);
     else void openInline(block, caret, point);
   }
 
-  // 라이브 프리뷰 시제품: 읽기 화면을 더블클릭하면 같은 자리에 커서를 둔 채 라이브 편집 화면으로 들어간다.
-  async function openLive(block, caret) {
+  // 읽기 화면을 더블클릭하면 같은 자리에 커서를 둔 채 라이브 편집 화면으로 들어간다.
+  async function openLive(block, caret, cell) {
     const {first, last} = blockLines(block);
+    const row = cell?.parentElement.rowIndex, col = cell?.cellIndex;
     await changeMode();
     if (!visible) return;
     const range = Editor.lineRange(first, last);
@@ -365,6 +406,7 @@ const Editing = (() => {
     Editor.revealLine(first);
     Editor.select(range.from + sourceOffset(range.text, caret), range.from + sourceOffset(range.text, caret));
     Editor.focus();
+    if (row >= 0 && col >= 0) Editor.editTableCell(first, row, col);
   }
 
   function blockKey(e) {
@@ -395,7 +437,7 @@ const Editing = (() => {
   }
 
   function applyFormat(kind) {
-    if (!visible || !mounted) return;
+    if (!visible || !mounted || document.activeElement?.matches('.cm-lp-cell-input')) return;
     if (kind === 'link') {
       const d = state.doc, rev = d.rev;
       const dialog = $('#formatLinkDialog'), input = $('#formatLinkUrl');
@@ -812,6 +854,7 @@ const Editing = (() => {
     }
   }
   async function init() {
+    const editorReady = Editor.load();
     Editor.init($('#editorInput'),changed,() => { Enhance.refreshSourceMinimap(); scroll(true); });
     for (const [selector, side] of [['#editor','editor'],['#content','preview']]) {
       for (const event of ['pointerdown','wheel','touchstart','focusin','keydown']) {
@@ -826,7 +869,7 @@ const Editing = (() => {
     $('#content').addEventListener('keydown', e => {
       if (e.isComposing || e.keyCode === 229 || modalOpen()) return;
       if (inline?.host.contains(e.target)) blockKey(e);
-      else if (!visible && !inline && e.key === 'F2' && e.target === $('#content')) {
+      else if (!live() && !visible && !inline && e.key === 'F2' && e.target === $('#content')) {
         e.preventDefault();
         void openInline(Viewer.blockAtOrAfter(Viewer.captureAnchor()?.line || 1));
       }
@@ -857,6 +900,7 @@ const Editing = (() => {
     };
     $('#btnSync').onclick = () => { sync = !sync; $('#btnSync').setAttribute('aria-pressed',String(sync)); };
     const onPaste = e => {
+      if (e.target.matches?.('.cm-lp-cell-input')) return;
       if ((!visible && !inline) || !Array.from(e.clipboardData?.items || []).some(i => i.type.startsWith('image/'))) return;
       e.preventDefault(); e.stopPropagation();
       if (inline) { setStatus('이미지는 원문 편집에서 붙여넣을 수 있습니다'); return; }
@@ -878,6 +922,7 @@ const Editing = (() => {
       if (key === 's') { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) saveAs(); else save(); }
       if (key === 'y' && e.shiftKey && visible) { e.preventDefault(); e.stopPropagation(); sync = !sync; $('#btnSync').setAttribute('aria-pressed', String(sync)); }
     },true);
+    await editorReady;
   }
 
   function clearFindHighlights() {
@@ -1095,5 +1140,5 @@ const Editing = (() => {
     $('#findClear').onclick = () => { input.value = ''; search(); input.focus(); };
     $('#findClose').onclick = () => closeFind();
   }
-  return {init,adopt,refresh,toggle,changeMode,toggleSplit,isSplitRequested:()=>splitRequested,save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,ensurePreview,closeInline,editProperty,isEditing:()=>visible || !!inline,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
+  return {init,adopt,refresh,toggle,changeMode,toggleSplit,isSplitRequested:()=>splitRequested,save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,ensurePreview,closeInline,editProperty,updateModeButtons,syncAvailability,viewAnchor,isEditing:()=>visible || !!inline,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
 })();

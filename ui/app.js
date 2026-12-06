@@ -686,17 +686,24 @@ function showActiveDoc(d, opts = {}) {
   state.writing = !!d.writing;
   $('#writing').hidden = !state.writing;
   state.missing = !!d.missing;
-  state.remoteImagesAllowed = !!d.remoteAllowed;
-  state.remoteBase = d.remoteBase ?? null;
   Enhance.setTailFollow(!!d.tailFollow);
   Viewer.resetAnchor();
   renderDoc(null, { resetDiff:true });
   if (opts.fragment && typeof Enhance !== 'undefined') {
-      Enhance.navigateToFragment(opts.fragment, { instant: true, highlight: true });
+      let sourceJumped = false;
+      const navigate = highlight => {
+        const target = Enhance.navigateToFragment(opts.fragment, {instant:true, highlight});
+        const line = target && Viewer.startLine(target);
+        if (!sourceJumped && line && LivePreview.enabled() && Editing.isEditing()) {
+          Editor.revealLine(line);
+          sourceJumped = true;
+        }
+      };
+      navigate(true);
       const targetDocId = d.docId;
       lastRenderTask.then(() => {
         if (state.doc?.docId === targetDocId) {
-          Enhance.navigateToFragment(opts.fragment, { instant: true, highlight: false });
+          navigate(false);
         }
       });
     } else if (opts.jumpLine) {
@@ -711,8 +718,13 @@ function showActiveDoc(d, opts = {}) {
       }
     } else if (opts.restoreAnchor) {
       Viewer.restoreAnchor(opts.restoreAnchor, null);
+      if (LivePreview.enabled() && Editing.isEditing() && !d.editorState && !opts.restoreAnchor.atTop) {
+        Editor.revealLine(opts.restoreAnchor.line);
+      }
     } else if (!state.selftest && typeof P4 !== 'undefined' && P4.savedAnchorFor(d.rel)) {
-      Viewer.restoreAnchor(P4.savedAnchorFor(d.rel), null);
+      const anchor = P4.savedAnchorFor(d.rel);
+      Viewer.restoreAnchor(anchor, null);
+      if (LivePreview.enabled() && Editing.isEditing() && !d.editorState && !anchor.atTop) Editor.revealLine(anchor.line);
     } else {
       $('#content').scrollTop = 0;
     }
@@ -969,6 +981,7 @@ function remoteBanner(n) {
       if (state.doc !== d) return;
       state.remoteImagesAllowed = true;
       state.remoteBase = res.base;
+      if (LivePreview.enabled()) Editor.refreshLive();
       renderDoc({ anchor: Viewer.captureAnchor(), lineMap: null });
       setStatus('이 문서의 원격 이미지를 표시합니다 (앱이 대신 받아 전달)');
     } catch (err) {
@@ -1000,6 +1013,7 @@ function onExternalChange(ch, conflict = false) {
       if (doc !== state.doc) return;
       state.missing = !!doc.missing;
       if (hash !== doc.diskHash) Editing.reloadFromDisk(doc);
+      Editing.syncAvailability();
       renderDoc({anchor:doc.anchor, lineMap:null});
       P5.onDocChanged();
     });
@@ -1012,11 +1026,15 @@ function onExternalChange(ch, conflict = false) {
     state.missing = false;
     renderBanners();
   }
-  if (!Editing.external(ch)) return;
+  if (!Editing.external(ch)) {
+    if (wasMissing) Editing.syncAvailability();
+    return;
+  }
   const receivedAt = Date.now() / 1000;
   const anchor = Viewer.captureAnchor();
   Object.assign(state.doc, { html: ch.html, frontmatter: ch.frontmatter, diskHash: ch.diskHash, textInfo: ch.textInfo, previewText: ch.text, modifiedAt: ch.modifiedAt ?? state.doc.modifiedAt });
   state.missing = false;
+  Editing.syncAvailability();
   const el = renderDoc({ anchor, lineMap: ch.lineMap }, { changedRanges: ch.changedRanges || ch.lineMap?.changedRanges || null, isExternal: true });
   if (typeof P5 !== 'undefined') P5.onDocChanged();
   const renderedAt = Date.now() / 1000;
@@ -1156,7 +1174,7 @@ function errText(err) { return err && err.message ? err.message : String(err); }
     Tabs.flag(ev.payload.docId, 'missing', true);
     if (!state.doc || ev.payload.docId !== state.doc.docId) return;
     state.missing = true;
-    const anchor = Viewer.captureAnchor();
+    const anchor = Editing.syncAvailability() ?? Viewer.captureAnchor();
     renderDoc({ anchor, lineMap: null });
     if (state.selftest && !state.p2Case) SelfTest.onMissing();
   });

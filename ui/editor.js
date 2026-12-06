@@ -152,9 +152,9 @@ const Editor = (() => {
         view.scrollDOM.addEventListener('scroll', scrolled);
       }
       previous = initial;
-      const next = saved?.state ?? createState(initial);
-      view.setState(next);
+      view.setState(saved?.state ?? createState(initial));
       if (saved?.state) refreshLive();
+      const next = view.state;
       view.scrollDOM.scrollTop = saved?.scroll ?? 0;
       view.scrollDOM.scrollLeft = saved?.left ?? 0;
       if (saved) requestAnimationFrame(() => {
@@ -296,6 +296,7 @@ const Editor = (() => {
   }
   return {init, load, dispose, detachIfState, setValue, getValue, snapshot, format, lineRange,
     applyProperty, openBlock, refreshLive,
+    editTableCell: (line, row, col) => { if (view) LivePreview.editTableCell(view, line, row, col); },
     snapshotText:(saved, fallback) => saved?.state?.doc.toString() ?? saved?.text ?? fallback, insertAtCursor, bookmark, forget:m => pending.delete(m), valid:m => pending.has(m),
     getTopLine, getCursorLine, revealLine, replaceValue, scrollElement, visitSourceLines, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
     select:(a,b) => {

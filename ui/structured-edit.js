@@ -118,33 +118,44 @@ const StructuredEdit = (() => {
     return (item.prefix ?? '') + encoded + (item.suffix ?? '');
   }
 
-  function tableCell(text, tableFrom, row, col) {
-    const lines = text.split('\n');
-    const lineIndex = row === 0 ? 0 : row + 1;
-    const line = lines[lineIndex];
-    if (line == null || !/^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[1] ?? '')) return null;
+  // 선택적으로 쓰는 양끝 파이프와 셀 안의 이스케이프를 구분하고, 원문 여백의 범위도 보관한다.
+  function tableLine(line, base) {
     const pipes = [];
     for (let i = 0; i < line.length; i++) {
       if (line[i] === '\\') i++;
       else if (line[i] === '|') pipes.push(i);
     }
     const bounds = [-1, ...pipes, line.length];
-    if (pipes.length && !line.slice(0, pipes[0]).trim()) bounds.shift();
-    const trailing = pipes.length && !line.slice(pipes.at(-1) + 1).trim();
+    const leading = pipes.length > 0 && !line.slice(0, pipes[0]).trim();
+    const trailing = pipes.length > 0 && !line.slice(pipes.at(-1) + 1).trim();
+    if (leading) bounds.shift();
     if (trailing) bounds.pop();
-    const start = bounds[col] + 1, end = bounds[col + 1];
+    const cells = bounds.slice(1).map((end, col) => {
+      const start = bounds[col] + 1;
+      const raw = line.slice(start, end);
+      const source = raw.trim();
+      const left = source ? raw.indexOf(source) : /^[ \t]*/.exec(raw)[0].length;
+      return {start:base + start, end:base + end, from:base + start + left,
+        to:base + start + left + source.length, source};
+    });
+    return {cells, leading, trailing, end:base + (trailing ? pipes.at(-1) : line.trimEnd().length)};
+  }
+
+  function tableCell(text, tableFrom, row, col) {
+    const lines = text.split('\n');
+    const lineIndex = row === 0 ? 0 : row + 1;
+    const line = lines[lineIndex];
+    if (line == null || !/^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[1] ?? '')) return null;
     const base = tableFrom + lines.slice(0, lineIndex).reduce((sum, part) => sum + part.length + 1, 0);
-    if (end === undefined) {
+    const {cells, trailing, end} = tableLine(line, base);
+    if (!cells[col]) {
       // 마크다운에 생략된 마지막 셀은 렌더러가 빈 셀로 채워 보여준다.
-      const count = Math.max(0, bounds.length - 1);
-      if (row === 0 || col < count) return null;
-      const point = base + (trailing ? pipes.at(-1) + 1 : line.trimEnd().length);
-      return {from:point, to:point, source:'', prefix:(trailing ? ' ' : ' | ') + '| '.repeat(col - count), suffix:' |'};
+      if (row === 0) return null;
+      const point = end + Number(trailing);
+      return {from:point, to:point, source:'', prefix:(trailing ? ' ' : ' | ') + '| '.repeat(col - cells.length), suffix:' |'};
     }
-    const raw = line.slice(start, end);
-    const source = raw.trim();
-    const left = source ? raw.indexOf(source) : /^[ \t]*/.exec(raw)[0].length;
-    return {from:base + start + left, to:base + start + left + source.length, source};
+    const {from, to, source} = cells[col];
+    return {from, to, source};
   }
 
   function tableValue(item, next) {
@@ -187,6 +198,6 @@ const StructuredEdit = (() => {
     input.select();
   }
 
-  return {frontmatterRange, properties, yamlValue, tableCell, tableValue, openField,
+  return {frontmatterRange, properties, yamlValue, tableLine, tableCell, tableValue, openField,
     busy:() => !!active, idle:() => !active && !pending, flush:() => active?.finish() ?? pending ?? Promise.resolve(true), cancel:() => active?.finish(true)};
 })();
