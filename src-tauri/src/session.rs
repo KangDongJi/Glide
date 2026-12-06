@@ -270,18 +270,7 @@ pub fn session_load(app: AppHandle) -> SessionView {
         .recent
         .into_iter()
         .filter(|e| recent_path_available(Path::new(&e.path), e.folder))
-        .map(|e| {
-            let path = Path::new(&e.path);
-            let (name, parent_name) = if e.folder {
-                let name = path.file_name().map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "최상위 폴더".into());
-                let parent_name = path.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned());
-                (name, parent_name)
-            } else {
-                (e.name, None)
-            };
-            RecentItem { id: e.id, name, folder: e.folder, parent_name }
-        })
+        .map(recent_item)
         .collect();
     SessionView {
         recent,
@@ -300,6 +289,18 @@ pub fn session_load(app: AppHandle) -> SessionView {
         tabs,
         auto_open_tabs: disk.auto_open_tabs,
     }
+}
+
+/// 최근 항목을 WebView용으로 바꾼다. 파일·폴더 모두 상위 폴더 이름만 붙이고 전체 경로는 넘기지 않는다(§8.2).
+fn recent_item(e: RecentEntry) -> RecentItem {
+    let path = Path::new(&e.path);
+    let parent_name = path.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned());
+    let name = if e.folder {
+        path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "최상위 폴더".into())
+    } else {
+        e.name
+    };
+    RecentItem { id: e.id, name, folder: e.folder, parent_name }
 }
 
 fn recent_path_available(path: &Path, folder: bool) -> bool {
@@ -464,6 +465,21 @@ mod tests {
         record_opened_in(&mut disk, Path::new("/ws/doc_10.md"), Some(Path::new("/ws")), false);
         assert_eq!(disk.recent.iter().filter(|e| !e.folder).count(), MAX_RECENT_FILES);
         assert_eq!(disk.recent[0].name, "doc_10.md");
+    }
+
+    #[test]
+    fn recent_items_expose_only_parent_folder_name() {
+        let file = recent_item(RecentEntry { id: "a".into(), path: "/ws/docs/README.md".into(), name: "README.md".into(), folder: false });
+        assert_eq!(file.name, "README.md");
+        assert_eq!(file.parent_name.as_deref(), Some("docs"));
+        let folder = recent_item(RecentEntry { id: "b".into(), path: "/ws/docs".into(), name: "docs".into(), folder: true });
+        assert_eq!(folder.name, "docs");
+        assert_eq!(folder.parent_name.as_deref(), Some("ws"));
+        let root = recent_item(RecentEntry { id: "c".into(), path: "/".into(), name: "/".into(), folder: true });
+        assert_eq!(root.name, "최상위 폴더");
+        assert_eq!(root.parent_name, None);
+        let json = serde_json::to_string(&file).unwrap();
+        assert!(!json.contains("/ws"), "전체 경로가 WebView로 나가면 안 된다: {json}");
     }
 
     #[test]

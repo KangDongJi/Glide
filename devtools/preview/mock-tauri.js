@@ -57,8 +57,8 @@
   let sessionPatch = {};
   try { sessionPatch = JSON.parse(localStorage.getItem('mdv.previewSession')) || {}; } catch {}
   const recent = [
-    { id: 'preview-architecture', name: 'architecture.md', folder: false },
-    { id: 'preview-adr', name: '007-idempotency.md', folder: false },
+    { id: 'preview-architecture', name: 'architecture.md', folder: false, parentName: 'docs' },
+    { id: 'preview-adr', name: '007-idempotency.md', folder: false, parentName: 'adr' },
     ...(sessionPatch.recentFolderIds ?? folders.map((folder) => folder.id))
       .map((id) => folders.find((folder) => folder.id === id)).filter(Boolean),
   ];
