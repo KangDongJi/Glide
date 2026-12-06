@@ -45,9 +45,14 @@
   --doc-font-system: "MarkGlide Hangul", var(--sans);
   --doc-font-nanum-gothic: "NanumGothic", "나눔고딕", var(--sans);
   --doc-font-nanum-square: "NanumSquare Neo", "NanumSquare Neo TTF", "NanumSquare Neo OTF", "NanumSquare Neo Variable", "나눔스퀘어 네오 TTF", var(--sans);
+  --doc-font-system-serif: "AppleMyungjo", serif, var(--sans);
+  --doc-font-nanum-myeongjo: "NanumMyeongjo", "나눔명조", var(--sans);
   --doc-font-d2coding: "D2Coding", var(--sans);
   --doc-font: var(--doc-font-system);
   font: 14px/1.5 var(--sans);
+}
+:root[data-platform="windows"] {
+  --doc-font-system-serif: "Batang", "바탕", serif, var(--sans);
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -291,6 +296,8 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .article { --doc-width: 780px; --doc-fs: 16px; --doc-lh: 1.76; --doc-gutter: 44px; width: min(100%, var(--doc-width)); padding: 27px var(--doc-gutter) 110px; margin: 0 auto; color: var(--ink); font-size: var(--doc-fs); line-height: var(--doc-lh); word-break: keep-all; overflow-wrap: anywhere; }
 .article[data-doc-font="nanum-gothic"] { --doc-font: var(--doc-font-nanum-gothic); }
 .article[data-doc-font="nanum-square"] { --doc-font: var(--doc-font-nanum-square); }
+.article[data-doc-font="system-serif"] { --doc-font: var(--doc-font-system-serif); }
+.article[data-doc-font="nanum-myeongjo"] { --doc-font: var(--doc-font-nanum-myeongjo); }
 .article[data-doc-font="d2coding"] { --doc-font: var(--doc-font-d2coding); }
 .article :is(p,li,th,td,dd,blockquote):not(.doc-path,.doc-alert *,.inline-toc *,.erd-card *,.diagram *) { font-family: var(--doc-font); }
 .article:where([data-doc-font]:not([data-doc-font="system"])) :is(h1,h2,h3,h4,h5,h6):not(.inline-toc *,.erd-card *,.diagram *) { font-family: var(--doc-font); }
@@ -629,9 +636,12 @@ details[open] summary .chev { transform: rotate(180deg); }
 .doc-font-sample[data-font="system"] { font-family: var(--doc-font-system); }
 .doc-font-sample[data-font="nanum-gothic"] { font-family: var(--doc-font-nanum-gothic); }
 .doc-font-sample[data-font="nanum-square"] { font-family: var(--doc-font-nanum-square); }
+.doc-font-sample[data-font="system-serif"] { font-family: var(--doc-font-system-serif); }
+.doc-font-sample[data-font="nanum-myeongjo"] { font-family: var(--doc-font-nanum-myeongjo); }
 .doc-font-sample[data-font="d2coding"] { font-family: var(--doc-font-d2coding); }
 .popup.doc-font-popup { min-width: 0; border: 1px solid var(--line); overscroll-behavior: contain; }
 .doc-font-list:focus { outline: none; }
+.doc-font-divider { margin: 3px 0; border-block-start: 1px solid var(--hairline); }
 .doc-font-row { display: flex; align-items: center; gap: 4px; min-height: 31px; padding-inline: 7px 3px; border-radius: 5px; }
 .doc-font-row:hover, .doc-font-list:focus-within .doc-font-row:has([data-active]) { background: var(--nav); }
 .doc-font-list:focus-visible .doc-font-row:has([data-active]) { outline: 1px solid var(--accent); outline-offset: -1px; }
@@ -979,6 +989,21 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
                 <button type="button" class="button outline doc-font-action" aria-label="나눔스퀘어 네오 설치">설치</button>
                 <span class="doc-font-result" id="docFontNanumSquareResult" role="status"></span>
               </div>
+              <div class="doc-font-divider" aria-hidden="true"></div>
+              <div class="doc-font-row" role="presentation">
+                <div class="doc-font-option" id="docFontSystemSerif" role="option" data-font="system-serif" aria-selected="false" aria-disabled="true" aria-describedby="docFontSystemSerifResult">
+                  <span class="doc-font-check" aria-hidden="true">✓</span><span class="doc-font-sample" data-font="system-serif">시스템 명조</span>
+                </div>
+                <span class="doc-font-result" id="docFontSystemSerifResult" role="status">없음</span>
+              </div>
+              <div class="doc-font-row" role="presentation">
+                <div class="doc-font-option" id="docFontNanumMyeongjo" role="option" data-font="nanum-myeongjo" aria-selected="false" aria-disabled="true" aria-describedby="docFontNanumMyeongjoResult">
+                  <span class="doc-font-check" aria-hidden="true">✓</span><span class="doc-font-sample" data-font="nanum-myeongjo">나눔명조</span>
+                </div>
+                <button type="button" class="button outline doc-font-action" aria-label="나눔명조 설치">설치</button>
+                <span class="doc-font-result" id="docFontNanumMyeongjoResult" role="status"></span>
+              </div>
+              <div class="doc-font-divider" aria-hidden="true"></div>
               <div class="doc-font-row" role="presentation">
                 <div class="doc-font-option" id="docFontD2Coding" role="option" data-font="d2coding" aria-selected="false" aria-disabled="true">
                   <span class="doc-font-check" aria-hidden="true">✓</span><span class="doc-font-sample" data-font="d2coding">D2Coding</span>
@@ -1094,6 +1119,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   const $ = (id) => document.getElementById(id);
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const previewQuery = new URLSearchParams(location.search);
+  const windows = previewQuery.get('platform') === 'windows' || /^Win/.test(navigator.platform);
   const outlineStyle = previewQuery.get('outline');
   const useOutlineIcon = outlineStyle === 'icon';
   const useOutlineSections = outlineStyle === 'sections';
@@ -1261,6 +1287,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     system: [],
     'nanum-gothic': ['NanumGothic', '나눔고딕'],
     'nanum-square': ['NanumSquare Neo', 'NanumSquare Neo TTF', 'NanumSquare Neo OTF', 'NanumSquare Neo Variable', '나눔스퀘어 네오 TTF'],
+    'system-serif': windows ? ['Batang', '바탕'] : ['AppleMyungjo'],
+    'nanum-myeongjo': ['NanumMyeongjo', '나눔명조'],
     d2coding: ['D2Coding'],
   };
   const docFontSizes = { small: '15px', normal: '16px', large: '18px' };
@@ -2996,9 +3024,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
         ctx.font = `32px ${family}`;
         return ctx.measureText(sample).width;
       };
-      const baselines = ['monospace', 'serif'].map((family) => [family, measure(family)]);
+      // 없는 글꼴은 모든 기준 글꼴과 폭이 같다. 기준 글꼴의 한글 대체가 후보와 겹칠 수 있으므로 하나라도 다르면 설치로 본다.
+      const baselines = ['monospace', 'serif', 'sans-serif'].map((family) => [family, measure(family)]);
       for (const [font, names] of Object.entries(docFonts)) {
-        if (names.some((name) => baselines.every(([family, width]) => measure(`"${name}", ${family}`) !== width))) {
+        if (names.some((name) => baselines.some(([family, width]) => measure(`"${name}", ${family}`) !== width))) {
           installed.add(font);
         }
       }
@@ -3024,10 +3053,14 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 
       const row = option.parentElement;
       const action = row.querySelector('.doc-font-action');
-      if (!action) continue;
+      const status = row.querySelector('.doc-font-result');
+      if (!action) {
+        const message = available ? '' : '없음';
+        if (status && status.textContent !== message) status.textContent = message;
+        continue;
+      }
       const result = docFontInstallResults.get(font);
       action.hidden = available || result === 'restart' || result === 'error';
-      const status = row.querySelector('.doc-font-result');
       if (!status) continue;
 
       action.disabled = installingDocFont !== null;
@@ -4274,8 +4307,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     firstTab ??= state.tabs[0];
   }
   applyTheme();
-  if (previewQuery.get('platform') === 'windows' || /^Win/.test(navigator.platform)) {
+  if (windows) {
+    document.documentElement.dataset.platform = 'windows';
     $('docFontSystem').querySelector('.doc-font-sample').textContent = '맑은 고딕';
+    $('docFontSystemSerif').querySelector('.doc-font-sample').textContent = '바탕';
   }
   refreshDocFontSettings();
   displayTab(firstTab, 0);
