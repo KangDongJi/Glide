@@ -105,12 +105,25 @@ const SelfTest = (() => {
     if (d.name === 'p4-main.md' && !window.__p4MainDone) { await p4MainReport(); return; }
     if (d.name === 'p4-second.md' && !window.__p4MainRunning) {
       await new Promise((r) => setTimeout(r, 150));
+      const rightWidth = $('#rightPanel').offsetWidth;
+      // p4-main이 켠 미니맵 표시 설정을 시험 전 값으로 되돌린다.
+      let minimapRestored = null;
+      try {
+        const prev = localStorage.getItem('mdv.selftest.prevMinimap');
+        if (prev !== null) {
+          localStorage.removeItem('mdv.selftest.prevMinimap');
+          if (prev === 'off') Enhance.setMinimapEnabled(false);
+          else if (prev === '') localStorage.removeItem('mdv.minimap');
+          minimapRestored = localStorage.getItem('mdv.minimap');
+        }
+      } catch {}
       await invoke('debug_report', {
         report: {
           phase: 'p4-session-restore',
           docName: d.name,
           sidebarHidden: $('#layout').classList.contains('no-side'),
-          rightWidth: $('#rightPanel').offsetWidth,
+          rightWidth,
+          minimapRestored,
           cspViolations: state.cspViolations,
         },
       });
@@ -521,6 +534,14 @@ const SelfTest = (() => {
     if (Editing.isEditing()) await Editing.toggle();
 
     // 8. 우측 구분선 키로 너비를 바꾸고 사이드바 숨김과 함께 세션에 저장한다.
+    // 미니맵 표시 설정은 기기별(WebKit localStorage)이라 MDV_SELFTEST_DATA로 격리되지 않는다(SPEC §3.3).
+    // 사용자나 앞선 시험이 끈 상태여도 패널이 보이도록 켜고, 원래 값은 재시작 복원 확인 뒤 되돌린다.
+    const minimapWasEnabled = Enhance.isMinimapEnabled();
+    if (!minimapWasEnabled) {
+      try { localStorage.setItem('mdv.selftest.prevMinimap', localStorage.getItem('mdv.minimap') ?? ''); } catch {}
+      Enhance.setMinimapEnabled(true);
+      await new Promise((r) => setTimeout(r, 150));
+    }
     const widthBefore = $('#rightPanel').offsetWidth;
     $('#rightResize').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
     const chosenRightWidth = $('#rightPanel').offsetWidth;
@@ -544,7 +565,7 @@ const SelfTest = (() => {
           cancelHitCount: searchAfterCancel.hits.length,
         },
         quickOpen: { quickOpenedDoc, menuOpenedQuick, quickMovedSelection },
-        nativeUi: { menuOpenedFind, menuOpenedEditorFind, findRegexWorks, invalidRegexShown, editorRegexWorks, widthBefore, chosenRightWidth },
+        nativeUi: { menuOpenedFind, menuOpenedEditorFind, findRegexWorks, invalidRegexShown, editorRegexWorks, minimapWasEnabled, widthBefore, chosenRightWidth },
         history: { stayedInSecondOnCmdBracket, afterBackDoc, afterForwardDoc },
         cspViolations: state.cspViolations,
       },
