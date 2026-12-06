@@ -105,25 +105,17 @@ const SelfTest = (() => {
     if (d.name === 'p4-main.md' && !window.__p4MainDone) { await p4MainReport(); return; }
     if (d.name === 'p4-second.md' && !window.__p4MainRunning) {
       await new Promise((r) => setTimeout(r, 150));
-      const rightWidth = $('#rightPanel').offsetWidth;
-      // p4-main이 켠 미니맵 표시 설정을 시험 전 값으로 되돌린다.
-      let minimapRestored = null;
-      try {
-        const prev = localStorage.getItem('mdv.selftest.prevMinimap');
-        if (prev !== null) {
-          localStorage.removeItem('mdv.selftest.prevMinimap');
-          if (prev === 'off') Enhance.setMinimapEnabled(false);
-          else if (prev === '') localStorage.removeItem('mdv.minimap');
-          minimapRestored = localStorage.getItem('mdv.minimap');
-        }
-      } catch {}
+      // 저장된 표시 설정과 무관하게 복원된 너비를 잰다. 설정은 저장하지 않는다.
+      const minimapPref = savedMinimapPref();
+      Enhance.setMinimapEnabled(true, false);
+      await new Promise((r) => setTimeout(r, 150));
       await invoke('debug_report', {
         report: {
           phase: 'p4-session-restore',
           docName: d.name,
           sidebarHidden: $('#layout').classList.contains('no-side'),
-          rightWidth,
-          minimapRestored,
+          rightWidth: $('#rightPanel').offsetWidth,
+          minimapPref: [minimapPref, savedMinimapPref()],
           cspViolations: state.cspViolations,
         },
       });
@@ -535,13 +527,11 @@ const SelfTest = (() => {
 
     // 8. 우측 구분선 키로 너비를 바꾸고 사이드바 숨김과 함께 세션에 저장한다.
     // 미니맵 표시 설정은 기기별(WebKit localStorage)이라 MDV_SELFTEST_DATA로 격리되지 않는다(SPEC §3.3).
-    // 사용자나 앞선 시험이 끈 상태여도 패널이 보이도록 켜고, 원래 값은 재시작 복원 확인 뒤 되돌린다.
+    // 저장된 값이 꺼짐이어도 패널 너비를 잴 수 있게 이 실행에서만 켠다.
     const minimapWasEnabled = Enhance.isMinimapEnabled();
-    if (!minimapWasEnabled) {
-      try { localStorage.setItem('mdv.selftest.prevMinimap', localStorage.getItem('mdv.minimap') ?? ''); } catch {}
-      Enhance.setMinimapEnabled(true);
-      await new Promise((r) => setTimeout(r, 150));
-    }
+    const minimapPref = savedMinimapPref();
+    Enhance.setMinimapEnabled(true, false);
+    await new Promise((r) => setTimeout(r, 150));
     const widthBefore = $('#rightPanel').offsetWidth;
     $('#rightResize').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
     const chosenRightWidth = $('#rightPanel').offsetWidth;
@@ -565,7 +555,7 @@ const SelfTest = (() => {
           cancelHitCount: searchAfterCancel.hits.length,
         },
         quickOpen: { quickOpenedDoc, menuOpenedQuick, quickMovedSelection },
-        nativeUi: { menuOpenedFind, menuOpenedEditorFind, findRegexWorks, invalidRegexShown, editorRegexWorks, minimapWasEnabled, widthBefore, chosenRightWidth },
+        nativeUi: { menuOpenedFind, menuOpenedEditorFind, findRegexWorks, invalidRegexShown, editorRegexWorks, minimapWasEnabled, minimapPref: [minimapPref, savedMinimapPref()], widthBefore, chosenRightWidth },
         history: { stayedInSecondOnCmdBracket, afterBackDoc, afterForwardDoc },
         cspViolations: state.cspViolations,
       },
@@ -1001,10 +991,16 @@ const SelfTest = (() => {
     };
   }
 
+  // 시험 전후의 저장값을 보고서에 남겨 기기별 설정을 바꾸지 않았는지 확인한다.
+  function savedMinimapPref() {
+    try { return localStorage.getItem('mdv.minimap'); } catch { return null; }
+  }
+
   async function p3aMinimapReport() {
     await lastRenderTask;
-    // 우측 패널을 열고 미니맵 탭으로 전환
-    Enhance.setMinimapEnabled(true);
+    // 우측 패널을 열고 미니맵 탭으로 전환 (기기별 설정은 저장하지 않음)
+    const minimapPref = savedMinimapPref();
+    Enhance.setMinimapEnabled(true, false);
     await new Promise((r) => setTimeout(r, 150));
 
     const content = $('#content');
@@ -1090,6 +1086,7 @@ const SelfTest = (() => {
     await invoke('debug_report', {
       report: {
         phase: 'p3a-minimap',
+        minimapPref: [minimapPref, savedMinimapPref()],
         a11y: { surfaceAriaHidden, cloneInert, focusableInSurface },
         longDoc: {
           overflow: Math.round(mBot.overflow),
@@ -1176,12 +1173,13 @@ const SelfTest = (() => {
     Enhance.openOutline();
     await new Promise((r) => setTimeout(r, 80));
     const tocItems = document.querySelectorAll('#tocPane .toc-link').length;
-    Enhance.setMinimapEnabled(true);
+    const minimapPref = savedMinimapPref();
+    Enhance.setMinimapEnabled(true, false);
     await new Promise((r) => setTimeout(r, 120));
     const mmClone = $('#minimapContent').firstElementChild;
     const mmDupIds = mmClone ? mmClone.querySelectorAll('[id]').length : -1;
     const mmInert = mmClone ? !!mmClone.inert : false;
-    Enhance.toggleRightPanel();
+    Enhance.setMinimapEnabled(false, false);
     await new Promise((r) => setTimeout(r, 80));
     const mmClearedWhenHidden = $('#minimapContent').childElementCount === 0;
 
@@ -1222,7 +1220,7 @@ const SelfTest = (() => {
         },
         table: { hasWrap: !!body.querySelector('.table-wrap'), tsv: tableTsv, md: tableMd },
         section: { md: secMd, anchorId: h2?.id || '', foldedCount: secHiddenCount },
-        rightPanel: { tocItems, mmDupIds, mmInert, mmClearedWhenHidden },
+        rightPanel: { tocItems, mmDupIds, mmInert, mmClearedWhenHidden, minimapPref: [minimapPref, savedMinimapPref()] },
         cmLoaded,
         cspViolations: state.cspViolations,
       },

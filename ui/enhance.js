@@ -742,9 +742,11 @@ const Enhance = (() => {
   }
 
   function isMinimapEnabled() { return minimapEnabled; }
-  function setMinimapEnabled(on) {
+  function setMinimapEnabled(on, persist = true) {
     minimapEnabled = !!on;
-    try { localStorage.setItem('mdv.minimap', minimapEnabled ? 'on' : 'off'); } catch {}
+    if (persist) {
+      try { localStorage.setItem('mdv.minimap', minimapEnabled ? 'on' : 'off'); } catch {}
+    }
     syncRightPanel();
   }
 

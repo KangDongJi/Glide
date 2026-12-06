@@ -295,8 +295,11 @@ graph LR
             and native.get("invalidRegexShown") is True
             and native.get("editorRegexWorks") is True
             and native_width > native.get("widthBefore", 0) > 0
-            and r2.get("rightWidth") == native_width,
-            f"native={native} restoredWidth={r2.get('rightWidth')}",
+            and r2.get("rightWidth") == native_width
+            # 기기별 미니맵 설정은 시험 전후에 같아야 한다
+            and len(set(native.get("minimapPref") or [])) == 1
+            and len(set(r2.get("minimapPref") or [])) == 1,
+            f"native={native} restoredWidth={r2.get('rightWidth')} restoredPref={r2.get('minimapPref')}",
         )
 
         REPORT.unlink(missing_ok=True)
