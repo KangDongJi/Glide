@@ -9,6 +9,8 @@ const P2SelfTest = (() => {
     try {
       const d = state.doc;
       if (test === 'block') {
+        // 블록 편집 시험은 라이브 프리뷰 시제품을 끄고 실행한다.
+        if (typeof LivePreview !== 'undefined') LivePreview.setSession(false);
         await report({test, ok:await blockCase(d), text:Editing.value(d), status:$('#status').textContent});
         return;
       }
