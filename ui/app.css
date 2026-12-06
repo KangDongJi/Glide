@@ -88,7 +88,7 @@
   --icon-stroke:1.65;
   --mono:"D2Coding", ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, monospace;
   --sans:"Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
-  --doc-font-system:"MarkGlide Hangul",var(--sans);
+  --doc-font-system:"Glide Hangul",var(--sans);
   --doc-font-nanum-gothic:"NanumGothic","나눔고딕",var(--sans);
   --doc-font-nanum-square:"NanumSquare Neo","NanumSquare Neo TTF","NanumSquare Neo OTF","NanumSquare Neo Variable","나눔스퀘어 네오 TTF",var(--sans);
   --doc-font-system-serif:"AppleMyungjo",serif,var(--sans);
@@ -881,7 +881,7 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 @container(max-width:215px){.tree-extension{display:none}}
 /* 한글과 띄어쓰기를 같은 글꼴로 조판해 긴 한국어 문단의 반복 폰트 대체를 줄인다. */
 @font-face{
-  font-family:"MarkGlide Hangul";
+  font-family:"Glide Hangul";
   src:local("Apple SD Gothic Neo"),local("Malgun Gothic");
   unicode-range:U+0020,U+1100-11FF,U+3130-318F,U+A960-A97F,U+AC00-D7FF;
 }
@@ -1086,13 +1086,12 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 #settingsPanel{background:var(--shell-elev);color:var(--doc-text);border:0;border-radius:10px;box-shadow:var(--shadow)}
 #settingsPanel::backdrop{background:var(--backdrop)}
 .settings-popup[open] {
-  --settings-top: clamp(16px, 10dvh, 88px);
-  inset-block: var(--settings-top) auto;
-  margin-block: 0;
+  inset: 0;
+  margin: auto;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   width: min(648px, calc(100vw - 24px));
-  height: min(560px, calc(100dvh - var(--settings-top) - 12px));
+  height: min(680px, calc(100dvh - 32px));
   max-height: none;
   padding: 0;
   overflow: hidden;
@@ -1223,7 +1222,7 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .layout.live.split-edit{--lp-gutter:22px}
 .layout.live #editor{background:var(--doc-bg)}
 .layout.live #editor .cm-gutters{display:none}
-.layout.live #editor .cm-scroller{font:var(--doc-fs)/1.76 "MarkGlide Hangul",var(--sans)}
+.layout.live #editor .cm-scroller{font:var(--doc-fs)/1.76 "Glide Hangul",var(--sans)}
 .layout.live #editor .cm-content.cm-live{max-width:var(--doc-max-w);margin:0 auto;padding:27px var(--lp-gutter) 110px;width:100%;box-sizing:border-box}
 .layout.live.split-edit #editor .cm-content.cm-live{padding-block-start:23px}
 #editor .cm-live .cm-line{padding-inline:0;word-break:keep-all;overflow-wrap:anywhere}

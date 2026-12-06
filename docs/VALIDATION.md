@@ -36,7 +36,7 @@ python -I scripts/p1b_acceptance.py
 
 ## 수용 시험
 
-수용 시험 스크립트는 기본 Cargo 출력 경로를 사용한다. Windows에서는 `src-tauri/target/debug/md-viewer.exe`, macOS에서는 `src-tauri/target/debug/bundle/macos/MarkGlide.app` 안의 `Contents/MacOS/md-viewer`를 실행한다. 아래 스크립트는 저장소 루트에서 `python3 -I <스크립트>` 또는 Windows의 `python -I <스크립트>`로 실행한다.
+수용 시험 스크립트는 기본 Cargo 출력 경로를 사용한다. Windows에서는 `src-tauri/target/debug/md-viewer.exe`, macOS에서는 `src-tauri/target/debug/bundle/macos/Glide.app` 안의 `Contents/MacOS/md-viewer`를 실행한다. 아래 스크립트는 저장소 루트에서 `python3 -I <스크립트>` 또는 Windows의 `python -I <스크립트>`로 실행한다.
 
 | 단계 | 실행 대상 |
 |---|---|
@@ -62,7 +62,7 @@ macOS에서 P01 셸을 확인하는 예시다.
 
 ```sh
 open -n --env MDV_SELFTEST="$TMPDIR/markglide-shell.json" \
-  -a src-tauri/target/debug/bundle/macos/MarkGlide.app \
+  -a src-tauri/target/debug/bundle/macos/Glide.app \
   fixtures/p1a/workspace/security.md
 ```
 

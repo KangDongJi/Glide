@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 DEBUG = Path(__file__).resolve().parents[1] / 'src-tauri/target/debug'
-APP = DEBUG / ('md-viewer.exe' if os.name == 'nt' else 'bundle/macos/MarkGlide.app/Contents/MacOS/md-viewer')
+APP = DEBUG / ('md-viewer.exe' if os.name == 'nt' else 'bundle/macos/Glide.app/Contents/MacOS/md-viewer')
 
 
 def lock_for_read(path):

@@ -1,4 +1,4 @@
-// MarkGlide 뷰어와 편집 UI. npm 없이 window.__TAURI__ 사용 (withGlobalTauri).
+// Glide 뷰어와 편집 UI. npm 없이 window.__TAURI__ 사용 (withGlobalTauri).
 'use strict';
 
 const T = window.__TAURI__;
@@ -1521,6 +1521,6 @@ function errText(err) { return err && err.message ? err.message : String(err); }
   $('#startupLoading').hidden = false;
   $('#startupProgress').hidden = true;
   $('#docBody').removeAttribute('aria-busy');
-  setStartupStatus('MarkGlide를 시작하지 못했습니다. 앱을 닫고 다시 열어 주세요.');
+  setStartupStatus('Glide를 시작하지 못했습니다. 앱을 닫고 다시 열어 주세요.');
   console.error(error);
 });
