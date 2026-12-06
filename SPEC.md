@@ -732,11 +732,13 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 
 ## 9. 아이콘·배포
 
-### 9.1 앱 아이콘 (확정: "Soft Dark")
-- 남색 차콜 배경에 보라 그라디언트 "M"을 넣고, 가운데에 핑크 노드를 둔다. 원본은 `packaging/icon/icon.svg`다.
-- **재생성**: `packaging/icon/build-icons.sh`(macOS 도구 + python3 표준 라이브러리).
-  - 흰 배경·검은 배경 두 번 렌더링한 결과로 **투명도를 복원**한다. 모서리 알파 0을 검증했다.
-  - 산출물: `icon-1024.png`, `icon-256.png`, `icon.icns`, `icon.ico`.
+### 9.1 앱 아이콘 (확정: "날다람쥐")
+- 차콜 배경 판("Soft Dark", 위 `#23243A` → 아래 `#0D0E1A`)에 활공하는 날다람쥐 캐릭터를 얹는다. 판 위치와 모서리는 1024 캔버스 기준 100~924, 반지름 186이고, 판 바깥은 투명하다.
+- **원본**: `packaging/icon/icon-1024.png`. 캐릭터는 ChatGPT로 만든 이미지(`packaging/icon/character/original-chatgpt.png`)에서 분리했다.
+  - `character/extract-character.py`가 원본에서 캐릭터만 분리해 `character/character.png`를 만들고, `character/compose-icon.py`가 이를 차콜 판에 얹어 `icon-1024.png`를 만든다.
+  - 두 스크립트는 `uv run --with`로 외부 패키지(OpenCV, Pillow, NumPy)를 받아 실행한다. 아이콘을 바꿀 때만 실행하며, 앱 빌드에는 필요 없다.
+- **재생성**: `packaging/icon/build-icons.sh`(macOS 도구 + python3 표준 라이브러리)가 `icon-1024.png`에서 `icon-256.png`, `icon.icns`, `icon.ico`를 만든다. 빈 화면 로고 `ui/icon.png`는 `icon-256.png`와 같다.
+- 이전 아이콘("Soft Dark" 보라 "M"과 핑크 노드)의 원본은 `packaging/icon/options/soft-dark-m.svg`에 보관한다.
 - **Tauri 적용**: `cargo tauri icon packaging/icon/icon-1024.png`로 `src-tauri/icons/` 세트를 만들고 `bundle.icon`에 지정한다. 창 아이콘도 이 세트를 쓴다.
 - 배포 빌드는 **커밋된 아이콘 산출물**을 그대로 쓰고, 재생성 스크립트는 아이콘을 바꿀 때만 실행한다.
 
