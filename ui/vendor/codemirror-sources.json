@@ -1,0 +1,152 @@
+{
+  "codemirror": {
+    "version": "6.0.2",
+    "source": "https://registry.npmjs.org/codemirror/-/codemirror-6.0.2.tgz",
+    "sha256": "d2fc839b12c48f9f7e1405c39f8c4488628c306bfbec728b81cf95802c224ac6",
+    "license": "MIT"
+  },
+  "@codemirror/lang-markdown": {
+    "version": "6.5.3",
+    "source": "https://registry.npmjs.org/@codemirror/lang-markdown/-/lang-markdown-6.5.3.tgz",
+    "sha256": "adb8fa52bc8e3cf974bcf7dee69707b41b6740c1db2ad1faa86977429fc05c8f",
+    "license": "MIT"
+  },
+  "@codemirror/lint": {
+    "version": "6.9.8",
+    "source": "https://registry.npmjs.org/@codemirror/lint/-/lint-6.9.8.tgz",
+    "sha256": "637290fb6a6633a1a08f44c721afb75e0387d86c9b7c42d723a00a974811aae8",
+    "license": "MIT"
+  },
+  "@codemirror/view": {
+    "version": "6.44.2",
+    "source": "https://registry.npmjs.org/@codemirror/view/-/view-6.44.2.tgz",
+    "sha256": "a3e9495b313c5fa659934420c13b70eae75b6379e924eab85eac5ebf118b3f3f",
+    "license": "MIT"
+  },
+  "@codemirror/state": {
+    "version": "6.7.6",
+    "source": "https://registry.npmjs.org/@codemirror/state/-/state-6.7.6.tgz",
+    "sha256": "91d75acc955ceeaf86af9396c11cda7694fe6222aac8427fa033d89eff5ac839",
+    "license": "MIT"
+  },
+  "@codemirror/search": {
+    "version": "6.7.3",
+    "source": "https://registry.npmjs.org/@codemirror/search/-/search-6.7.3.tgz",
+    "sha256": "c11a2d5b9005e33f018db946bfe16d54c829ae08d1547d7af831e8990c7c55da",
+    "license": "MIT"
+  },
+  "@codemirror/commands": {
+    "version": "6.11.2",
+    "source": "https://registry.npmjs.org/@codemirror/commands/-/commands-6.11.2.tgz",
+    "sha256": "0855ce82cd6ee087588705c11bded0d63ee205d23c9cd85167d4c3d1c953cc49",
+    "license": "MIT"
+  },
+  "@codemirror/language": {
+    "version": "6.13.1",
+    "source": "https://registry.npmjs.org/@codemirror/language/-/language-6.13.1.tgz",
+    "sha256": "e711ec28da046f6c163e777c5466d8ac805ee9ef5f51c511e8729c6789be7f83",
+    "license": "MIT"
+  },
+  "@codemirror/autocomplete": {
+    "version": "6.20.4",
+    "source": "https://registry.npmjs.org/@codemirror/autocomplete/-/autocomplete-6.20.4.tgz",
+    "sha256": "40b9657b137284426bcd829cdee7dc78a748337de997a12b10b5c725f67aa0d0",
+    "license": "MIT"
+  },
+  "@lezer/common": {
+    "version": "1.5.7",
+    "source": "https://registry.npmjs.org/@lezer/common/-/common-1.5.7.tgz",
+    "sha256": "86538f2eddc95599553ee04b6d61eb757a144d35f97a981c945e71ba02befe2f",
+    "license": "MIT"
+  },
+  "@lezer/markdown": {
+    "version": "1.8.3",
+    "source": "https://registry.npmjs.org/@lezer/markdown/-/markdown-1.8.3.tgz",
+    "sha256": "7b9c9e26e62467b049d9adc0f1c18fccb3fcbd90c929eb2bf083978e99ead946",
+    "license": "MIT"
+  },
+  "@codemirror/lang-html": {
+    "version": "6.4.12",
+    "source": "https://registry.npmjs.org/@codemirror/lang-html/-/lang-html-6.4.12.tgz",
+    "sha256": "1e0ee63c7507765866f069227481994a563510c1c3e1ae8ce7dcb90864783044",
+    "license": "MIT"
+  },
+  "crelt": {
+    "version": "1.0.7",
+    "source": "https://registry.npmjs.org/crelt/-/crelt-1.0.7.tgz",
+    "sha256": "3542299c0278fdc26aceb2b13d31bffbcb89d7367706bbc457130e3fd103c03e",
+    "license": "MIT"
+  },
+  "style-mod": {
+    "version": "4.1.5",
+    "source": "https://registry.npmjs.org/style-mod/-/style-mod-4.1.5.tgz",
+    "sha256": "c4a44844213a141da55c51a2f81d701acdb9944465328b4a2a6b9626c6d9fc39",
+    "license": "MIT"
+  },
+  "w3c-keyname": {
+    "version": "2.2.8",
+    "source": "https://registry.npmjs.org/w3c-keyname/-/w3c-keyname-2.2.8.tgz",
+    "sha256": "05d21484026d1f2dd842c843181e391e66d60f1d5dff292d562c3f40302dab36",
+    "license": "MIT"
+  },
+  "@marijn/find-cluster-break": {
+    "version": "1.0.4",
+    "source": "https://registry.npmjs.org/@marijn/find-cluster-break/-/find-cluster-break-1.0.4.tgz",
+    "sha256": "5d12b770b64d46632c84fcd18e1d4c09f195ed0f5dbc71f94a41f0af333eaeae",
+    "license": "MIT"
+  },
+  "@lezer/lr": {
+    "version": "1.4.13",
+    "source": "https://registry.npmjs.org/@lezer/lr/-/lr-1.4.13.tgz",
+    "sha256": "07b262963f115d8a95569ba1a05d35f54ea712709e3505312b99a19f9d27c3a4",
+    "license": "MIT"
+  },
+  "@lezer/highlight": {
+    "version": "1.2.5",
+    "source": "https://registry.npmjs.org/@lezer/highlight/-/highlight-1.2.5.tgz",
+    "sha256": "e349eec1ff4382439c1e6286ae937e0203a8349c5192e2e133863391775ac7ff",
+    "license": "MIT"
+  },
+  "@codemirror/streamparser": {
+    "version": "6.0.0",
+    "source": "https://registry.npmjs.org/@codemirror/streamparser/-/streamparser-6.0.0.tgz",
+    "sha256": "b4888c5ab40350e7a1747d765948a8fa45cfd127c479dd4cdef8097046efe14a",
+    "license": "MIT"
+  },
+  "@lezer/css": {
+    "version": "1.3.9",
+    "source": "https://registry.npmjs.org/@lezer/css/-/css-1.3.9.tgz",
+    "sha256": "a30f775b84ea69446639127d996734917d58d39fc4965b1cc5c6d1cc49b92e89",
+    "license": "MIT"
+  },
+  "@lezer/html": {
+    "version": "1.3.13",
+    "source": "https://registry.npmjs.org/@lezer/html/-/html-1.3.13.tgz",
+    "sha256": "3b5b2276cf2ef11fced6ac5624af47f0e44545dcdd2ffe1dc86d5c773c84e092",
+    "license": "MIT"
+  },
+  "@codemirror/lang-css": {
+    "version": "6.3.1",
+    "source": "https://registry.npmjs.org/@codemirror/lang-css/-/lang-css-6.3.1.tgz",
+    "sha256": "48d29b0297b1afab1f4e6bfd80061749de46e7037e3f943f1ca355bc08af400e",
+    "license": "MIT"
+  },
+  "@codemirror/lang-javascript": {
+    "version": "6.2.5",
+    "source": "https://registry.npmjs.org/@codemirror/lang-javascript/-/lang-javascript-6.2.5.tgz",
+    "sha256": "58578e6e8612d9f51da46b26c768970a956f6e10083254d7d0807db75a56710f",
+    "license": "MIT"
+  },
+  "@lezer/javascript": {
+    "version": "1.5.7",
+    "source": "https://registry.npmjs.org/@lezer/javascript/-/javascript-1.5.7.tgz",
+    "sha256": "e9e3cd9e4e94994f2d55a9fca5ee9a6a452dd5d2abb3e125a0ceec0fce3adca4",
+    "license": "MIT"
+  },
+  "@esbuild/win32-x64": {
+    "version": "0.25.12",
+    "source": "https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.25.12.tgz",
+    "sha256": "c77076b48f96323cae6257bd515e5ea96ecf38ab8f7fa34364d4fc4ae5905b74",
+    "license": "MIT"
+  }
+}

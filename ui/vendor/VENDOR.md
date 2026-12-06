@@ -6,7 +6,7 @@ npm·Node를 쓰지 않고 공식 배포본을 내려받아 `ui/vendor/`에 고�
 
 | 라이브러리 | 파일 | 버전 | 출처 URL | 크기 (bytes) | SHA-256 | 라이선스 |
 |---|---|---|---|---:|---|---|
-| CodeMirror 6 | `codemirror.bundle.js` | `6.0.2` (ES2022) | `https://esm.sh/codemirror@6.0.2/es2022/codemirror.bundle.mjs` | 386,939 | `4ddc0b38ce582b5d4c851c9f8764100403cd7a2e85ce9af35a4dc005381d543c` | MIT (`CodeMirror-LICENSE`) |
+| CodeMirror 6 + Markdown | `codemirror.bundle.js` | `codemirror 6.0.2` · `@codemirror/lang-markdown 6.5.3` (ES2022) | [구성 패키지 목록](codemirror-sources.json) | 616,937 | `bc76ba639ebc635fded5ff967cb4901015b53ed5497834a4fcd325316cc700d6` | MIT (`CodeMirror-LICENSE`) |
 | Mermaid | `mermaid/mermaid.min.js` | `11.17.2` | `https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js` | 3,572,661 | `581ed7d74bd9048d0e3a91363927d72ef22942d7722546b27f7cc29e35390eb8` | MIT (`mermaid/LICENSE`) |
 | svg-pan-zoom | `svg-pan-zoom/svg-pan-zoom.min.js` | `3.6.2` | `https://cdn.jsdelivr.net/npm/svg-pan-zoom@3.6.2/dist/svg-pan-zoom.min.js` | 29,784 | `9c8fc41b3359e699990766dd7a943595d234a80c880a90dfc14b920a273b99d8` | BSD-2-Clause (`svg-pan-zoom/LICENSE`) |
 | highlight.js | `highlight/highlight.min.js` | `11.12.0` (`@highlightjs/cdn-assets`, common 37언어) | `https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js` | 129,254 | `8ab71eb09c51f501e5e25157d9cff100e46cc29bcbfc744d0b746d451fca7f53` | BSD-3-Clause (`highlight/LICENSE`) |

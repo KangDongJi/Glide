@@ -13,6 +13,84 @@ const Editor = (() => {
   let pending = new Set();
   let previous = '';
   let silentChange = false;
+  const phrases = {
+    Find:'찾기', Replace:'바꾸기', next:'다음', previous:'이전', all:'모두 선택',
+    'match case':'대소문자 구분', regexp:'정규식', 'by word':'단어 단위',
+    replace:'바꾸기', 'replace all':'모두 바꾸기', close:'닫기', 'Go to line':'줄로 이동',
+    go:'이동', 'on line':'줄', 'current match':'현재 일치 항목', 'folded code':'접힌 코드',
+    unfold:'펼치기', 'Control character':'제어 문자', 'Selection deleted':'선택 영역을 삭제했습니다',
+    'replaced $ matches':'$개를 바꿨습니다', 'replaced match on line $':'$번째 줄에서 바꿨습니다',
+  };
+
+  function format(kind, url) {
+    if (!view || view.compositionStarted) return false;
+    const {doc, selection} = view.state;
+    const edit = Writing.edit(doc, selection.main, kind, url);
+    if (!edit) return false;
+    const {from, to, insert, anchor, head} = edit;
+    view.dispatch({changes:{from, to, insert}, selection:{anchor, head},
+      annotations:api.isolateHistory?.of('full'), userEvent:'input.format', scrollIntoView:true});
+    view.focus();
+    return true;
+  }
+
+  function lineRange(first, last = first) {
+    const doc = view?.state.doc;
+    if (!doc || !Number.isInteger(first) || !Number.isInteger(last) || first < 1 || first > last || last > doc.lines) return null;
+    const from = doc.line(first).from, to = doc.line(last).to;
+    return {from, to, text:doc.sliceString(from, to)};
+  }
+
+  function applyProperty(item, insert, userEvent = 'input.structure.property') {
+    if (!view || view.state.doc.sliceString(item.from, item.to) !== item.source) return false;
+    view.dispatch({changes:{from:item.from, to:item.to, insert}, annotations:api.isolateHistory.of('full'), userEvent});
+    return true;
+  }
+
+  // 본문 블록 하나를 작은 편집기로 열고, 입력을 즉시 문서 버퍼의 같은 범위에 반영한다(§3.3).
+  function openBlock(parent, range, position, {onKey, onMismatch, className = ''}) {
+    if (!view || !api.minimalSetup || view.state.doc.sliceString(range.from, range.to) !== range.text) return null;
+    const State = view.state.constructor;
+    const {EditorView} = api;
+    let length = range.text.length, closed = false, block;
+    const extensions = [State.phrases.of(phrases), api.minimalSetup, EditorView.lineWrapping,
+      EditorView.contentAttributes.of({'aria-label':'블록 편집기'}),
+      EditorView.domEventHandlers({keydown:(event, target) => onKey(event, target)}),
+      EditorView.updateListener.of(u => {
+        if (!u.docChanged || closed) return;
+        const before = u.startState.doc.toString();
+        if (view.state.doc.sliceString(range.from, range.from + length) !== before) {
+          closed = true;
+          onMismatch();
+          return;
+        }
+        const changes = [];
+        u.changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
+          changes.push({from:range.from + fromA, to:range.from + toA, insert:inserted.toString()});
+        });
+        view.dispatch({changes, userEvent:'input.block'});
+        length = u.state.doc.length;
+      })];
+    if (api.markdown && api.markdownLanguage) extensions.push(api.markdown({base:api.markdownLanguage, extensions:[Writing.math]}));
+    const blockView = new EditorView({parent, state:State.create({doc:range.text,
+      selection:{anchor:Math.max(0, Math.min(range.text.length, position))}, extensions})});
+    if (className) blockView.dom.classList.add(className);
+    block = {
+      view:blockView,
+      format(kind) {
+        if (blockView.composing) return false;
+        const {doc, selection} = blockView.state;
+        const edit = Writing.edit(doc, selection.main, kind);
+        if (!edit) return false;
+        const {from, to, insert, anchor, head} = edit;
+        blockView.dispatch({changes:{from, to, insert}, selection:{anchor, head},
+          annotations:api.isolateHistory?.of('full'), userEvent:'input.format', scrollIntoView:true});
+        return true;
+      },
+      dispose() { closed = true; blockView.destroy(); },
+    };
+    return block;
+  }
 
   function init(parent, onChange, onScroll) {
     host = parent;
@@ -38,21 +116,14 @@ const Editor = (() => {
     const { EditorView, basicSetup } = api;
       // 단일 번들이 공개하는 뷰에서 같은 모듈의 상태 타입과 번역 facet을 얻는다.
       const State = view.state.constructor;
-      const phrases = {
-        Find:'찾기', Replace:'바꾸기', next:'다음', previous:'이전', all:'모두 선택',
-        'match case':'대소문자 구분', regexp:'정규식', 'by word':'단어 단위',
-        replace:'바꾸기', 'replace all':'모두 바꾸기', close:'닫기', 'Go to line':'줄로 이동',
-        go:'이동', 'on line':'줄', 'current match':'현재 일치 항목', 'folded code':'접힌 코드',
-        unfold:'펼치기', 'Control character':'제어 문자', 'Selection deleted':'선택 영역을 삭제했습니다',
-        'replaced $ matches':'$개를 바꿨습니다', 'replaced match on line $':'$번째 줄에서 바꿨습니다',
-      };
       return State.create({
         doc:text,
         extensions: [State.phrases.of(phrases), basicSetup, EditorView.lineWrapping, EditorView.contentAttributes.of({'aria-label':'Markdown 편집기'}),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
             for (const mark of pending) mark.pos = u.changes.mapPos(mark.pos, 1);
-            if (!silentChange) changed();
+            if (!silentChange) changed(u.transactions.some(tr => tr.isUserEvent('input.structure') ||
+              tr.isUserEvent('undo') || tr.isUserEvent('redo')));
           })],
       });
   }
@@ -178,7 +249,8 @@ const Editor = (() => {
   function visitSourceLines(top, bottom, visit) {
     if (view) {
       const doc = view.state.doc;
-      const origin = view.documentTop - view.scrollDOM.getBoundingClientRect().top + view.scrollDOM.scrollTop;
+      const scroller = scrollElement();
+      const origin = view.documentTop - scroller.getBoundingClientRect().top + scroller.scrollTop;
       const lineHeight = Math.max(1, view.defaultLineHeight);
       let block = view.lineBlockAtHeight(Math.max(0, top - origin));
       while (origin + block.top < bottom) {
@@ -211,7 +283,8 @@ const Editor = (() => {
     view.dispatch({ effects:api.EditorView.scrollIntoView(pos,{y:'start',yMargin:0}), ...(cursor ? {selection:{anchor:pos}} : {}) });
     if (cursor) view.focus();
   }
-  return {init, load, dispose, detachIfState, setValue, getValue, snapshot,
+  return {init, load, dispose, detachIfState, setValue, getValue, snapshot, format, lineRange,
+    applyProperty, openBlock,
     snapshotText:(saved, fallback) => saved?.state?.doc.toString() ?? saved?.text ?? fallback, insertAtCursor, bookmark, forget:m => pending.delete(m), valid:m => pending.has(m),
     getTopLine, getCursorLine, revealLine, replaceValue, scrollElement, visitSourceLines, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
     select:(a,b) => {
