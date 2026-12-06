@@ -10,7 +10,7 @@ use crate::state::{AppState, InfoPolicy};
 use notify::{EventKind, RecursiveMode};
 use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, RecommendedCache};
 use serde::Serialize;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -31,6 +31,40 @@ pub struct WatchState {
     tree_emit: Mutex<()>,
     tree_pending_gen: Arc<AtomicU64>,
     recheck: Mutex<RecheckSlot>,
+    /// 문서별로 재검사를 일으킨 가장 이른 원시 이벤트·감시 콜백 시각 (계측용, SPEC §10 P04 ③)
+    triggers: Mutex<HashMap<u64, (f64, f64)>>,
+}
+
+/// 현재 시각(UNIX 초). Rust·JS·시험 스크립트가 같은 시계로 구간을 비교한다.
+fn epoch_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+fn instant_to_epoch(t: Instant) -> f64 {
+    epoch_now() - t.elapsed().as_secs_f64()
+}
+
+/// 외부 변경 한 건이 감시 이벤트부터 발행까지 거친 구간 시각 (UNIX 초, 디버그 빌드에서만 전달).
+/// 원시 이벤트 → 감시 콜백 → 재검사 스레드 시작 → 문서 잠금 → 읽기 완료 → 타임라인·줄 대응 → 렌더링.
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+struct RecheckTiming {
+    raw_event_at: Option<f64>,
+    callback_at: Option<f64>,
+    worker_at: Option<f64>,
+    gate_at: Option<f64>,
+    read_done_at: Option<f64>,
+    read_attempts: u32,
+    byte_len: usize,
+    timeline_done_at: Option<f64>,
+    line_map_done_at: Option<f64>,
+    render_done_at: Option<f64>,
+    parse_ms: Option<f64>,
+    format_ms: Option<f64>,
+    sanitize_ms: Option<f64>,
 }
 
 #[derive(Clone, Default)]
@@ -75,6 +109,8 @@ struct ExternalChange {
     writing_started: bool,
     #[cfg(debug_assertions)]
     emitted_at: f64,
+    #[cfg(debug_assertions)]
+    timing: RecheckTiming,
 }
 
 #[derive(Serialize, Clone)]
@@ -266,6 +302,8 @@ fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResu
             return;
         }
     };
+    let callback_at = epoch_now();
+    let raw_event_at = events.iter().map(|ev| ev.time).min().map(instant_to_epoch).unwrap_or(callback_at);
     let mut touched_docs = HashSet::new();
     let mut tree_touched = false;
     let mut changed_paths: Vec<PathBuf> = Vec::new();
@@ -286,6 +324,14 @@ fn on_events(app: &AppHandle, root: &Path, root_gen: u64, res: DebounceEventResu
                 touched_docs.extend(inner.doc_paths.iter()
                     .filter_map(|(doc_path, &id)| doc_path.starts_with(path).then_some(id)));
             }
+        }
+    }
+    {
+        let watch = app.state::<WatchState>();
+        let mut triggers = watch.triggers.lock().unwrap();
+        for &id in &touched_docs {
+            // 아직 처리되지 않은 이전 신호가 있으면 더 이른 시각을 유지한다
+            triggers.entry(id).or_insert((raw_event_at, callback_at));
         }
     }
     enqueue_rechecks(app, touched_docs);
@@ -371,13 +417,14 @@ enum RecheckOutcome {
     Changed { conflict: bool, change: ExternalChange },
 }
 
-fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant) -> RecheckOutcome {
+fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant, timing: &mut RecheckTiming) -> RecheckOutcome {
     let gate = {
         let inner = state.0.lock().unwrap();
         let Some(d) = inner.docs.get(&doc_id) else { return RecheckOutcome::Ignored };
         d.gate.clone()
     };
     let _guard = gate.lock().unwrap();
+    timing.gate_at = Some(epoch_now());
     let (old_hash, old_encoding, was_missing, root) = {
         let inner = state.0.lock().unwrap();
         let Some(d) = inner.docs.get(&doc_id) else { return RecheckOutcome::Ignored };
@@ -394,6 +441,7 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant) ->
         if attempt > 0 {
             std::thread::sleep(Duration::from_millis(100));
         }
+        timing.read_attempts = attempt + 1;
         match crate::paths::session_file(&root, path).and_then(|p| fileio::read_stable(&p, 1)) {
             Ok(Some(bytes)) => {
                 let h = blake3::hash(&bytes).to_hex().to_string();
@@ -447,6 +495,8 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant) ->
             }
         }
     }
+    timing.read_done_at = Some(epoch_now());
+    timing.byte_len = byte_len;
     let Some(d) = decoded else {
         return RecheckOutcome::WritingInProgress {
             doc_id,
@@ -483,11 +533,17 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant) ->
     let timeline_event = timeline.lock().unwrap().record(
         doc_id, crate::timeline::Source::External, &bytes_hash, shared_text, byte_len, now, writing_active,
     );
+    timing.timeline_done_at = Some(epoch_now());
     let line_map = old_text.as_deref().map(|old| crate::anchor::line_map(old, &d.text));
+    timing.line_map_done_at = Some(epoch_now());
     let (html, frontmatter) = old_text.map_or((None, None), |_| {
-        let result = crate::render::render(&d.text);
+        let (result, times) = crate::render::render_timed(&d.text);
+        timing.parse_ms = Some(times.parse_ms);
+        timing.format_ms = Some(times.format_ms);
+        timing.sanitize_ms = Some(times.sanitize_ms);
         (Some(result.html), result.frontmatter)
     });
+    timing.render_done_at = Some(epoch_now());
     let modified_at = crate::commands::file_mtime_secs(path);
     RecheckOutcome::Changed {
         conflict: dirty,
@@ -505,10 +561,9 @@ fn recheck_doc_core(state: &AppState, doc_id: u64, path: &Path, now: Instant) ->
             timeline_event,
             writing_started,
             #[cfg(debug_assertions)]
-            emitted_at: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs_f64())
-                .unwrap_or(0.0),
+            emitted_at: epoch_now(),
+            #[cfg(debug_assertions)]
+            timing: timing.clone(),
         },
     }
 }
@@ -521,8 +576,15 @@ fn process_doc_event(state: &AppState, now: Instant) -> (RecheckOutcome, Option<
     process_doc(state, doc_id, &path, now)
 }
 
+#[cfg(test)]
 fn process_doc(state: &AppState, doc_id: u64, path: &Path, now: Instant) -> (RecheckOutcome, Option<u64>) {
-    let outcome = recheck_doc_core(state, doc_id, path, now);
+    process_doc_timed(state, doc_id, path, now, &mut RecheckTiming::default())
+}
+
+fn process_doc_timed(
+    state: &AppState, doc_id: u64, path: &Path, now: Instant, timing: &mut RecheckTiming,
+) -> (RecheckOutcome, Option<u64>) {
+    let outcome = recheck_doc_core(state, doc_id, path, now, timing);
     // 실제 외부 변경(또는 외부 연속 쓰기 중)으로 확인된 뒤에만 작성 중 카운터에 기록한다.
     let started = match &outcome {
         RecheckOutcome::Changed { change, .. } => change.writing_started.then_some(doc_id),
@@ -540,7 +602,14 @@ fn recheck_doc(app: &AppHandle, doc_id: u64) {
     let state = app.state::<AppState>();
     let path = state.0.lock().unwrap().docs.get(&doc_id).map(|doc| doc.path.clone());
     let Some(path) = path else { return };
-    let (outcome, writing_started) = process_doc(&state, doc_id, &path, Instant::now());
+    let trigger = app.state::<WatchState>().triggers.lock().unwrap().remove(&doc_id);
+    let mut timing = RecheckTiming {
+        raw_event_at: trigger.map(|t| t.0),
+        callback_at: trigger.map(|t| t.1),
+        worker_at: Some(epoch_now()),
+        ..Default::default()
+    };
+    let (outcome, writing_started) = process_doc_timed(&state, doc_id, &path, Instant::now(), &mut timing);
     if let Some(doc_id) = writing_started {
         spawn_writing_idle(app, doc_id);
     }
