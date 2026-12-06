@@ -42,7 +42,7 @@
   --shadow: 0 12px 34px #18274223, 0 2px 7px #18274214;
   --sans: "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
   --mono: "D2Coding", ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, monospace;
-  --doc-font-system: "MarkGlide Hangul", var(--sans);
+  --doc-font-system: "Glide Hangul", var(--sans);
   --doc-font-nanum-gothic: "NanumGothic", "나눔고딕", var(--sans);
   --doc-font-nanum-square: "NanumSquare Neo", "NanumSquare Neo TTF", "NanumSquare Neo OTF", "NanumSquare Neo Variable", "나눔스퀘어 네오 TTF", var(--sans);
   --doc-font-system-serif: "AppleMyungjo", serif, var(--sans);
@@ -304,7 +304,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .reading.has-minimap::-webkit-scrollbar { display: none; }
 .reading-content { grid-column: 1; min-width: 0; }
 @font-face {
-  font-family: "MarkGlide Hangul";
+  font-family: "Glide Hangul";
   src: local("Apple SD Gothic Neo"), local("Malgun Gothic");
   unicode-range: U+0020, U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7FF;
 }
@@ -602,13 +602,12 @@ details[open] summary .chev { transform: rotate(180deg); }
 .cascade-actions button .icon { width: 14px; height: 14px; color: var(--accent); }
 .cascade-menu kbd { flex: 0 0 auto; border: 0; padding: 0; background: transparent; font: 12px/1.4 var(--sans); }
 .settings-popup[open] {
-  --settings-top: clamp(16px, 10dvh, 88px);
-  inset-block: var(--settings-top) auto;
-  margin-block: 0;
+  inset: 0;
+  margin: auto;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   width: min(648px, calc(100vw - 24px));
-  height: min(560px, calc(100dvh - var(--settings-top) - 12px));
+  height: min(680px, calc(100dvh - 32px));
   max-height: none;
   padding: 0;
   overflow: hidden;

@@ -774,7 +774,7 @@ where
         String::new()
     };
 
-    let safe_title = escape_html_text(if title.trim().is_empty() { "MarkGlide" } else { title.trim() });
+    let safe_title = escape_html_text(if title.trim().is_empty() { "Glide" } else { title.trim() });
     let mut html = String::with_capacity(clean_body.len() + katex_style.len() + EXPORT_LIGHT_CSS.len() + 512);
     html.push_str("<!doctype html>\n<html lang=\"ko\">\n<head>\n<meta charset=\"utf-8\">\n");
     html.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");

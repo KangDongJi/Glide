@@ -1,15 +1,15 @@
 ---
-title: MarkGlide 스펙
+title: Glide 스펙
 version: 3.2
 status: final (P01~P11 구현 및 macOS 검증 반영)
 updated: 2026-12-05
 ---
 
-# MarkGlide — Rust(Tauri 2) 기반 초경량 기술 문서 뷰어 & 에디터
+# Glide — Rust(Tauri 2) 기반 초경량 기술 문서 뷰어 & 에디터
 
 대상 플랫폼은 macOS·Windows다. §0~§11은 현재 기능과 계약, §13은 남은 검증, §14는 P09~P11의 규격과 후속 후보를 다룬다. 실측 결과는 [인계 문서](docs/HANDOFF.md), 시험 명령은 [개발 검증 절차](docs/VALIDATION.md)에 있다.
 
-제품 표시 이름은 **MarkGlide**, 첫 화면의 소개 문구는 **기술 문서를 읽고 편집하는 마크다운 앱**이다. CLI 실행 파일 이름 `md-viewer`, 번들 식별자 `dev.mdviewer.desktop`, Windows 파일 연결 ProgID는 기존 값을 사용한다. 이전 Windows 설치본에서 전환하는 절차는 [배포 안내](docs/RELEASE.md#windows)에 있다.
+제품 표시 이름은 **Glide**, 첫 화면의 소개 문구는 **기술 문서를 읽고 편집하는 마크다운 앱**이다. CLI 실행 파일 이름 `md-viewer`, 번들 식별자 `dev.mdviewer.desktop`, Windows 파일 연결 ProgID는 기존 값을 사용한다. 이전 Windows 설치본에서 전환하는 절차는 [배포 안내](docs/RELEASE.md#windows)에 있다.
 
 ---
 
@@ -673,7 +673,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 - **본문 제목**: H2는 글자 크기와 상하 여백으로 구분한다.
 - **본문 세부 조판**: 고정폭 글꼴은 `ui-monospace`·SF Mono·Menlo를 먼저 두고 Cascadia Mono·Consolas로 이어, macOS에서 Courier로 대체되지 않게 한다. 한글 조판 글꼴은 문단뿐 아니라 목록·표·인용·속성 값에도 쓴다. 인라인 코드는 테두리 없이 옅은 바탕으로만 구분하고, 링크는 여러 줄에 걸쳐도 이어지는 옅은 밑줄을 쓴다. 표는 숫자 폭을 고정하고 셀을 위쪽에 맞추며, 마우스를 올린 행을 옅게 표시한다. 코드 블록 머리줄은 코드 바탕과 같은 색으로 두고 줄 번호 칸을 가는 선으로 나눈다. 알림 제목 앞에는 유형별 SVG 아이콘을 표시한다.
 - **본문 글꼴**: 시스템 고딕(기본)·나눔고딕·나눔스퀘어 네오·시스템 명조·나눔명조·D2Coding 중에서 고른다. 선택 상자에는 고딕 계열, 명조 계열, D2Coding 순으로 둔다. 글꼴 파일은 앱에 내장하지 않고 OS에 설치된 글꼴을 이름으로 불러온다.
-  - **시스템 고딕**: 위 한글 조판 글꼴(`"MarkGlide Hangul"`, `--sans`)을 그대로 쓴다. 목록에서는 **기본값**으로 표시하고, 닫힌 버튼에는 실제 글꼴을 붙여 "기본값 · 맑은 고딕"(Windows) 또는 "기본값 · 산돌고딕"(macOS)으로 표시한다. 항상 선택할 수 있다.
+  - **시스템 고딕**: 위 한글 조판 글꼴(`"Glide Hangul"`, `--sans`)을 그대로 쓴다. 목록에서는 **기본값**으로 표시하고, 닫힌 버튼에는 실제 글꼴을 붙여 "기본값 · 맑은 고딕"(Windows) 또는 "기본값 · 산돌고딕"(macOS)으로 표시한다. 항상 선택할 수 있다.
   - **시스템 명조**: OS 기본 한글 명조를 쓴다. macOS는 `AppleMyungjo`(이름 "시스템 명조"), Windows는 `Batang`·`바탕`(이름 "바탕", Windows 한국어 추가 글꼴). 앱이 설치하지 않는다. 감지되지 않으면 항목을 비활성으로 두고 상태에 "없음"을 표시한다(버튼 없음). 영문은 같은 글꼴의 영문을 쓰고, 뒤에 `serif`, `--sans` 순으로 대체한다.
   - **글꼴 이름**: 나눔고딕 `NanumGothic`·`나눔고딕`, 나눔스퀘어 네오 `NanumSquare Neo`·`NanumSquare Neo TTF`·`NanumSquare Neo OTF`·`NanumSquare Neo Variable`·`나눔스퀘어 네오 TTF`, 나눔명조 `NanumMyeongjo`·`나눔명조`, D2Coding `D2Coding`. 각 목록 뒤에 `--sans`를 둬서 글꼴이 없으면 시스템 고딕으로 대체된다. macOS는 서체 관리자에서 나눔고딕·나눔명조를 무료로 받을 수 있으며, 이미 받은 경우 설치된 것으로 감지된다.
   - **적용 범위**: 문단·목록·표·인용·속성 값과 제목. 수식·다이어그램·앱 UI는 바꾸지 않는다. 시스템 고딕일 때 제목은 기존처럼 `--sans`를 쓴다.

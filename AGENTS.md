@@ -1,4 +1,4 @@
-# MarkGlide 작업 규칙
+# Glide 작업 규칙
 
 작업 전 [인계 문서](docs/HANDOFF.md)와 [스펙](SPEC.md)을 읽는다. 구현은 스펙 절 번호를 근거로 한다. 동작을 바꿔야 하면 스펙을 먼저 고치고 [변경 이력](docs/history/CHANGELOG.md)에 이유를 남긴다.
 
