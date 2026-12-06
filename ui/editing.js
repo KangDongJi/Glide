@@ -101,7 +101,6 @@ const Editing = (() => {
     const readBtn = $('#btnRead'), editBtn = $('#btnEdit');
     const readLabel = live() ? '읽기' : '미리보기';
     const editLabel = live() ? '편집' : 'Markdown 편집';
-    $('#modeTools').classList.toggle('live-mode', live());
     readBtn.title = readLabel;
     readBtn.setAttribute('aria-label', readLabel);
     editBtn.setAttribute('aria-label', editLabel);

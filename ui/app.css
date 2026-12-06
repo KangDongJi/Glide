@@ -816,8 +816,6 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 /* 보기 모드: 둥근 홈 안에서 선택 칸이 떠 있는 세그먼트 전환 */
 .mode-tools{display:flex;gap:2px;flex:none;padding:3px;border-radius:10px;background:var(--seg-track)}
 .toolbar .mode-tools .icon-btn{width:34px;height:27px;border-radius:7px;background:transparent}
-.mode-tools:not(.live-mode) .icon-btn span{display:none}
-.toolbar .mode-tools.live-mode .icon-btn{width:auto;min-width:34px;gap:4px;padding-inline:7px;font-size:var(--fs-sm)}
 .toolbar .mode-tools .icon-btn:not(:disabled):hover{background:color-mix(in srgb,var(--doc-text) 6%,transparent);color:var(--doc-text)}
 .toolbar .mode-tools .icon-btn[aria-pressed="true"],.toolbar .mode-tools .icon-btn[aria-pressed="true"]:hover{background:var(--seg-thumb);color:var(--doc-text);box-shadow:var(--seg-thumb-shadow)}
 #btnLinks[aria-expanded="true"]{background:var(--shell-panel);color:var(--doc-text)}
