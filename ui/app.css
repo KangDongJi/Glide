@@ -317,9 +317,10 @@ button:focus-visible{outline:2px solid var(--accent-line);outline-offset:1px}
 .tree-row.file .label{font-weight:400}
 .tree-row.file.active .label{font-weight:650}
 .tree-row.file:hover .ico,.tree-row.file.active .ico{color:var(--doc-text-secondary)}
-/* 폴더: 강조색으로 옅게 채운 아이콘과 굵은 이름으로 파일과 구분한다. */
+/* 폴더: 강조색 아이콘과 굵은 이름으로 파일과 구분한다. 접힌 폴더만 옅게 채워 펼친 폴더와 구분한다. */
 .tree-row.dir{color:var(--doc-text)}
-.tree-row.dir .ico{color:var(--accent);fill:color-mix(in srgb,var(--accent) 18%,transparent)}
+.tree-row.dir .ico{color:var(--accent)}
+.tree-row.dir[aria-expanded="false"] .ico{fill:color-mix(in srgb,var(--accent) 35%,transparent)}
 .tree-row.dir .label{font-weight:600}
 .tree-row .label{overflow:hidden;text-overflow:ellipsis;flex:1}
 .status-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--doc-text-muted)}

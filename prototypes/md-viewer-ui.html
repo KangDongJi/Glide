@@ -124,6 +124,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .doc-tab { height: 34px; flex: 0 1 auto; min-width: 90px; max-width: 208px; display: flex; align-items: center; border-radius: 5px; transition: background .12s; }
 .doc-tab:hover, .doc-tab:focus-within { background: var(--nav); }
 .doc-tab:has([aria-selected="true"]) { background: var(--selected); }
+/* 탭이 하나뿐이면 선택 음영을 빼고 굵은 이름만 둔다. */
+.doc-tab:only-child:has([aria-selected="true"]):not(:hover, :focus-within) { background: transparent; }
 .tab-label { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; align-self: stretch; padding: 0 3px 0 10px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); text-align: left; font-size: 13px; }
 .doc-tab:is(:hover, :focus-within) .tab-label { color: var(--ink); }
 .tab-label[aria-selected="true"] { color: var(--ink); font-weight: 650; }
@@ -174,8 +176,9 @@ input::placeholder { color: var(--muted); opacity: 1; }
 }
 .tree-file[aria-current="page"] { color: var(--ink); font-weight: 650; }
 .tree-file .icon { width: 15px; height: 15px; }
-/* 폴더는 강조색으로 옅게 채우고, 파일은 회색 윤곽으로 둔다. */
-.tree-file .tree-folder { color: var(--accent); fill: color-mix(in srgb, var(--accent) 18%, transparent); }
+/* 폴더는 강조색, 파일은 회색 윤곽으로 둔다. 접힌 폴더만 옅게 채운다. */
+.tree-file .tree-folder { color: var(--accent); }
+.tree-file[aria-expanded="false"] .tree-folder { fill: color-mix(in srgb, var(--accent) 35%, transparent); }
 .tree-file .tree-doc { color: var(--muted); }
 .tree-file:hover .tree-doc, .tree-file[aria-current="page"] .tree-doc { color: var(--body); }
 .tree-file .indent { width: 12px; flex: 0 0 12px; }
