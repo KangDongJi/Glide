@@ -51,7 +51,7 @@ const Tabs = (() => {
 
   function remember(doc) {
     if (!doc) return;
-    doc.anchor = Viewer.captureAnchor();
+    doc.anchor = Editing.viewAnchor();
     doc.tailFollow = Enhance.isTailFollow();
     doc.remoteAllowed = state.remoteImagesAllowed;
     doc.remoteBase = state.remoteBase;
@@ -61,7 +61,7 @@ const Tabs = (() => {
     if (!ready || (pauseSession && !force) || rootGen === null) return anchorPatch && P4.saveSession(anchorPatch);
     return P4.saveSession({...anchorPatch, tabRootGen: rootGen, tabs: {
       active: state.doc?.rel ?? null,
-      items: documents.map(doc => ({rel: doc.rel, anchor: doc === state.doc ? (anchorPatch?.anchor ?? Viewer.captureAnchor()) : doc.anchor ?? null})),
+      items: documents.map(doc => ({rel: doc.rel, anchor: doc === state.doc ? (anchorPatch?.anchor ?? Editing.viewAnchor()) : doc.anchor ?? null})),
     }});
   }
 
@@ -119,7 +119,7 @@ const Tabs = (() => {
     result.anchor = opts.restoreAnchor ?? null;
     documents.splice(index < 0 ? documents.length : index, 0, result);
     if (opts.background) {
-      Object.assign(result, {rev:0, savedRev:0, version:0, baseText:result.text, previewText:result.text, lastActive:0, editVisible:false});
+      Object.assign(result, {rev:0, savedRev:0, version:0, baseText:result.text, previewText:result.text, lastActive:0});
       trimCache();
       render();
     } else reveal(result, false, opts);

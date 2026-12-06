@@ -61,9 +61,10 @@ const P4 = (() => {
 
   function scheduleAnchorSave() {
     clearTimeout(anchorSaveTimer);
+    const doc = state.doc;
     anchorSaveTimer = setTimeout(() => {
-      if (!state.doc?.rel) return;
-      const a = Viewer.captureAnchor();
+      if (!doc?.rel || state.doc !== doc) return;
+      const a = Editing.viewAnchor();
       if (!a) return;
       const anchor = { line: a.line, ratio: Math.round(a.ratio * 1000) / 1000 };
       if (historyIdx >= 0 && historyStack[historyIdx]?.rel === state.doc.rel) {
@@ -586,6 +587,9 @@ const P4 = (() => {
 
     // 스크롤 시 문서별 앵커 저장
     $('#content')?.addEventListener('scroll', scheduleAnchorSave, { passive: true });
+    $('#editor')?.addEventListener('scroll', () => {
+      if ($('#layout').matches('.live.editing:not(.split-edit)')) scheduleAnchorSave();
+    }, {capture:true, passive:true});
 
     await listen('search://result', (ev) => onSearchResult(ev.payload));
     await listen('search://done', (ev) => onSearchDone(ev.payload));

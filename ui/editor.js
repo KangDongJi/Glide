@@ -112,13 +112,23 @@ const Editor = (() => {
       previous = '';
     }
   }
+  // 라이브 프리뷰는 설정에서 켜고 끌 수 있도록 별도 칸(Compartment)에 둔다. 바꿔도 실행 취소 기록은 유지된다.
+  let liveCompartment;
+  function liveSlot() { return liveCompartment ??= new api.Compartment(); }
+  function liveExtensions() {
+    return typeof LivePreview !== 'undefined' && LivePreview.enabled() && api.markdown && api.syntaxTree
+      ? [api.markdown({base:api.markdownLanguage, extensions:[Writing.math]}), LivePreview.extension(api)] : [];
+  }
+  function refreshLive() {
+    if (view && api?.Compartment) view.dispatch({effects:liveSlot().reconfigure(liveExtensions())});
+  }
   function createState(text) {
     const { EditorView, basicSetup } = api;
       // 단일 번들이 공개하는 뷰에서 같은 모듈의 상태 타입과 번역 facet을 얻는다.
       const State = view.state.constructor;
       return State.create({
         doc:text,
-        extensions: [State.phrases.of(phrases), basicSetup, EditorView.lineWrapping, EditorView.contentAttributes.of({'aria-label':'Markdown 편집기'}),
+        extensions: [State.phrases.of(phrases), basicSetup, liveSlot().of(liveExtensions()), EditorView.lineWrapping, EditorView.contentAttributes.of({'aria-label':'Markdown 편집기'}),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
             for (const mark of pending) mark.pos = u.changes.mapPos(mark.pos, 1);
@@ -142,8 +152,9 @@ const Editor = (() => {
         view.scrollDOM.addEventListener('scroll', scrolled);
       }
       previous = initial;
-      const next = saved?.state ?? createState(initial);
-      view.setState(next);
+      view.setState(saved?.state ?? createState(initial));
+      if (saved?.state) refreshLive();
+      const next = view.state;
       view.scrollDOM.scrollTop = saved?.scroll ?? 0;
       view.scrollDOM.scrollLeft = saved?.left ?? 0;
       if (saved) requestAnimationFrame(() => {
@@ -284,7 +295,8 @@ const Editor = (() => {
     if (cursor) view.focus();
   }
   return {init, load, dispose, detachIfState, setValue, getValue, snapshot, format, lineRange,
-    applyProperty, openBlock,
+    applyProperty, openBlock, refreshLive,
+    editTableCell: (line, row, col) => { if (view) LivePreview.editTableCell(view, line, row, col); },
     snapshotText:(saved, fallback) => saved?.state?.doc.toString() ?? saved?.text ?? fallback, insertAtCursor, bookmark, forget:m => pending.delete(m), valid:m => pending.has(m),
     getTopLine, getCursorLine, revealLine, replaceValue, scrollElement, visitSourceLines, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
     select:(a,b) => {
