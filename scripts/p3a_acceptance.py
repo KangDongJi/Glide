@@ -286,7 +286,8 @@ def main():
         rp = r.get("rightPanel") or {}
         check("⑦ 우측 패널 목차·미니맵 id 분리·접힘 시 미생성 (§3.3)",
               rp.get("tocItems", 0) >= 6 and rp.get("mmDupIds") == 0
-              and rp.get("mmInert") is True and rp.get("mmClearedWhenHidden") is True,
+              and rp.get("mmInert") is True and rp.get("mmClearedWhenHidden") is True
+              and len(set(rp.get("minimapPref") or [])) == 1,  # 시험 전후 저장값 동일
               str(rp))
 
         csp = r.get("cspViolations") or []
@@ -411,8 +412,9 @@ def main():
                   and dg.get("tailAutoDisabledOnDragUp") is True
                   and wh.get("prevented") is True
                   and (wh.get("wheelDelta") or 0) >= 200
+                  and len(set(r_mm.get("minimapPref") or [])) == 1  # 시험 전후 저장값 동일
                   and len(csp_mm) == 0,
-                  f"click={ck} drag={dg} wheel={wh} long={ld} a11y={a11y} csp={len(csp_mm)}")
+                  f"pref={r_mm.get('minimapPref')} click={ck} drag={dg} wheel={wh} long={ld} a11y={a11y} csp={len(csp_mm)}")
 
         stop_app()
         REPORT.unlink(missing_ok=True)
