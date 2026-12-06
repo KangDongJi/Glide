@@ -6,6 +6,12 @@
 
 2026-12-04 기준 `main`에 P01~P11, 네이티브 메뉴, UI 구조 개선 및 전체 코드·메모리 리팩토링이 반영돼 있다.
 
+### P07 ⑩ 우측 패널 너비 시험 수정 검증 (2026-12-06)
+
+- macOS `main`(`f46da4c` 이후, 작업 기준 `fdd2bc6`)에서 P07 ⑩이 `widthBefore=0`으로 실패하던 원인은 앱 회귀가 아니라 시험 전제였다. 미니맵 표시 설정(`mdv.minimap`)은 WebKit `localStorage`에 기기별로 저장돼 `MDV_SELFTEST_DATA`로 격리되지 않는다. 사용자 앱이나 P04 `p3a-core` 시험이 남긴 `off` 값 때문에 우측 패널이 접힌 채로 너비를 쟀다. 경위는 [변경 이력](history/CHANGELOG.md)에 있다.
+- 수정 후 macOS 디버그 빌드에서 Rust 시험 101개 통과·1개 제외, P02 14/14, P07 10/10을 확인했다. P07은 실패 상태(`mdv.minimap=off`)를 그대로 둔 채 실행했다. 보고서에서 `minimapWasEnabled=false`, 너비 `128→144px`, 재시작 복원 `144px`, 시험 후 `minimapRestored='off'`를 확인했고, 시험 뒤 저장소 값도 `off`로 돌아왔다.
+- 남은 항목: P04 `p3a-core`가 미니맵을 끈 채 끝나는 문제는 이번 범위에서 고치지 않았다. Windows에서는 재시험하지 않았다.
+
 ### 본문 글꼴 선택 상자 검증 (2026-12-06, `design/doc-font-select`)
 
 - macOS에서 `cargo test` 101개 통과·네트워크 시험 1개 제외, `cargo check` 및 `cargo tauri build --debug --bundles app` 통과. 나눔명조 TTF 두 파일의 고정 URL·크기·SHA-256 상수가 §6.5 표와 일치했다.
