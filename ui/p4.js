@@ -91,6 +91,12 @@ const P4 = (() => {
         if (typeof applyExternalEditor === 'function') applyExternalEditor(view.editor);
         if (view.theme && typeof applyTheme === 'function') applyTheme(view.theme, false);
         if (view.docWidth && typeof applyDocWidth === 'function') applyDocWidth(view.docWidth, false);
+        if (view.docFontSize && typeof applyDocFontSize === 'function') applyDocFontSize(view.docFontSize, false);
+        if (view.docLineHeight && typeof applyDocLineHeight === 'function') applyDocLineHeight(view.docLineHeight, false);
+        if (typeof view.autoFoldCode === 'boolean') Enhance.setAutoFoldCode(view.autoFoldCode, false);
+        if (typeof view.editSplit === 'boolean') Editing.setSplitRequested(view.editSplit, false);
+        if (typeof view.syncScroll === 'boolean') Editing.setSync(view.syncScroll, false);
+        if (typeof view.inlineEdit === 'boolean') Editing.setInlineEditEnabled(view.inlineEdit, false);
         if (view.sideWidth) $('#layout')?.style.setProperty('--side-w', view.sideWidth);
         if (typeof view.sidebarHidden === 'boolean') hooks.applySidebarHidden(view.sidebarHidden, false);
         if (view.rightHidden && !localStorage.getItem('mdv.minimap')) Enhance.setMinimapEnabled(false);

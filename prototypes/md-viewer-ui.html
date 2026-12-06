@@ -29,6 +29,9 @@
   --caution-ink: #805218;
   --green: #24664e;
   --danger: #933b35;
+  --git-add: #0d9488;
+  --git-mod: #2563eb;
+  --git-del: #e11d48;
   --map-bg: #f6f6f6;
   --map-line: #858fa4;
   --map-title: #4d68a3;
@@ -64,6 +67,9 @@
   --caution-ink: #f2c68c;
   --green: #8ed4b4;
   --danger: #f2a9a4;
+  --git-add: #2dd4bf;
+  --git-mod: #60a5fa;
+  --git-del: #fb7185;
   --map-bg: #2a2a2a;
   --map-line: #68778e;
   --map-title: #98aff1;
@@ -118,7 +124,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .search-launcher .icon { width: 15px; height: 15px; color: var(--muted); }
 .search-launcher span { overflow: hidden; text-overflow: ellipsis; }
 .search-launcher kbd { margin-inline-start: auto; border: 0; padding: 0; background: transparent; font: 11px/1.4 var(--sans); }
-.tab-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tab-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; transform: translateY(1px); }
 .tab-zone { grid-row: 1; display: flex; align-items: center; gap: 3px; min-width: 0; min-height: 42px; padding: 2px 10px; background: var(--shell); border-bottom: 1px solid var(--hairline); }
 .doc-tabs { display: flex; flex: 1 1 auto; align-items: center; gap: 3px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px; }
 .doc-tab { height: 34px; flex: 0 1 auto; min-width: 90px; max-width: 208px; display: flex; align-items: center; border-radius: 5px; transition: background .12s; }
@@ -126,7 +132,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .doc-tab:has([aria-selected="true"]) { background: var(--selected); }
 /* 탭이 하나뿐이면 선택 음영을 빼고 굵은 이름만 둔다. */
 .doc-tab:only-child:has([aria-selected="true"]):not(:hover, :focus-within) { background: transparent; }
-.tab-label { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; align-self: stretch; padding: 0 3px 0 10px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); text-align: left; font-size: 13px; }
+.tab-label { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; align-self: stretch; padding: 0 3px 0 10px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); text-align: left; font-size: 13px; line-height: 1.2; }
 .doc-tab:is(:hover, :focus-within) .tab-label { color: var(--ink); }
 .tab-label[aria-selected="true"] { color: var(--ink); font-weight: 650; }
 .tab-close.button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
@@ -161,9 +167,14 @@ kbd { font: 11px/1.45 var(--mono); color: var(--muted); background: var(--shell)
 .workspace .button { display: flex; width: 100%; justify-content: flex-start; padding-inline: 6px; font-weight: 650; }
 .workspace-name { flex: 1; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .file-head { display: flex; align-items: center; justify-content: space-between; min-height: 42px; padding: 0 10px 0 16px; color: var(--muted); font-size: 12px; font-weight: 650; }
+.sidebar-footer { flex: none; margin-top: auto; padding: 6px 8px; border-top: 1px solid var(--hairline); }
+.sidebar-settings { display: flex; justify-content: flex-start; width: 100%; min-height: 32px; padding-inline: 8px; font-size: 13px; color: var(--body); }
+.sidebar-settings:hover:not(:disabled) { background: var(--selected); color: var(--ink); }
+.sidebar-settings .icon { width: 15px; height: 15px; color: var(--muted); }
+.sidebar-settings kbd { margin-inline-start: auto; border: 0; padding: 0; background: transparent; font: 11px/1.4 var(--sans); color: var(--muted); }
 .file-head .icon-button { width: 28px; min-height: 28px; }
 input::placeholder { color: var(--muted); opacity: 1; }
-.tree { min-height: 0; overflow: auto; padding: 0 7px 12px; }
+.tree { flex: 1; min-height: 0; overflow: auto; padding: 0 7px 12px; }
 .tree-group { list-style: none; padding: 0; margin: 0; }
 .tree-group .tree-group { padding-left: 13px; }
 .file-row { position: relative; min-width: 0; display: flex; align-items: center; border-radius: 4px; }
@@ -267,12 +278,12 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .reading.has-minimap { scrollbar-width: none; scrollbar-gutter: auto; }
 .reading.has-minimap::-webkit-scrollbar { display: none; }
 .reading-content { grid-column: 1; min-width: 0; }
-.article { --doc-width: 780px; --doc-gutter: 44px; width: min(100%, var(--doc-width)); padding: 27px var(--doc-gutter) 110px; margin: 0 auto; color: var(--ink); font-size: 16px; line-height: 1.76; word-break: keep-all; overflow-wrap: anywhere; }
+.article { --doc-width: 780px; --doc-fs: 16px; --doc-lh: 1.76; --doc-gutter: 44px; width: min(100%, var(--doc-width)); padding: 27px var(--doc-gutter) 110px; margin: 0 auto; color: var(--ink); font-size: var(--doc-fs); line-height: var(--doc-lh); word-break: keep-all; overflow-wrap: anywhere; }
 .article h1, .article h2, .article h3, .article h4 { color: var(--ink); line-height: 1.28; letter-spacing: -.027em; text-wrap: balance; }
-.article h1 { font-size: 32px; margin: 0 0 14px; font-weight: 750; letter-spacing: -.034em; }
-.article h2 { font-size: 24px; margin: 48px 0 12px; font-weight: 700; }
-.article h3 { font-size: 19px; margin: 32px 0 8px; }
-.article h4 { font-size: 16px; margin: 24px 0 6px; font-weight: 650; }
+.article h1 { font-size: 2em; margin: 0 0 14px; font-weight: 750; letter-spacing: -.034em; }
+.article h2 { font-size: 1.5em; margin: 48px 0 12px; font-weight: 700; }
+.article h3 { font-size: 1.1875em; margin: 32px 0 8px; }
+.article h4 { font-size: 1em; margin: 24px 0 6px; font-weight: 650; }
 .article p { margin: 13px 0; text-wrap: pretty; }
 .article .doc-path { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 1.55; }
 .article ul, .article ol { margin: 12px 0; padding-left: 25px; }
@@ -354,10 +365,10 @@ details[open] summary .chev { transform: rotate(180deg); }
 .outline-trigger-sections .outline-mark[aria-current] { background: var(--selected); }
 .outline-trigger-sections .outline-mark[aria-current]::before { height: 2px; background: var(--ink); }
 .outline-trigger-sections .outline-mark[aria-current]::after { content: none; }
-.popup.outline-popup { --anchor-gap: 3px; display: flex; flex-direction: column; width: min(244px, calc(100vw - 44px)); min-width: 0; max-height: min(60dvh, 380px); overflow: visible; padding: 0; border: 1px solid var(--line); box-shadow: none; }
-.outline-popup:not([data-in-margin])::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 100%; width: calc(var(--anchor-gap) + 1px); }
-.outline-popup .toc-list { grid-template-columns: minmax(0, 1fr); gap: 1px; min-height: 0; max-height: none; overflow: auto; overscroll-behavior: contain; margin: 0; padding: 4px; }
-.outline-popup .toc-link { min-height: 26px; padding: 3px 8px; padding-inline-start: calc(8px + min(var(--level), 4) * 10px); font-size: 13px; line-height: 1.45; }
+.popup.outline-popup { --anchor-gap: 4px; display: flex; flex-direction: column; width: max-content; min-width: 180px; max-width: min(380px, calc(100vw - 44px)); max-height: min(60dvh, 380px); overflow: visible; padding: 0; border: 1px solid var(--line); }
+.outline-popup::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 100%; width: calc(var(--anchor-gap) + 2px); }
+.outline-popup .toc-list { display: flex; flex-direction: column; gap: 1px; min-width: 0; min-height: 0; max-height: none; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; margin: 0; padding: 4px; }
+.outline-popup .toc-link { flex: 0 0 auto; width: 100%; min-height: 26px; padding: 3px 10px 3px 8px; padding-inline-start: calc(8px + min(var(--level), 4) * 10px); font-size: 13px; line-height: 1.45; }
 .outline-popup .toc-link:hover { color: var(--ink); background: var(--nav); }
 .outline-popup .toc-link[aria-current] { color: var(--ink); background: var(--selected); font-weight: 650; }
 .outline-popup .toc-link:focus-visible { outline-offset: -2px; }
@@ -378,8 +389,49 @@ details[open] summary .chev { transform: rotate(180deg); }
 .statusbar { grid-area: statusbar; min-width: 0; min-height: 27px; display: flex; align-items: center; gap: clamp(5px, 1vw, 12px); padding: 0 clamp(8px, 1vw, 12px); background: var(--shell); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .statusbar span { white-space: nowrap; }
 .status-controls, .change-tools { display: flex; align-items: center; min-width: 0; gap: 4px; }
-.statusbar #fileState:empty, .statusbar #status:empty, .statusbar .status-controls:not(:has(#fileState:not(:empty), .change-tools:not([hidden]))) { position: absolute; }
+.statusbar #fileState:empty, .statusbar #status:empty, .statusbar .status-controls:not(:has(#fileState:not(:empty), .change-tools:not([hidden]), #gitTools:not([hidden]))) { position: absolute; }
 .statusbar :is(#fileState, #status, #changeLabel) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.git-tools { display: inline-flex; align-items: center; }
+.git-pill { min-height: 22px; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--muted); background: transparent; }
+.git-pill:hover { color: var(--ink); background: var(--nav); }
+.git-pill[aria-pressed="true"] { border-color: color-mix(in srgb, var(--git-mod) 45%, transparent); color: var(--git-mod); background: color-mix(in srgb, var(--git-mod) 10%, transparent); }
+.article > .git-add, .article > .git-mod, .article > .git-del-after, .article > .git-del-top { position: relative; }
+.article.git-off .git-marker { display: none; }
+.git-marker { position: absolute; right: -22px; top: 2px; bottom: 2px; width: 14px; cursor: default; z-index: 2; }
+.git-marker::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 4px; border-radius: 2px; transition: width .12s ease, left .12s ease; }
+.git-marker-add::before { background: var(--git-add); }
+.git-marker-mod::before { background: var(--git-mod); }
+.git-marker:is(.git-marker-add, .git-marker-mod):hover::before { width: 5px; left: 4px; }
+.git-marker-del-after, .git-marker-del-top { right: -26px; width: 16px; height: 12px; }
+.git-marker-del-after { top: auto; bottom: -8px; }
+.git-marker-del-top { top: -8px; bottom: auto; }
+.git-marker:is(.git-marker-del-after, .git-marker-del-top)::before { left: 3px; top: 4px; bottom: auto; width: 10px; height: 4px; background: var(--git-del); }
+.git-marker:is(.git-marker-del-after, .git-marker-del-top):hover::before { height: 5px; top: 3.5px; }
+.git-marker::after {
+  content: attr(data-git-label);
+  position: absolute;
+  right: calc(100% + 4px);
+  top: 0;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  font: 600 11px/1.4 var(--sans);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(3px);
+  transition: opacity .12s ease, transform .12s ease;
+  z-index: 6;
+}
+.git-marker-add::after { color: var(--git-add); border-color: color-mix(in srgb, var(--git-add) 35%, var(--line)); }
+.git-marker-mod::after { color: var(--git-mod); border-color: color-mix(in srgb, var(--git-mod) 35%, var(--line)); }
+.git-marker:is(.git-marker-del-after, .git-marker-del-top)::after { top: 50%; transform: translate(3px, -50%); color: var(--git-del); border-color: color-mix(in srgb, var(--git-del) 35%, var(--line)); }
+.git-marker:hover::after { opacity: 1; transform: translateX(0); }
+.git-marker:is(.git-marker-del-after, .git-marker-del-top):hover::after { transform: translate(0, -50%); }
+.article > :has(> .git-marker-add:hover) { background: color-mix(in srgb, var(--git-add) 7%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--git-add) 7%, transparent); border-radius: 4px; }
+.article > :has(> .git-marker-mod:hover) { background: color-mix(in srgb, var(--git-mod) 7%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--git-mod) 7%, transparent); border-radius: 4px; }
 .statusbar #fileState[data-tone="alert"] { color: var(--danger); font-weight: 650; }
 .statusbar #fileState[data-tone="dirty"] { color: var(--caution-ink); font-weight: 650; }
 .statusbar .button { min-height: 24px; }
@@ -430,20 +482,17 @@ details[open] summary .chev { transform: rotate(180deg); }
 .cascade-menu .cascade-category:is(:hover, [aria-expanded="true"]) { background: var(--selected); color: var(--ink); }
 .cascade-category[aria-expanded="true"] { font-weight: 650; }
 .cascade-menu .button:focus-visible { outline-offset: -2px; }
-.cascade-settings { margin-block-start: auto; padding-block-start: 4px; }
-.cascade-settings::before { content: ""; display: block; margin: 0 3px 4px; border-top: 1px solid var(--line); }
 .cascade-actions button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cascade-actions button .icon { width: 14px; height: 14px; color: var(--accent); }
 .cascade-menu kbd { flex: 0 0 auto; border: 0; padding: 0; background: transparent; font: 12px/1.4 var(--sans); }
-.cascade-settings kbd { margin-inline-start: auto; }
 .settings-popup[open] {
-  --settings-top: clamp(16px, 12dvh, 96px);
+  --settings-top: clamp(16px, 10dvh, 88px);
   inset-block: var(--settings-top) auto;
   margin-block: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  width: min(624px, calc(100vw - 24px));
-  height: min(520px, calc(100dvh - var(--settings-top) - 12px));
+  width: min(648px, calc(100vw - 24px));
+  height: min(560px, calc(100dvh - var(--settings-top) - 12px));
   max-height: none;
   padding: 0;
   overflow: hidden;
@@ -454,11 +503,11 @@ details[open] summary .chev { transform: rotate(180deg); }
 .settings-header .icon { width: 15px; height: 15px; }
 .settings-layout { display: grid; grid-template-columns: 144px minmax(0, 1fr); min-height: 0; }
 .settings-categories { overflow: auto; padding: 12px 8px; background: var(--nav); }
-.settings-categories .button { display: flex; justify-content: flex-start; width: 100%; min-height: 34px; padding-inline: 9px; font-size: 13px; text-align: left; }
+.settings-categories .button { display: flex; align-items: center; justify-content: flex-start; width: 100%; min-height: 34px; padding: 2px 9px 0; font-size: 13px; line-height: 1; text-align: left; }
 .settings-categories .button + .button { margin-block-start: 2px; }
 .settings-categories .button:hover { background: var(--shell); color: var(--ink); }
 .settings-categories .button[aria-selected="true"] { background: var(--selected); color: var(--ink); font-weight: 650; }
-.settings-categories .icon { width: 15px; height: 15px; color: var(--muted); }
+.settings-categories .icon { width: 15px; height: 15px; color: var(--muted); transform: translateY(-1px); }
 .settings-group { min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 22px 20px; }
 .settings-group h3 { margin: 0 0 8px; font-size: 16px; font-weight: 650; }
 .setting-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 50px; padding-block: 6px; border-top: 1px solid var(--hairline); font-size: 13px; }
@@ -467,12 +516,16 @@ details[open] summary .chev { transform: rotate(180deg); }
 .setting-detail { display: block; margin-block-start: 2px; font-size: 12px; color: var(--muted); }
 .setting-options { --setting-active-bg: var(--paper); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; width: min(228px, 100%); margin-inline-start: auto; padding: 2px; border-radius: 7px; background: var(--nav); }
 :root[data-theme="dark"] .setting-options { --setting-active-bg: var(--selected); }
-.setting-options label { position: relative; min-width: 0; }
+.setting-options label { position: relative; display: flex; min-width: 0; }
 .setting-options input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.setting-options label span { display: grid; place-items: center; min-height: 28px; padding-inline: 3px; border-radius: 5px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.setting-options label span { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 28px; padding: 2px 4px 0; border-radius: 5px; color: var(--muted); font-size: 12px; line-height: 1; white-space: nowrap; transition: background .12s, color .12s; }
 .setting-options label:hover span { color: var(--ink); }
 .setting-options input:checked + span { background: var(--setting-active-bg); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font-weight: 650; }
 .setting-options input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
+.setting-options.with-icons { width: min(324px, 100%); }
+.setting-options.with-icons label span { gap: 4px; min-height: 30px; }
+.setting-options.with-icons.cols-4 label span { gap: 3px; }
+.setting-options.with-icons svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; transform: translateY(-1px); }
 .setting-row .button { min-height: 28px; font-size: 12px; }
 .settings-popup .setting-toggle { appearance: none; display: flex; align-items: center; justify-content: flex-start; flex: 0 0 40px; width: auto; height: 24px; margin: 0; padding: 3px; border: 1px solid var(--muted); border-radius: 12px; background: var(--shell); color: var(--muted); cursor: pointer; }
 .setting-toggle::before { content: ""; flex: 0 0 14px; height: 14px; border-radius: 50%; background: currentColor; }
@@ -576,10 +629,23 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.6-6 9.5-6 9.5 6 9.5 6-3.6 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.5"/></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-12-2 14"/></symbol>
-  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h14M9 4v4m6 2v4m-5 2v4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
   <symbol id="i-state" viewBox="0 0 24 24"><path d="M3 12h4l3-6 4 12 3-6h4"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3h.01"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-theme-system" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-theme-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3 12h2M19 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-theme-dark" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-width-narrow" viewBox="0 0 24 24"><path d="M8.5 7h7M8.5 12h7M8.5 17h5"/></symbol>
+  <symbol id="i-width-normal" viewBox="0 0 24 24"><path d="M6.5 7h11M6.5 12h11M6.5 17h8"/></symbol>
+  <symbol id="i-width-wide" viewBox="0 0 24 24"><path d="M4.5 7h15M4.5 12h15M4.5 17h11"/></symbol>
+  <symbol id="i-width-xwide" viewBox="0 0 24 24"><path d="M2.5 7h19M2.5 12h19M2.5 17h19"/></symbol>
+  <symbol id="i-font-small" viewBox="0 0 24 24"><path d="M9.5 16 12 9.5 14.5 16M10.4 13.8h3.2"/></symbol>
+  <symbol id="i-font-normal" viewBox="0 0 24 24"><path d="M8.5 17 12 7.5 15.5 17M9.7 14h4.6"/></symbol>
+  <symbol id="i-font-large" viewBox="0 0 24 24"><path d="M7.2 18.5 12 5.5 16.8 18.5M8.8 14.5h6.4"/></symbol>
+  <symbol id="i-lh-compact" viewBox="0 0 24 24"><path d="M5 8.5h14M5 12h14M5 15.5h14"/></symbol>
+  <symbol id="i-lh-normal" viewBox="0 0 24 24"><path d="M5 6.5h14M5 12h14M5 17.5h14"/></symbol>
+  <symbol id="i-lh-relaxed" viewBox="0 0 24 24"><path d="M5 4.5h14M5 12h14M5 19.5h14"/></symbol>
 </svg>
 <header class="windowbar" id="windowBar">
  <div class="navigation-strip">
@@ -622,6 +688,11 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     <button type="button" class="button icon-button" id="newFile" aria-label="작업 폴더에 새 문서" title="새 문서"><svg class="icon" aria-hidden="true"><use href="#i-add"/></svg></button>
   </div>
   <nav id="tree" class="tree" aria-label="작업 폴더 파일"></nav>
+  <div class="sidebar-footer">
+    <button type="button" class="button sidebar-settings" id="sidebarSettingsButton" aria-haspopup="dialog" aria-controls="settingsPanel" title="설정">
+      <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>설정</span><kbd id="sidebarSettingsShortcut" aria-hidden="true"></kbd>
+    </button>
+  </div>
   <div id="leftGrip" class="separator panel-grip left-grip" tabindex="0" role="separator" aria-label="파일 트리 너비" aria-orientation="vertical" aria-controls="sidebar" aria-valuemin="160" aria-valuemax="340"></div>
 </aside>
 <main id="layout" class="layout">
@@ -710,6 +781,9 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       <button id="previousChange" type="button" class="button icon-button" aria-label="이전 변경점" title="이전 변경점"><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
       <button id="nextChange" type="button" class="button icon-button" aria-label="다음 변경점" title="다음 변경점"><svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
     </div>
+    <div id="gitTools" class="git-tools" role="group" aria-label="Git 변경 표시">
+      <button id="btnGitDiff" type="button" class="button git-pill" aria-pressed="false" title="Git HEAD 대비 변경 표시 켜기 (우측 여백)">Git +1 ~2 -1</button>
+    </div>
   </div>
   <span id="status" role="status"></span>
   <time id="modifiedStatus" title="마지막 수정 시각" hidden></time>
@@ -722,25 +796,47 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   <div class="settings-layout">
     <div class="settings-categories" id="settingsCategories" role="tablist" aria-label="설정 카테고리" aria-orientation="vertical">
       <button type="button" class="button" id="settingsDisplayTab" role="tab" aria-controls="settingsDisplay" aria-selected="true"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg>화면</button>
+      <button type="button" class="button" id="settingsEditTab" role="tab" aria-controls="settingsEdit" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>편집</button>
       <button type="button" class="button" id="settingsFilesTab" role="tab" aria-controls="settingsFiles" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>파일 탐색</button>
     </div>
     <section id="settingsDisplay" class="settings-group" role="tabpanel" aria-labelledby="settingsDisplayTab">
       <h3>화면</h3>
       <div class="setting-row">
         <span id="settingThemeLabel">테마</span>
-        <div class="setting-options" id="settingTheme" role="radiogroup" aria-labelledby="settingThemeLabel">
-          <label><input type="radio" name="settingsTheme" value="system" aria-label="시스템 설정 따르기" checked><span>시스템</span></label>
-          <label><input type="radio" name="settingsTheme" value="light"><span>라이트</span></label>
-          <label><input type="radio" name="settingsTheme" value="dark"><span>다크</span></label>
+        <div class="setting-options with-icons" id="settingTheme" role="radiogroup" aria-labelledby="settingThemeLabel">
+          <label><input type="radio" name="settingsTheme" value="system" aria-label="시스템 설정 따르기" checked><span><svg aria-hidden="true"><use href="#i-theme-system"/></svg>시스템</span></label>
+          <label><input type="radio" name="settingsTheme" value="light"><span><svg aria-hidden="true"><use href="#i-theme-light"/></svg>라이트</span></label>
+          <label><input type="radio" name="settingsTheme" value="dark"><span><svg aria-hidden="true"><use href="#i-theme-dark"/></svg>다크</span></label>
         </div>
       </div>
       <div class="setting-row">
         <span id="settingWidthLabel">본문 폭</span>
-        <div class="setting-options" id="settingWidth" role="radiogroup" aria-labelledby="settingWidthLabel">
-          <label><input type="radio" name="settingsWidth" value="좁게"><span>좁게</span></label>
-          <label><input type="radio" name="settingsWidth" value="보통" checked><span>보통</span></label>
-          <label><input type="radio" name="settingsWidth" value="넓게"><span>넓게</span></label>
+        <div class="setting-options with-icons cols-4" id="settingWidth" role="radiogroup" aria-labelledby="settingWidthLabel">
+          <label title="640px"><input type="radio" name="settingsWidth" value="좁게"><span><svg aria-hidden="true"><use href="#i-width-narrow"/></svg>좁게</span></label>
+          <label title="780px"><input type="radio" name="settingsWidth" value="보통" checked><span><svg aria-hidden="true"><use href="#i-width-normal"/></svg>보통</span></label>
+          <label title="1080px"><input type="radio" name="settingsWidth" value="넓게"><span><svg aria-hidden="true"><use href="#i-width-wide"/></svg>넓게</span></label>
+          <label title="1360px"><input type="radio" name="settingsWidth" value="아주 넓게"><span><svg aria-hidden="true"><use href="#i-width-xwide"/></svg>아주 넓게</span></label>
         </div>
+      </div>
+      <div class="setting-row">
+        <span id="settingFontSizeLabel">본문 글자 크기</span>
+        <div class="setting-options with-icons" id="settingFontSize" role="radiogroup" aria-labelledby="settingFontSizeLabel">
+          <label><input type="radio" name="settingsFontSize" value="small"><span><svg aria-hidden="true"><use href="#i-font-small"/></svg>작게</span></label>
+          <label><input type="radio" name="settingsFontSize" value="normal" checked><span><svg aria-hidden="true"><use href="#i-font-normal"/></svg>보통</span></label>
+          <label><input type="radio" name="settingsFontSize" value="large"><span><svg aria-hidden="true"><use href="#i-font-large"/></svg>크게</span></label>
+        </div>
+      </div>
+      <div class="setting-row">
+        <span id="settingLineHeightLabel">줄 간격</span>
+        <div class="setting-options with-icons" id="settingLineHeight" role="radiogroup" aria-labelledby="settingLineHeightLabel">
+          <label><input type="radio" name="settingsLineHeight" value="compact"><span><svg aria-hidden="true"><use href="#i-lh-compact"/></svg>조밀</span></label>
+          <label><input type="radio" name="settingsLineHeight" value="normal" checked><span><svg aria-hidden="true"><use href="#i-lh-normal"/></svg>보통</span></label>
+          <label><input type="radio" name="settingsLineHeight" value="relaxed"><span><svg aria-hidden="true"><use href="#i-lh-relaxed"/></svg>여유</span></label>
+        </div>
+      </div>
+      <div class="setting-row">
+        <label for="settingAutoFoldCode">긴 코드 블록 자동 접기<span class="setting-detail">30줄을 넘는 코드 블록을 기본으로 접어 표시합니다</span></label>
+        <input type="checkbox" role="switch" class="setting-toggle" id="settingAutoFoldCode" checked>
       </div>
       <div class="setting-row">
         <label for="settingMap">미니맵 표시</label>
@@ -749,6 +845,24 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       <div class="setting-row">
         <span><span id="panelWidthSetting">패널 너비</span><output id="settingPanelWidths" class="setting-detail"></output></span>
         <button type="button" class="button outline" id="resetPanelWidths" aria-labelledby="panelWidthSetting resetPanelWidths">기본값 복원</button>
+      </div>
+    </section>
+    <section id="settingsEdit" class="settings-group" role="tabpanel" aria-labelledby="settingsEditTab" hidden>
+      <h3>편집</h3>
+      <div class="setting-row">
+        <span id="settingEditSplitLabel">편집 기본 보기</span>
+        <div class="setting-options" id="settingEditSplit" role="radiogroup" aria-labelledby="settingEditSplitLabel">
+          <label><input type="radio" name="settingsEditSplit" value="source" checked><span>원문만</span></label>
+          <label><input type="radio" name="settingsEditSplit" value="split"><span>나란히 분할</span></label>
+        </div>
+      </div>
+      <div class="setting-row">
+        <label for="settingSyncScroll">분할 편집 스크롤 연동<span class="setting-detail">원문과 미리보기 스크롤 위치를 함께 맞춥니다</span></label>
+        <input type="checkbox" role="switch" class="setting-toggle" id="settingSyncScroll" checked>
+      </div>
+      <div class="setting-row">
+        <label for="settingInlineEdit">본문 직접 편집<span class="setting-detail">읽기 화면에서 더블클릭·F2로 문단과 속성을 바로 수정합니다</span></label>
+        <input type="checkbox" role="switch" class="setting-toggle" id="settingInlineEdit" checked>
       </div>
     </section>
     <section id="settingsFiles" class="settings-group" role="tabpanel" aria-labelledby="settingsFilesTab" hidden>
@@ -970,7 +1084,9 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     navigator: { min: 80, max: 160, defaultWidth: 128 },
     split: { min: 30, max: 70, defaultWidth: 50 },
   };
-  const docWidths = { 좁게: 640, 보통: 780, 넓게: 1080 };
+  const docWidths = { 좁게: 640, 보통: 780, 넓게: 1080, '아주 넓게': 1360 };
+  const docFontSizes = { small: '15px', normal: '16px', large: '18px' };
+  const docLineHeights = { compact: '1.6', normal: '1.76', relaxed: '1.95' };
   const prefKey = 'mdv-ui-prototype-v1';
   const savedKey = 'mdv-ui-prototype-saved-v1';
   const recentsKey = 'mdv-ui-prototype-recents-v1';
@@ -1016,13 +1132,18 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     file: initialFile,
     draft: projects['payments-docs'][initialFile],
     mode: 'read',
-    editView: 'source',
+    editView: prefs.editView === 'split' ? 'split' : 'source',
     left: savedWidth('left'),
     navigator: savedWidth('navigator', prefs.navigatorWidth ?? prefs.minimapWidth),
     split: savedWidth('split'),
     leftOn: prefs.leftOn !== false,
     mapOn: !compareOutline && prefs.mapOn !== false,
     width: Object.hasOwn(docWidths, prefs.width) ? prefs.width : '보통',
+    fontSize: Object.hasOwn(docFontSizes, prefs.fontSize) ? prefs.fontSize : 'normal',
+    lineHeight: Object.hasOwn(docLineHeights, prefs.lineHeight) ? prefs.lineHeight : 'normal',
+    autoFoldCode: prefs.autoFoldCode !== false,
+    syncScroll: prefs.syncScroll !== false,
+    inlineEdit: prefs.inlineEdit !== false,
     theme: ['system', 'light', 'dark'].includes(prefs.theme) ? prefs.theme : 'system',
     showHidden: prefs.showHidden === true,
     folded: new Set(),
@@ -1092,10 +1213,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   let diagramId = 0;
 
   function storePreferences() {
-    const { left, navigator: navigatorWidth, split, leftOn, mapOn, width, theme, showHidden, recentFolders } = state;
+    const { left, navigator: navigatorWidth, split, leftOn, mapOn, width, fontSize, lineHeight, autoFoldCode, editView, syncScroll, inlineEdit, theme, showHidden, recentFolders } = state;
     // 비교 주소에서 바꾼 미니맵 표시 여부는 일반 미리보기 설정에 저장하지 않는다.
     const storedMapOn = compareOutline ? prefs.mapOn : mapOn;
-    try { localStorage.setItem(prefKey, JSON.stringify({ left, navigatorWidth, split, leftOn, mapOn: storedMapOn, width, theme, showHidden, recentFolders })); } catch {}
+    try { localStorage.setItem(prefKey, JSON.stringify({ left, navigatorWidth, split, leftOn, mapOn: storedMapOn, width, fontSize, lineHeight, autoFoldCode, editView, syncScroll, inlineEdit, theme, showHidden, recentFolders })); } catch {}
   }
 
   function element(tag, text, className) {
@@ -1439,12 +1560,52 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     if (state.demo === 'changed') {
       for (const heading of changedHeadings()) heading.classList.add('external-change');
     }
+    applyPreviewGitMarkers();
     buildHeadingControls();
     applyLayout(false);
     if (anchor) restoreReading(anchor);
     if (state.mode === 'read') refreshDocumentFind();
     renderToolbar();
     renderDiagrams();
+  }
+
+  let gitDiffEnabled = false;
+  function appendGitMarker(el, kind, label) {
+    if (!el || el.tagName === 'HR' || el.tagName === 'TABLE' || el.tagName === 'IMG') return;
+    const mark = document.createElement('span');
+    mark.className = `git-marker git-marker-${kind}`;
+    mark.setAttribute('aria-hidden', 'true');
+    mark.dataset.gitLabel = label;
+    mark.title = label;
+    el.append(mark);
+  }
+  function applyPreviewGitMarkers() {
+    article.classList.toggle('git-off', !gitDiffEnabled);
+    article.querySelectorAll('.git-marker').forEach((n) => n.remove());
+    article.querySelectorAll('.git-add, .git-mod, .git-del-after, .git-del-top')
+      .forEach((n) => n.classList.remove('git-add', 'git-mod', 'git-del-after', 'git-del-top'));
+    const btn = $('btnGitDiff');
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(gitDiffEnabled));
+      btn.title = gitDiffEnabled ? 'Git HEAD 대비 변경 표시 끄기' : 'Git HEAD 대비 변경 표시 켜기 (우측 여백)';
+    }
+    const blocks = [...article.children].filter((el) =>
+      !el.matches('.doc-path, .article-meta, .inline-toc, .doc-alert, h1') && el.tagName !== 'HR'
+    );
+    const sample = [
+      [blocks[0], 'mod', 'Git 수정됨'],
+      [blocks[2], 'add', 'Git 추가됨'],
+      [blocks[4], 'mod', 'Git 수정됨'],
+    ];
+    for (const [el, kind, label] of sample) {
+      if (!el) continue;
+      el.classList.add(`git-${kind}`);
+      appendGitMarker(el, kind, label);
+    }
+    if (blocks[3]) {
+      blocks[3].classList.add('git-del-after');
+      appendGitMarker(blocks[3], 'del-after', 'Git 2줄 삭제됨');
+    }
   }
 
   function jumpTo(heading) {
@@ -1797,28 +1958,24 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     let left = alignsRight ? box.right - node.offsetWidth : box.left;
     let top = isOutline ? outlineTop ?? box.top : box.bottom + 6;
     if (isOutline) {
+      node.style.removeProperty('left');
       node.style.removeProperty('width');
+      node.style.removeProperty('max-width');
       node.style.removeProperty('max-height');
-      const right = reading.getBoundingClientRect().right - 8;
-      const textRight = article.getBoundingClientRect().right - parseFloat(getComputedStyle(article).paddingInlineEnd);
-      const available = Math.floor(right - textRight - 8);
-      const fitsMargin = available >= 196;
-      node.toggleAttribute('data-in-margin', fitsMargin);
-      if (fitsMargin) {
-        node.style.width = Math.min(node.offsetWidth, available) + 'px';
-        left = right - node.offsetWidth;
-        if (outlineTop !== null) {
-          const pointerY = outlineTop + 12;
-          const below = innerHeight - pointerY - 16;
-          const above = pointerY - 16;
-          const placeBelow = below >= node.offsetHeight || below >= above;
-          node.style.maxHeight = Math.min(node.offsetHeight, placeBelow ? below : above) + 'px';
-          top = placeBelow ? pointerY + 8 : pointerY - 8 - node.offsetHeight;
-        }
-      } else {
-        const gap = parseFloat(getComputedStyle(node).getPropertyValue('--anchor-gap'));
-        left = box.left - node.offsetWidth - gap;
-      }
+      const gap = parseFloat(getComputedStyle(node).getPropertyValue('--anchor-gap')) || 4;
+      const bounds = reading.getBoundingClientRect();
+      const pad = 8;
+      const minLeft = Math.max(pad, bounds.left + pad);
+      const minTop = Math.max(pad, bounds.top + pad);
+      const maxBottom = Math.min(innerHeight - pad, bounds.bottom - pad);
+      const availWidth = Math.max(180, Math.floor(box.left - gap - minLeft));
+      node.style.maxWidth = Math.min(380, availWidth) + 'px';
+      const availHeight = Math.max(120, Math.floor(maxBottom - minTop));
+      if (node.offsetHeight > availHeight) node.style.maxHeight = availHeight + 'px';
+      left = box.left - node.offsetWidth - gap;
+      node.style.left = clamp(left, minLeft, Math.max(minLeft, innerWidth - node.offsetWidth - pad)) + 'px';
+      node.style.top = clamp(top, minTop, Math.max(minTop, maxBottom - node.offsetHeight)) + 'px';
+      return;
     }
     if (node === workspaceSearch) {
       left = box.left;
@@ -1963,22 +2120,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       categories.append(item);
       categoryButtons.push(item);
     }
-    const settings = element('div', undefined, 'cascade-settings');
-    settings.setAttribute('role', 'presentation');
-    const settingsItem = menuCommand(['설정', openSettings, modLabel + '+,']);
-    settingsItem.classList.add('cascade-category');
-    settingsItem.setAttribute('role', 'menuitem');
-    settingsItem.setAttribute('aria-haspopup', 'dialog');
-    settingsItem.setAttribute('aria-controls', settingsPanel.id);
-    settingsItem.setAttribute('aria-keyshortcuts', findModifier + '+,');
-    settingsItem.tabIndex = -1;
-    settingsItem.prepend(icon('settings'));
-    settings.append(settingsItem);
-    categories.append(settings);
-    const options = [...categoryButtons, settingsItem];
+    const options = [...categoryButtons];
     categories.addEventListener('keydown', (event) => {
       const target = menuIndex(event.key, options);
-      if (target === undefined && (event.key !== 'ArrowRight' || document.activeElement === settingsItem)) return;
+      if (target === undefined && event.key !== 'ArrowRight') return;
       event.preventDefault();
       event.stopPropagation();
       if (event.key === 'ArrowRight') commands()[0]?.focus();
@@ -2202,14 +2347,36 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       strip.classList.remove('reordering');
       if (strip.hasPointerCapture(id)) strip.releasePointerCapture(id);
     }
-    strip.addEventListener('mousedown', (event) => {
-      if (event.button === 1 && event.target.closest('.doc-tab')) event.preventDefault();
-    });
-    strip.addEventListener('auxclick', (event) => {
-      const tab = tabAt(event.target.closest('.doc-tab'));
-      if (event.button !== 1 || !tab || document.querySelector('dialog[open]')) return;
+    let middleTabId = null;
+    let middleHandled = false;
+    function finishMiddleClose(event) {
+      const node = event.target.closest('.doc-tab');
+      const id = node?.dataset.tabId ?? null;
+      const expected = middleTabId;
+      middleTabId = null;
+      if (event.button !== 1 || !node || document.querySelector('dialog[open]')) return;
+      if (expected !== null && expected !== id) return;
+      const tab = tabAt(node);
+      if (!tab) return;
       event.preventDefault();
       void closeTab(tab, null, true);
+    }
+    strip.addEventListener('mousedown', (event) => {
+      if (event.button !== 1) return;
+      const node = event.target.closest('.doc-tab');
+      middleTabId = node?.dataset.tabId ?? null;
+      middleHandled = false;
+      if (node) event.preventDefault();
+    });
+    strip.addEventListener('mouseup', (event) => {
+      if (event.button !== 1 || middleTabId === null) return;
+      middleHandled = true;
+      setTimeout(() => { middleHandled = false; }, 0);
+      finishMiddleClose(event);
+    });
+    strip.addEventListener('auxclick', (event) => {
+      if (event.button !== 1 || middleHandled) return;
+      finishMiddleClose(event);
     });
     strip.addEventListener('pointerdown', (event) => {
       if (event.button !== 0 || drag) return;
@@ -2552,7 +2719,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     if (!state.file || mode === state.mode) return;
     const anchor = readingAnchor();
     state.mode = mode;
-    if (mode === 'edit') state.editView = 'source';
     applyLayout();
     restoreReading(anchor);
     refreshDocumentFind();
@@ -2571,7 +2737,13 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     closeWorkspaceSearch();
     $('settingTheme').querySelector(`[value="${state.theme}"]`).checked = true;
     $('settingWidth').querySelector(`[value="${state.width}"]`).checked = true;
+    $('settingFontSize').querySelector(`[value="${state.fontSize}"]`).checked = true;
+    $('settingLineHeight').querySelector(`[value="${state.lineHeight}"]`).checked = true;
+    $('settingAutoFoldCode').checked = state.autoFoldCode;
     $('settingMap').checked = state.mapOn;
+    $('settingEditSplit').querySelector(`[value="${state.editView}"]`).checked = true;
+    $('settingSyncScroll').checked = state.syncScroll;
+    $('settingInlineEdit').checked = state.inlineEdit;
     $('settingHiddenFolders').checked = state.showHidden;
     showPanelWidths();
     settingsPanel.showModal();
@@ -2665,6 +2837,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     $('editor').hidden = !editing;
     reading.hidden = $('readingPane').hidden = editing && !split;
     article.style.setProperty('--doc-width', docWidths[state.width] + 'px');
+    article.style.setProperty('--doc-fs', docFontSizes[state.fontSize]);
+    article.style.setProperty('--doc-lh', docLineHeights[state.lineHeight]);
     if (inlineToc) inlineToc.hidden = Boolean(outlineWidth || navigator) || currentHeadings.length <= 1;
     if (outlineWidth && !sourceOnly) {
       const title = currentHeadings[0];
@@ -3253,6 +3427,9 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   workspaceSearchButton.setAttribute('aria-keyshortcuts', [findModifier + '+K', findModifier + '+O', findModifier + '+Shift+F'].join(' '));
   $('workspaceSearchShortcut').textContent = modLabel + '+K';
   workspaceSearchButton.title = workspaceSearchButton.getAttribute('aria-label') + ' (' + modLabel + '+K)';
+  $('sidebarSettingsShortcut').textContent = modLabel + '+,';
+  $('sidebarSettingsButton').title = '설정 (' + modLabel + '+,)';
+  $('sidebarSettingsButton').addEventListener('click', openSettings);
   $('openTabsButton').addEventListener('click', showOpenTabs);
   workspaceSearchButton.addEventListener('click', () => {
     if (workspaceSearch.hidden) openWorkspaceSearch();
@@ -3368,6 +3545,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   });
   $('previousChange').addEventListener('click', () => stepChange(-1));
   $('nextChange').addEventListener('click', () => stepChange(1));
+  $('btnGitDiff').addEventListener('click', () => {
+    gitDiffEnabled = !gitDiffEnabled;
+    applyPreviewGitMarkers();
+  });
   $('folderMenu').addEventListener('click', showFolderMenu);
   $('appMenuButton').addEventListener('click', showAppMenu);
   $('settingsClose').addEventListener('click', () => settingsPanel.close());
@@ -3396,10 +3577,37 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     storePreferences();
     applyLayout();
   });
+  $('settingFontSize').addEventListener('change', (event) => {
+    state.fontSize = event.target.value;
+    storePreferences();
+    applyLayout();
+  });
+  $('settingLineHeight').addEventListener('change', (event) => {
+    state.lineHeight = event.target.value;
+    storePreferences();
+    applyLayout();
+  });
+  $('settingAutoFoldCode').addEventListener('change', (event) => {
+    state.autoFoldCode = event.currentTarget.checked;
+    storePreferences();
+  });
   $('settingMap').addEventListener('change', (event) => {
     state.mapOn = event.currentTarget.checked;
     storePreferences();
     applyLayout();
+  });
+  $('settingEditSplit').addEventListener('change', (event) => {
+    state.editView = event.target.value;
+    storePreferences();
+    applyLayout();
+  });
+  $('settingSyncScroll').addEventListener('change', (event) => {
+    state.syncScroll = event.currentTarget.checked;
+    storePreferences();
+  });
+  $('settingInlineEdit').addEventListener('change', (event) => {
+    state.inlineEdit = event.currentTarget.checked;
+    storePreferences();
   });
   $('settingHiddenFolders').addEventListener('change', (event) => {
     state.showHidden = event.currentTarget.checked;

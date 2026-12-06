@@ -38,6 +38,8 @@ function shortcutLabel(key) {
 }
 function applyTooltips() {
   $('#workspaceSearchShortcut').textContent = shortcutLabel('K');
+  const settingsShortcut = $('#sidebarSettingsShortcut');
+  if (settingsShortcut) settingsShortcut.textContent = shortcutLabel(',');
   for (const el of document.querySelectorAll('[data-shortcut]')) {
     el.dataset.baseTitle ??= el.title;
     el.title = `${el.dataset.baseTitle} (${shortcutLabel(el.dataset.shortcut)})`;
@@ -115,9 +117,9 @@ function toggleSidebar() {
   setSidebarHidden(hidden, true);
 }
 
-/* 본문 폭 3단계: 좁게(640px) · 보통(780px) · 넓게(1080px). 화면·인쇄 같은 규칙, 기기별 저장 (SPEC §6.5, §10 P3a+ ⑥) */
-const DOC_WIDTHS = ['narrow', 'normal', 'wide'];
-const DOC_WIDTH_LABEL = { narrow: '본문 폭: 좁게 (640px)', normal: '본문 폭: 보통 (780px)', wide: '본문 폭: 넓게 (1080px)' };
+/* 본문 폭 4단계: 좁게(640px) · 보통(780px) · 넓게(1080px) · 아주 넓게(1360px). 화면·인쇄 같은 규칙, 기기별 저장 (SPEC §6.5, §10 P3a+ ⑥) */
+const DOC_WIDTHS = ['narrow', 'normal', 'wide', 'xwide'];
+const DOC_WIDTH_LABEL = { narrow: '본문 폭: 좁게 (640px)', normal: '본문 폭: 보통 (780px)', wide: '본문 폭: 넓게 (1080px)', xwide: '본문 폭: 아주 넓게 (1360px)' };
 function applyDocWidth(w, persist = true) {
   const next = DOC_WIDTHS.includes(w) ? w : 'normal';
   document.documentElement.dataset.docWidth = next;
@@ -125,10 +127,31 @@ function applyDocWidth(w, persist = true) {
     try { localStorage.setItem('mdv.docWidth', next); } catch {}
     if (typeof P4 !== 'undefined') P4.saveSession({ docWidth: next });
   }
+  if (typeof Enhance !== 'undefined') Enhance.refreshNavigation();
 }
 function cycleDocWidth() {
   const cur = document.documentElement.dataset.docWidth || 'normal';
   applyDocWidth(DOC_WIDTHS[(DOC_WIDTHS.indexOf(cur) + 1) % DOC_WIDTHS.length]);
+}
+const DOC_FONT_SIZES = ['small', 'normal', 'large'];
+function applyDocFontSize(v, persist = true) {
+  const next = DOC_FONT_SIZES.includes(v) ? v : 'normal';
+  document.documentElement.dataset.docFontSize = next;
+  if (persist) {
+    try { localStorage.setItem('mdv.docFontSize', next); } catch {}
+    if (typeof P4 !== 'undefined') P4.saveSession({ docFontSize: next });
+  }
+  if (typeof Enhance !== 'undefined') Enhance.refreshNavigation();
+}
+const DOC_LINE_HEIGHTS = ['compact', 'normal', 'relaxed'];
+function applyDocLineHeight(v, persist = true) {
+  const next = DOC_LINE_HEIGHTS.includes(v) ? v : 'normal';
+  document.documentElement.dataset.docLineHeight = next;
+  if (persist) {
+    try { localStorage.setItem('mdv.docLineHeight', next); } catch {}
+    if (typeof P4 !== 'undefined') P4.saveSession({ docLineHeight: next });
+  }
+  if (typeof Enhance !== 'undefined') Enhance.refreshNavigation();
 }
 
 /* 인쇄: WKWebView는 window.print()를 무시하므로 네이티브 명령 사용. 인쇄 전 다이어그램 줌 리셋 (SPEC §4.4) */
@@ -179,7 +202,13 @@ function openSettings() {
   closePopupMenu(true);
   panel.querySelector(`[name="settingsTheme"][value="${document.documentElement.dataset.theme || 'system'}"]`).checked = true;
   panel.querySelector(`[name="settingsWidth"][value="${document.documentElement.dataset.docWidth || 'normal'}"]`).checked = true;
+  panel.querySelector(`[name="settingsFontSize"][value="${document.documentElement.dataset.docFontSize || 'normal'}"]`).checked = true;
+  panel.querySelector(`[name="settingsLineHeight"][value="${document.documentElement.dataset.docLineHeight || 'normal'}"]`).checked = true;
+  $('#settingAutoFoldCode').checked = Enhance.isAutoFoldCode();
   $('#settingMap').checked = Enhance.isMinimapEnabled();
+  panel.querySelector(`[name="settingsEditSplit"][value="${Editing.isSplitRequested() ? 'split' : 'source'}"]`).checked = true;
+  $('#settingSyncScroll').checked = Editing.isSync();
+  $('#settingInlineEdit').checked = Editing.isInlineEditEnabled();
   $('#settingHiddenFolders').checked = DocTree.isShowHidden();
   updateSettingWidths();
   panel.showModal();
@@ -213,6 +242,7 @@ function initSettings() {
     selectCategory(tabs[next]);
   };
   $('#settingsClose').onclick = () => panel.close();
+  $('#btnSidebarSettings').onclick = openSettings;
   let backdropPressed = false;
   panel.onpointerdown = (event) => { backdropPressed = event.target === panel; };
   panel.onclick = (event) => {
@@ -221,7 +251,16 @@ function initSettings() {
   };
   $('#settingTheme').onchange = (event) => applyTheme(event.target.value);
   $('#settingWidth').onchange = (event) => applyDocWidth(event.target.value);
+  $('#settingFontSize').onchange = (event) => applyDocFontSize(event.target.value);
+  $('#settingLineHeight').onchange = (event) => applyDocLineHeight(event.target.value);
+  $('#settingAutoFoldCode').onchange = (event) => Enhance.setAutoFoldCode(event.target.checked);
   $('#settingMap').onchange = (event) => Enhance.setMinimapEnabled(event.target.checked);
+  $('#settingEditSplit').onchange = (event) => Editing.setSplitRequested(event.target.value === 'split');
+  $('#settingSyncScroll').onchange = (event) => Editing.setSync(event.target.checked);
+  $('#settingInlineEdit').onchange = (event) => {
+    Editing.setInlineEditEnabled(event.target.checked);
+    refreshDocMeta();
+  };
   $('#settingHiddenFolders').onchange = (event) => DocTree.setShowHidden(event.target.checked);
   $('#resetPanelWidths').onclick = () => {
     $('#layout').style.setProperty('--side-w', '264px');
@@ -466,21 +505,6 @@ function renderAppMenu() {
     category.onclick = () => { select(); menuItems(actions)[0]?.focus(); };
     categories.appendChild(category);
   }
-
-  const settings = document.createElement('button');
-  settings.type = 'button';
-  settings.className = 'app-menu-item menu-settings';
-  settings.setAttribute('role', 'menuitem');
-  settings.setAttribute('aria-haspopup', 'dialog');
-  settings.setAttribute('aria-controls', 'settingsPanel');
-  settings.tabIndex = -1;
-  settings.append(menuIcon('settings'), '설정');
-  const shortcut = document.createElement('kbd');
-  shortcut.className = 'app-menu-kbd';
-  shortcut.textContent = shortcutLabel(',');
-  settings.append(shortcut);
-  settings.onclick = openSettings;
-  categories.append(settings);
 }
 function toggleAppMenu(last = false) {
   const menu = $('#appMenu');
@@ -749,6 +773,28 @@ function renderBanners(remoteCount = lastRemoteBlockedCount) {
   if (remoteCount > 0) banners.appendChild(remoteBanner(remoteCount));
 }
 
+function refreshDocMeta(preserveOpen = true) {
+  const d = state.doc;
+  const meta = $('#docMeta');
+  if (!d || !meta) return;
+  const propertyEdits = Editing.isInlineEditEnabled() && !d.textInfo?.readOnly && !state.missing ? {text:d.previewText ?? d.text,
+    apply:(key, index, expected, next) => Editing.editProperty(d, key, index, expected, next)} : null;
+  const metadata = Viewer.frontmatterNode(d.frontmatter, propertyEdits);
+  const propertyFocus = meta.contains(document.activeElement) ? document.activeElement.dataset.propertySlot : null;
+  const previous = meta.querySelector('details');
+  if (metadata && previous && preserveOpen && !d.frontmatter?.error) metadata.open = previous.open;
+  metadata?.addEventListener('toggle', () => {
+    Enhance.refreshNavigation();
+    Editing.refreshFind('preview');
+  });
+  meta.replaceChildren(...[metadata].filter(Boolean));
+  meta.hidden = !metadata;
+  if (propertyFocus) {
+    [...meta.querySelectorAll('[data-property-slot]')].find(button => button.dataset.propertySlot === propertyFocus)
+      ?.focus({preventScroll:true});
+  }
+}
+
 function renderDoc(anchorInfo, opts = {}) {
   const d = state.doc;
   Editing.closeInline(false);
@@ -761,24 +807,8 @@ function renderDoc(anchorInfo, opts = {}) {
   renderBanners(remote);
 
   const body = $('#docBody');
-  const meta = $('#docMeta');
   const toc = $('#docToc');
-  const propertyEdits = !d.textInfo?.readOnly && !state.missing ? {text:d.previewText ?? d.text,
-    apply:(key, index, expected, next) => Editing.editProperty(d, key, index, expected, next)} : null;
-  const metadata = Viewer.frontmatterNode(d.frontmatter, propertyEdits);
-  const propertyFocus = meta.contains(document.activeElement) ? document.activeElement.dataset.propertySlot : null;
-  const previous = meta.querySelector('details');
-  if (metadata && previous && anchorInfo && !d.frontmatter.error) metadata.open = previous.open;
-  metadata?.addEventListener('toggle', () => {
-    Enhance.refreshNavigation();
-    Editing.refreshFind('preview');
-  });
-  meta.replaceChildren(...[metadata].filter(Boolean));
-  meta.hidden = !metadata;
-  if (propertyFocus) {
-    [...meta.querySelectorAll('[data-property-slot]')].find(button => button.dataset.propertySlot === propertyFocus)
-      ?.focus({preventScroll:true});
-  }
+  refreshDocMeta(!!anchorInfo);
   printDisclosure = null;
   if (typeof Diagram !== 'undefined') Diagram.cleanup();
   body.replaceChildren(tpl.content);
@@ -1118,7 +1148,13 @@ function errText(err) { return err && err.message ? err.message : String(err); }
   applyTheme(THEMES.includes(savedTheme) ? savedTheme : 'system');
   let savedWidth = 'normal';
   try { savedWidth = localStorage.getItem('mdv.docWidth') || 'normal'; } catch {}
-  applyDocWidth(DOC_WIDTHS.includes(savedWidth) ? savedWidth : 'normal');
+  applyDocWidth(DOC_WIDTHS.includes(savedWidth) ? savedWidth : 'normal', false);
+  let savedFontSize = 'normal';
+  try { savedFontSize = localStorage.getItem('mdv.docFontSize') || 'normal'; } catch {}
+  applyDocFontSize(DOC_FONT_SIZES.includes(savedFontSize) ? savedFontSize : 'normal', false);
+  let savedLineHeight = 'normal';
+  try { savedLineHeight = localStorage.getItem('mdv.docLineHeight') || 'normal'; } catch {}
+  applyDocLineHeight(DOC_LINE_HEIGHTS.includes(savedLineHeight) ? savedLineHeight : 'normal', false);
   Tabs.init();
   await Editing.init();
   if (typeof Enhance !== 'undefined') Enhance.init();

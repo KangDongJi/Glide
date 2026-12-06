@@ -40,10 +40,10 @@
 .doc-tab:has([aria-selected="true"]){background:var(--tab-selected)}
 /* 탭이 하나뿐이면 비교할 대상이 없으므로 선택 음영을 빼고 굵은 이름만 둔다 (SPEC §14.5). */
 .doc-tab:only-child:has([aria-selected="true"]):not(:hover,:focus-within){background:transparent}
-.tab-label{display:flex;align-items:center;gap:6px;align-self:stretch;min-width:0;flex:1;padding:0 3px 0 10px;border:0;border-radius:5px;background:transparent;text-align:left;font-size:var(--fs-md);color:var(--tab-muted)}
+.tab-label{display:flex;align-items:center;gap:6px;align-self:stretch;min-width:0;flex:1;padding:0 3px 0 10px;border:0;border-radius:5px;background:transparent;text-align:left;font-size:var(--fs-md);line-height:1.2;color:var(--tab-muted)}
 .tab-label:hover:not(:disabled){background:transparent;color:var(--tab-text)}
 .doc-tab:is(:hover,:focus-within) .tab-label{color:var(--tab-text)}
-.tab-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tab-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transform:translateY(1px)}
 .tab-label[aria-selected="true"]{color:var(--tab-text);font-weight:650}
 .tab-label.missing .tab-title{text-decoration:line-through}
 .tab-label:focus-visible{outline:2px solid var(--tab-accent);outline-offset:-3px}

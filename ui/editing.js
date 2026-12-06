@@ -1,7 +1,11 @@
 // 문서 세션별 편집, 미리보기, 저장과 전환 확인 (SPEC §2.7, §3.3, §6).
 'use strict';
 const Editing = (() => {
-  let mounted = false, visible = false, sync = true, scrollOwner = null;
+  let defaultSync = true;
+  try { defaultSync = localStorage.getItem('mdv.syncScroll') !== 'off'; } catch {}
+  let inlineEditEnabled = true;
+  try { inlineEditEnabled = localStorage.getItem('mdv.inlineEdit') !== 'off'; } catch {}
+  let mounted = false, visible = false, sync = defaultSync, scrollOwner = null;
   let inline = null, inlineRequest = 0;
   let previewTimer, structureTimer, navigating = Promise.resolve(), modalQueue = Promise.resolve();
   const live = () => typeof LivePreview !== 'undefined' && LivePreview.enabled();
@@ -70,7 +74,7 @@ const Editing = (() => {
     const defaultMode = (live() && !state.selftest) || (!restore && inheritMode);
     visible = !!d && !d.textInfo.readOnly && (!live() || !d.missing) &&
       (restore ? d.editVisible ?? defaultMode : defaultMode);
-    sync = d?.scrollSync ?? true;
+    sync = d?.scrollSync ?? defaultSync;
     $('#btnSync').setAttribute('aria-pressed', String(sync));
     if (visible) syncMode(d, true).catch(e => { if (state.doc === d) setStatus(errText(e)); });
     display();
@@ -208,6 +212,35 @@ const Editing = (() => {
     return exclusive(toggle).then(() => { if (visible) Editor.focus(); });
   }
   let splitRequested = false;
+  try { splitRequested = localStorage.getItem('mdv.editSplit') === 'split'; } catch {}
+  function setSplitRequested(on, persist = true) {
+    splitRequested = !!on;
+    if (persist) {
+      try { localStorage.setItem('mdv.editSplit', splitRequested ? 'split' : 'source'); } catch {}
+      if (typeof P4 !== 'undefined') P4.saveSession({ editSplit: splitRequested });
+    }
+    syncSplit();
+  }
+  function setSync(on, persist = true) {
+    defaultSync = sync = !!on;
+    if (state.doc) state.doc.scrollSync = sync;
+    $('#btnSync')?.setAttribute('aria-pressed', String(sync));
+    if (persist) {
+      try { localStorage.setItem('mdv.syncScroll', sync ? 'on' : 'off'); } catch {}
+      if (typeof P4 !== 'undefined') P4.saveSession({ syncScroll: sync });
+    }
+  }
+  function setInlineEditEnabled(on, persist = true) {
+    inlineEditEnabled = !!on;
+    if (persist) {
+      try { localStorage.setItem('mdv.inlineEdit', inlineEditEnabled ? 'on' : 'off'); } catch {}
+      if (typeof P4 !== 'undefined') P4.saveSession({ inlineEdit: inlineEditEnabled });
+    }
+    if (!inlineEditEnabled) {
+      StructuredEdit.cancel();
+      if (inline) closeInline(true);
+    }
+  }
   function syncSplit() {
     const layout = $('#layout');
     const dockedWidth = layout.classList.contains('compact-side') ? 0 : $('#sidebar').offsetWidth;
@@ -226,9 +259,8 @@ const Editing = (() => {
     if (!visible) {
       await changeMode();
       if (!visible) return;
-      splitRequested = true;
-    } else splitRequested = !splitRequested;
-    syncSplit();
+      setSplitRequested(true, true);
+    } else setSplitRequested(!splitRequested, true);
   }
 
   // 블록 편집을 마치고 원래 블록을 다시 보이며, 바뀐 내용은 Rust 렌더링으로 갱신한다(§3.3).
@@ -382,7 +414,7 @@ const Editing = (() => {
   }
 
   function editViewerDblclick(e) {
-    if (visible || inline || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
+    if (!inlineEditEnabled || visible || inline || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
         e.target.closest('a,button,input,textarea,select,summary,.sec-tools,.blk-actions,.table-bar,.structured-value-input')) return;
     const block = e.target.closest('#docBody > [data-sourcepos]');
     if (!block) return;
@@ -422,7 +454,7 @@ const Editing = (() => {
   }
 
   async function editProperty(d, key, index, expected, next) {
-    if (d !== state.doc || d.textInfo.readOnly || state.missing) return false;
+    if (!inlineEditEnabled || d !== state.doc || d.textInfo.readOnly || state.missing) return false;
     closeInline(false);
     if (d.taskToggle) await d.taskToggle;
     await Editor.load();
@@ -869,7 +901,7 @@ const Editing = (() => {
     $('#content').addEventListener('keydown', e => {
       if (e.isComposing || e.keyCode === 229 || modalOpen()) return;
       if (inline?.host.contains(e.target)) blockKey(e);
-      else if (!live() && !visible && !inline && e.key === 'F2' && e.target === $('#content')) {
+      else if (inlineEditEnabled && !live() && !visible && !inline && e.key === 'F2' && e.target === $('#content')) {
         e.preventDefault();
         void openInline(Viewer.blockAtOrAfter(Viewer.captureAnchor()?.line || 1));
       }
@@ -1140,5 +1172,5 @@ const Editing = (() => {
     $('#findClear').onclick = () => { input.value = ''; search(); input.focus(); };
     $('#findClose').onclick = () => closeFind();
   }
-  return {init,adopt,refresh,toggle,changeMode,toggleSplit,isSplitRequested:()=>splitRequested,save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,ensurePreview,closeInline,editProperty,updateModeButtons,syncAvailability,viewAnchor,isEditing:()=>visible || !!inline,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>{sync=!sync;$('#btnSync').setAttribute('aria-pressed',String(sync));},isSync:()=>sync};
+  return {init,adopt,refresh,toggle,changeMode,toggleSplit,setSplitRequested,isSplitRequested:()=>splitRequested,save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,ensurePreview,closeInline,editProperty,updateModeButtons,syncAvailability,viewAnchor,isEditing:()=>visible || !!inline,isInlineEditEnabled:()=>inlineEditEnabled,setInlineEditEnabled,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>setSync(!sync,true),setSync,isSync:()=>sync};
 })();

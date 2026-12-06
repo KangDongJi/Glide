@@ -16,6 +16,8 @@ const Enhance = (() => {
   // 미니맵 노출 여부는 보기 메뉴에서 전환한다 (SPEC §3.3).
   let minimapEnabled = true;
   try { minimapEnabled = localStorage.getItem('mdv.minimap') !== 'off'; } catch {}
+  let autoFoldCode = true;
+  try { autoFoldCode = localStorage.getItem('mdv.autoFoldCode') !== 'off'; } catch {}
   let rightWidth = 128;
   let mapScale = MINIMAP_SCALE;
   let mapInset = 0;
@@ -164,15 +166,17 @@ const Enhance = (() => {
       let foldBtn = null;
       let expandFooter = null;
       if (lineCount > FOLD_THRESHOLD) {
-        card.classList.add('is-folded');
-        const toggleFold = () => {
-          const folded = card.classList.toggle('is-folded');
+        const setFolded = (folded) => {
+          card.classList.toggle('is-folded', folded);
           foldBtn.textContent = folded ? `펼치기 (${lineCount}줄)` : '접기';
           if (expandFooter) expandFooter.hidden = !folded;
         };
-        foldBtn = makeBtn(`펼치기 (${lineCount}줄)`, '긴 코드 블록 접기/펼치기', toggleFold);
+        const toggleFold = () => setFolded(!card.classList.contains('is-folded'));
+        foldBtn = makeBtn(autoFoldCode ? `펼치기 (${lineCount}줄)` : '접기', '긴 코드 블록 접기/펼치기', toggleFold);
         actions.appendChild(foldBtn);
         expandFooter = makeBtn(`나머지 ${lineCount - FOLD_THRESHOLD}줄 더 보기`, '전체 코드 펼치기', toggleFold, 'code-more');
+        card._setFolded = setFolded;
+        setFolded(autoFoldCode);
       }
 
       const copyBtn = makeBtn('복사', '코드 원문 복사', () => copyText(raw, '코드를 복사했습니다'));
@@ -873,30 +877,24 @@ const Enhance = (() => {
     const popup = $('#tocPane');
     if (popup.hidden) return;
     const anchor = $('#btnOutline').getBoundingClientRect();
-    const doc = $('#doc');
-    const textRight = doc.getBoundingClientRect().right - parseFloat(getComputedStyle(doc).paddingInlineEnd);
-    const content = $('#content');
-    const readingRight = isRightVisible() ? $('#rightPanel').getBoundingClientRect().right
-      : content.getBoundingClientRect().left + content.clientWidth;
-    const right = readingRight - 8;
-    const margin = Math.floor(right - textRight - 8);
-    const inMargin = margin >= 196;
-    popup.toggleAttribute('data-in-margin', inMargin);
+    const bounds = $('#content').getBoundingClientRect();
+    popup.style.removeProperty('left');
     popup.style.removeProperty('width');
+    popup.style.removeProperty('max-width');
     popup.style.removeProperty('max-height');
-    if (inMargin) popup.style.width = `${Math.min(popup.offsetWidth, margin)}px`;
-    const gap = parseFloat(getComputedStyle(popup).getPropertyValue('--outline-gap'));
-    const left = inMargin ? right - popup.offsetWidth : anchor.left - popup.offsetWidth - gap;
-    let top = outlinePointerY === null ? anchor.top : outlinePointerY - 12;
-    if (inMargin && outlinePointerY !== null) {
-      const below = innerHeight - outlinePointerY - 16;
-      const above = outlinePointerY - 16;
-      const placeBelow = below >= popup.offsetHeight || below >= above;
-      popup.style.maxHeight = `${Math.min(popup.offsetHeight, placeBelow ? below : above)}px`;
-      top = placeBelow ? outlinePointerY + 8 : outlinePointerY - 8 - popup.offsetHeight;
-    }
-    popup.style.left = `${Math.max(8, Math.min(left, innerWidth - popup.offsetWidth - 8))}px`;
-    popup.style.top = `${Math.max(8, Math.min(top, innerHeight - popup.offsetHeight - 8))}px`;
+    const gap = parseFloat(getComputedStyle(popup).getPropertyValue('--outline-gap')) || 4;
+    const pad = 8;
+    const minLeft = Math.max(pad, bounds.left + pad);
+    const minTop = Math.max(pad, bounds.top + pad);
+    const maxBottom = Math.min(innerHeight - pad, bounds.bottom - pad);
+    const availWidth = Math.max(180, Math.floor(anchor.left - gap - minLeft));
+    popup.style.maxWidth = `${Math.min(380, availWidth)}px`;
+    const availHeight = Math.max(120, Math.floor(maxBottom - minTop));
+    if (popup.offsetHeight > availHeight) popup.style.maxHeight = `${availHeight}px`;
+    const left = anchor.left - popup.offsetWidth - gap;
+    const top = outlinePointerY === null ? anchor.top : outlinePointerY - 12;
+    popup.style.left = `${Math.max(minLeft, Math.min(left, innerWidth - popup.offsetWidth - pad))}px`;
+    popup.style.top = `${Math.max(minTop, Math.min(top, Math.max(minTop, maxBottom - popup.offsetHeight)))}px`;
   }
 
   function openOutline(focus = false, pointerY = null) {
@@ -1444,9 +1442,27 @@ const Enhance = (() => {
     syncRightPanel();
   }
 
+  function isAutoFoldCode() { return autoFoldCode; }
+  function setAutoFoldCode(on, persist = true) {
+    autoFoldCode = !!on;
+    if (persist) {
+      try { localStorage.setItem('mdv.autoFoldCode', autoFoldCode ? 'on' : 'off'); } catch {}
+      if (typeof P4 !== 'undefined') P4.saveSession({ autoFoldCode });
+    }
+    const body = document.getElementById('docBody');
+    if (body) {
+      for (const card of body.querySelectorAll('.code-card')) {
+        if (typeof card._setFolded === 'function') card._setFolded(autoFoldCode);
+      }
+      scheduleRightRefresh();
+    }
+  }
+
   return {
     isMinimapEnabled,
     setMinimapEnabled,
+    isAutoFoldCode,
+    setAutoFoldCode,
     init,
     apply,
     clear,
