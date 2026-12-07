@@ -65,19 +65,19 @@ P04 ⑪-b는 캐시 30/30 적중, JS 수신부터 UI 반영까지 `domMs < 500`,
 
 디버그 앱을 `MDV_SELFTEST=<보고서 JSON 경로>`로 실행하면 [UI의 SelfTest](../ui/app-selftest.js)가 결과를 기록한다. `debug_report`는 릴리스 빌드에서 파일을 쓰지 않는다. 시험용 세션과 복구 사본이 필요하면 `MDV_SELFTEST_DATA`에 별도 임시 디렉터리를 지정하고, 시험용 문서를 사용한다.
 
-macOS에서 P01 셸을 확인하는 예시다.
+macOS에서 디버그 앱 자체 보고서를 직접 남기는 예시다.
 
 ```sh
 open -n --env MDV_SELFTEST="$TMPDIR/glide-shell.json" \
   -a src-tauri/target/debug/bundle/macos/Glide.app \
-  fixtures/p1a/workspace/security.md
+  devtools/preview/workspace/docs/preview-cases.md
 ```
 
 Windows PowerShell에서는 새 시험 셸에서 실행한 뒤 임시 보고서를 확인한다.
 
 ```powershell
 $env:MDV_SELFTEST = Join-Path $env:TEMP ('glide-shell-' + $PID + '.json')
-& .\src-tauri\target\debug\md-viewer.exe (Resolve-Path fixtures/p1a/workspace/security.md).Path
+& .\src-tauri\target\debug\md-viewer.exe (Resolve-Path devtools/preview/workspace/docs/preview-cases.md).Path
 ```
 
 ## 수동 수용 시험
@@ -88,12 +88,12 @@ $env:MDV_SELFTEST = Join-Path $env:TEMP ('glide-shell-' + $PID + '.json')
 
 1. **변경 묶음.** 시험 문서를 읽기 화면에 열어 둔다. 외부에서 1초 간격으로 번호가 붙은 줄을 2분간 추가하고 7초 이상 기다리는 동작을 세 번 반복한다. 앱 메뉴 **보기 → 변경 기록**에서 `외부` 항목이 세 개이고 각각 해당 묶음의 마지막 줄을 포함하는지 확인한다. 새로 연 문서에서 5초 간격의 외부 저장도 한 항목에 쌓이는지 확인한다.
 2. **비교와 복원.** 변경 기록 두 항목을 선택해 Diff의 추가·삭제 줄과 각 시점의 원문을 비교한다. 한 항목만 선택해 **이 시점으로 되돌리기**를 누른다. 저장하기 전 디스크 파일은 그대로이고 편집기에만 선택본이 보이는지, `Cmd/Ctrl+Z` 한 번으로 직전 편집본이 돌아오는지 확인한다.
-3. **읽기 체크박스.** [체크박스가 있는 시험 문서](../fixtures/p1a/workspace/security.md)의 복사본을 읽기 모드로 연다. 마우스로 선택한 뒤 `Tab`과 `Space`로 다른 항목을 토글한다. 토글할 때마다 저장 전후 바이트를 비교해 대괄호 안 공백 또는 `x` 한 바이트만 달라졌는지 확인한다. UTF-8·BOM·CRLF·CP949 복사본에서도 반복한다. 토글 직후 편집 모드에 들어가 상태가 유지되는지, 연속 토글에서 **작성 중**이 켜지지 않는지 확인한다. 읽기 전용·혼합 개행·외부 작성 중 문서의 토글은 비활성 상태여야 한다.
+3. **읽기 체크박스.** [종합 검증 샘플](../devtools/preview/workspace/docs/preview-cases.md)의 복사본을 읽기 모드로 연다. 마우스로 선택한 뒤 `Tab`과 `Space`로 다른 항목을 토글한다. 토글할 때마다 저장 전후 바이트를 비교해 대괄호 안 공백 또는 `x` 한 바이트만 달라졌는지 확인한다. UTF-8·BOM·CRLF·CP949 복사본에서도 반복한다. 토글 직후 편집 모드에 들어가 상태가 유지되는지, 연속 토글에서 **작성 중**이 켜지지 않는지 확인한다. 읽기 전용·혼합 개행·외부 작성 중 문서의 토글은 비활성 상태여야 한다.
 4. **외부 편집기.** 한글과 공백이 포함된 경로의 문서를 열고 앱 메뉴 **파일 → 외부 편집기 선택**에서 VS Code 또는 Cursor를 고른다. 읽기 화면을 특정 문단에 맞추고 `Cmd/Ctrl+Shift+E`로 그 문단의 시작 줄을 연다. 편집 모드에서는 커서 줄이 열리는지, 미저장 변경이 있을 때 **저장 후 열기 / 그냥 열기 / 취소**가 각각 동작하는지 확인한다. macOS에서는 파일명에 콜론을 넣은 복사본도 확인하고, Zed는 설치된 환경에서 결과를 별도로 기록한다.
 
 ### P10 플로차트 탐색과 성능
 
-1. [플로차트 시험 문서](../fixtures/p10/flowchart.md)를 열고 각 블록의 **플로차트 도구 → 구조 점검**을 펼친다. 노드·간선 수와 시작·끝·고립·순환 판정을 문서의 기대값과 비교한다.
+1. [종합 검증 샘플](../devtools/preview/workspace/docs/preview-cases.md)의 **플로차트 도구** 절을 열고 각 블록의 **플로차트 도구 → 구조 점검**을 펼친다. 노드·간선 수와 시작·끝·고립·순환 판정을 문서의 기대값과 비교한다.
 2. 첫 블록에서 ID `B`를 검색해 선택한다. 상류 `A`와 하류 `C·D·E·F`가 구분되는지 확인한다. **두 노드 경로**에서 `A → F`, `F → A`, `A → I`를 차례로 선택해 경로·반대 방향 안내·양방향 경로 없음이 각각 표시되는지 확인한다. 서브그래프의 `OUT → DONE`도 선택하고, 동일한 순환 블록 두 개의 강조와 확대 상태가 서로 간섭하지 않는지 확인한다.
 3. 첫 블록에서 **방향 바꾸기 → 원래 방향**을 실행하고 디스크 바이트가 같은지 비교한다. ID `D`를 선택해 **원문으로 이동**을 누르면 frontmatter를 포함한 원문에서 `D`가 처음 등장한 줄에 커서가 놓여야 한다. 그림의 `A`를 클릭해도 새 브라우저 창이 열리지 않는지 확인한다.
 4. `N1 → N2 → … → N200`인 Mermaid 직선 그래프를 별도 문서로 열고 도구에서 시작·도착 노드를 고른다. 도착 노드 선택부터 강조 표시까지 실측해 100ms 미만인지 기록한다. 아래의 [대형 시험 자료](#대형-시험-자료)를 사용할 수 있다.

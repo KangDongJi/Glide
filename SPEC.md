@@ -801,10 +801,11 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 - **원본**: `packaging/icon/icon-1024.png`. 캐릭터는 ChatGPT로 만든 이미지(`packaging/icon/character/original-chatgpt.png`)에서 분리했다.
   - `character/extract-character.py`가 원본에서 캐릭터만 분리해 `character/character.png`를 만들고, `character/compose-icon.py`가 이를 차콜 판에 얹어 `icon-1024.png`를 만든다.
   - 두 스크립트는 `uv run --with`로 외부 패키지(OpenCV, Pillow, NumPy)를 받아 실행한다. 아이콘을 바꿀 때만 실행하며, 앱 빌드에는 필요 없다.
-- **재생성**: `packaging/icon/build-icons.sh`(macOS 도구 + python3 표준 라이브러리)가 `icon-1024.png`에서 `icon-256.png`, `icon.icns`, `icon.ico`를 만든다. 빈 화면 로고 `ui/icon.png`는 `icon-256.png`와 같다.
+- **Windows 아이콘**: 작업표시줄에서 캐릭터가 아이콘 너비를 최대한 쓰도록 투명 배경에 날다람쥐를 배치한다. 캐릭터의 투명 여백을 잘라내고 정사각형 캔버스에 중앙 정렬한 뒤 16·24·32·48·64·128·256px로 축소한다. `python packaging/icon/build-windows-icon.py`(Pillow)가 `packaging/icon/icon.ico`와 `src-tauri/icons/icon.ico`에 같은 파일을 생성한다.
+- **재생성**: `packaging/icon/build-icons.sh`(macOS 도구 + python3 + Pillow)가 `icon-1024.png`에서 `icon-256.png`와 `icon.icns`를 만든 뒤 Windows용 ICO 생성 스크립트를 실행한다. 빈 화면 로고 `ui/icon.png`는 공통 디자인을 사용한다.
 - **빈 화면 로고 테두리**: 다크 테마에서는 차콜 판이 배경과 섞이므로 판 윤곽(투명 여백 제외)을 따라 1px 테두리를 그린다. 색은 `--logo-ring` 토큰(다크 `--doc-border-strong`, 라이트 `transparent`)이다.
 - 이전 아이콘("Soft Dark" 보라 "M"과 핑크 노드)의 원본은 `packaging/icon/options/soft-dark-m.svg`에 보관한다.
-- **Tauri 적용**: `cargo tauri icon packaging/icon/icon-1024.png`로 `src-tauri/icons/` 세트를 만들고 `bundle.icon`에 지정한다. 창 아이콘도 이 세트를 쓴다.
+- **Tauri 적용**: `cargo tauri icon packaging/icon/icon-1024.png`로 `src-tauri/icons/` 세트를 만들고 Windows용 ICO 생성 스크립트를 다시 실행한다. `bundle.icon`에 지정된 ICO는 Windows 실행 파일과 창 아이콘에 적용된다.
 - 배포 빌드는 **커밋된 아이콘 산출물**을 그대로 쓰고, 재생성 스크립트는 아이콘을 바꿀 때만 실행한다.
 
 ### 9.2 파일 연결 (`bundle.fileAssociations`)

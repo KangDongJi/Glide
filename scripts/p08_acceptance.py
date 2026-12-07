@@ -18,26 +18,12 @@ import base64
 import os
 from pathlib import Path
 import re
-import struct
 import subprocess
 import sys
 import time
-import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from acceptance_lib import AcceptanceRunner, temporary_workspace
-
-
-def make_tiny_png() -> bytes:
-    """외부 의존성 없이 유효한 2×2 RGBA PNG 바이트를 생성한다."""
-    def chunk(tag: bytes, data: bytes) -> bytes:
-        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
-
-    ihdr = struct.pack(">IIBBBBB", 2, 2, 8, 6, 0, 0, 0)
-    raw = b"\x00" + (b"\x45\x45\xcf\xff" * 2) + b"\x00" + (b"\x22\x96\x6a\xff" * 2)
-    idat = zlib.compress(raw)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")
+from acceptance_lib import AcceptanceRunner, make_tiny_png, temporary_workspace
 
 
 def git_run(cwd: Path, *args: str):
