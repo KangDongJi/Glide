@@ -1,4 +1,7 @@
 fn main() {
+    // Windows 아이콘이 바뀌면 실행 파일에 포함된 리소스를 다시 만든다.
+    println!("cargo:rerun-if-changed=icons/icon.ico");
+
     // 앱 자체 명령은 여기 등록된 것만 capability로 허용할 수 있다 (SPEC §2.6.1).
     // 각 명령마다 `allow-<명령>` / `deny-<명령>` 권한이 생성된다.
     tauri_build::try_build(
