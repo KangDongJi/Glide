@@ -202,6 +202,10 @@
     return background ? { ...disk, html:null, frontmatter:null } : { ...disk };
   }
 
+  const releasesPage = 'https://github.com/KangDongJi/Glide/releases';
+  let appVersionRequest;
+  const getVersion = () => appVersionRequest ??= fetch('/src-tauri/tauri.conf.json')
+    .then((response) => response.json()).then((config) => config.version);
   const renderDelay = Number(new URLSearchParams(location.search).get('renderDelay')) || 0;
   async function invoke(cmd, args = {}) {
     select(args.docId ?? activeId);
@@ -256,7 +260,8 @@
         }
         openRequests.delete(args.requestId);
         const snapshot = useFolder(folder);
-        setTimeout(() => emit('workspace://tree', snapshot), 240);
+        const treeDelay = params.has('treeDelay') ? Math.max(0, Number(params.get('treeDelay')) || 0) : 240;
+        setTimeout(() => emit('workspace://tree', snapshot), treeDelay);
         if (switched) { tabs.clear(); activeId = null; }
         return { rootName: snapshot.rootName, rootGen: snapshot.rootGen, switched };
       }
@@ -379,6 +384,19 @@
       case 'reveal_path':
       case 'reveal_recovery':
         return null;
+      case 'copy_tree_item': {
+        if (!activeFolderId || args.rootGen !== workspace.rootGen) {
+          throw {message: '작업 폴더가 변경되었습니다'};
+        }
+        // 브라우저 미리보기에서는 OS 파일 목록 복사를 흉내 낸다.
+        if (!args.asFile) {
+          const relative = `${workspace.rootName}/${args.rel}`;
+          const path = params.get('platform') === 'windows'
+            ? `C:\\Glide\\${relative.replaceAll('/', '\\')}` : `/Glide/${relative}`;
+          await navigator.clipboard.writeText(path);
+        }
+        return null;
+      }
       case 'session_save': {
         const { tabs: savedTabs, tabRootGen, ...preferences } = args.patch;
         if (savedTabs && activeFolderId && tabRootGen === workspace.rootGen) {
@@ -403,7 +421,7 @@
         };
       case 'create_doc': {
         if (!args.name || /[\\/]/.test(args.name)) throw { message: '파일 이름을 확인하세요' };
-        const name = /\.(md|markdown)$/i.test(args.name) ? args.name : `${args.name}.md`;
+        const name = /.+\.(md|markdown)$/i.test(args.name) ? args.name : `${args.name}.md`;
         const rel = args.dirRel ? `${args.dirRel}/${name}` : name;
         const findDir = (nodes) => {
           for (const node of nodes) {
@@ -415,7 +433,8 @@
           return null;
         };
         const target = args.dirRel ? findDir(workspace.nodes) : workspace.nodes;
-        if (!target || target.some((node) => node.name === name)) throw { message: '같은 이름의 파일이 있거나 폴더를 찾을 수 없습니다' };
+        if (!target) throw { code: 'NotFound', message: '대상 폴더가 없습니다' };
+        if (target.some((node) => node.name === name)) throw { code: 'AlreadyExists', message: '같은 이름의 파일이 이미 있습니다' };
         byRel[rel] = { html: '', frontmatter: null, text: '', lineCount: 0, textInfo: samples[0].textInfo };
         target.push({ name, rel, dir: false });
         emit('workspace://tree', workspace);
@@ -475,8 +494,14 @@
       case 'mark_edited':
       case 'print_doc':
       case 'set_native_menu_state':
-      case 'open_external':
       case 'debug_report':
+        return null;
+      case 'check_latest_release':
+        return { version: await getVersion(), prerelease: false, newer: false, url: releasesPage };
+      case 'open_external':
+        if (args.url === releasesPage || args.url?.startsWith('https://fonts.google.com/specimen/')) {
+          window.open(args.url, '_blank', 'noopener,noreferrer');
+        }
         return null;
       case 'pick_open':
         openRequests.set(++requestSeq, architectureRel);
@@ -508,6 +533,6 @@
     isFullscreen: async () => false,
     toggleMaximize: async () => { maximized = !maximized; },
   };
-  window.__TAURI__ = { core: { invoke }, event: { listen }, window: { getCurrentWindow: () => win } };
+  window.__TAURI__ = { app: { getVersion }, core: { invoke }, event: { listen }, window: { getCurrentWindow: () => win } };
   window.__MOCK__ = { emit, tree };
 })();

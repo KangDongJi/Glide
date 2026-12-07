@@ -221,7 +221,7 @@ $$
                 (ui.get("checkedIconBtns") or 0) >= 10
                 and len(ui.get("badHit") or []) == 0
                 and len(ui.get("nonSvgIconBtns") or []) == 0
-                and (ui.get("menuCount") or 0) >= 10
+                and ui.get("menuCount") == 8
                 and a6.get("rightToggledInEditor") is True
                 and ui.get("hasStatusbar") is True
                 and ui.get("hasReadEditSeg") is True

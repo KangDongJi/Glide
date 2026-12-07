@@ -153,8 +153,6 @@ const Editing = (() => {
     $('#saveShortcut').hidden = label !== '미저장' && label !== '저장 실패';
     $('#saveShortcut').textContent = shortcutLabel('S');
     $('#saveShortcut').title = `저장 (${shortcutLabel('S')})`;
-    $('#btnLinks').disabled = !d;
-    $('#btnLinks').hidden = !d;
     if (d) {
       $('#docCrumb').textContent = (d.rel || d.name).split('/').join(' / ');
       $('#docCrumb').hidden = false;
@@ -256,12 +254,9 @@ const Editing = (() => {
     $('#btnSync').hidden = !split;
     if (visible && !split && $('#content').contains(document.activeElement)) Editor.focus();
   }
-  async function toggleSplit() {
-    if (!visible) {
-      await changeMode();
-      if (!visible) return;
-      setSplitRequested(true, true);
-    } else setSplitRequested(!splitRequested, true);
+  async function showSourceView(split) {
+    if (!visible) await changeMode();
+    if (visible) setSplitRequested(split);
   }
 
   // 블록 편집을 마치고 원래 블록을 다시 보이며, 바뀐 내용은 Rust 렌더링으로 갱신한다(§3.3).
@@ -286,71 +281,26 @@ const Editing = (() => {
     return true;
   }
 
-  // 코드 카드의 언어·복사 버튼과 줄 번호처럼 원문에 없는 글자는 빼고 커서 앞 글자 수를 센다.
-  function inlineCaret(block, x, y) {
-    const point = document.caretPositionFromPoint?.(x, y);
-    const fallback = point ? null : document.caretRangeFromPoint?.(x, y);
-    const node = point?.offsetNode ?? fallback?.startContainer;
-    const offset = point?.offset ?? fallback?.startOffset;
-    if (!node || !block?.contains(node)) return null;
-    const caret = document.createRange();
-    caret.setStart(node, offset);
-    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-    let text = '', at = 0;
-    for (let item = walker.nextNode(); item; item = walker.nextNode()) {
-      if (item.parentElement.closest('.blk-bar, button, .markdown-alert-title, [aria-hidden="true"]')) continue;
-      if (item === node) at = text.length + offset;
-      else if (caret.comparePoint(item, item.length) < 0) at = text.length + item.length;
-      text += item.data;
-    }
-    return {text, offset:at};
-  }
-
-  // 렌더링된 글자 위치를 원문에 차례로 맞춰 커서 위치를 찾는다. 서식 기호와 링크 주소는 건너뛴다.
-  function sourceOffset(source, caret) {
-    if (!caret) return 0;
-    const target = caret.text.slice(0, caret.offset).replace(/\s+/g, '');
-    if (!target) return 0;
-    let matched = 0;
-    for (let i = 0; i < source.length; i++) {
-      if (/\s/.test(source[i]) || source[i] !== target[matched]) continue;
-      if (++matched === target.length) return i + 1;
-    }
-    return source.length;
-  }
-
   function blockLines(element) {
     const first = Viewer.startLine(element);
     const last = Number.parseInt(element.dataset.sourcepos.split('-')[1], 10);
     return {first, last:Math.max(first, last || first)};
   }
 
-  // 편집할 요소를 돌려준다. 기다리는 동안 본문을 다시 그렸으면 누른 위치의 새 요소를 찾는다.
-  async function prepareBlockEdit(d, element, point = null, selector = '#docBody > [data-sourcepos]') {
-    if (!d || !element?.isConnected || visible || inline || d.textInfo.readOnly || state.missing || d.modeChanging ||
-        StructuredEdit.busy()) return null;
-    const request = ++inlineRequest, version = d.version;
-    if (d.taskToggle) await d.taskToggle;
-    await Editor.load();
-    // 렌더링이 원문보다 늦으면 data-sourcepos 줄 번호를 믿을 수 없다.
-    if (d.needsPreview && !await ensurePreview(d)) return null;
-    if (!element.isConnected && point) {
-      element = document.elementFromPoint(point.x, point.y)?.closest(selector) ?? null;
-      if (element && !$('#docBody').contains(element)) element = null;
-    }
-    if (state.doc !== d || request !== inlineRequest || visible || inline || d.textInfo.readOnly || state.missing ||
-        d.version !== version || d.needsPreview || !element?.isConnected || StructuredEdit.busy()) return null;
-    if (!mounted) { Editor.setValue(d.text, d.editorState); mounted = true; }
-    if (!Editor.isCM()) { setStatus('블록 편집기를 불러오지 못했습니다'); return null; }
-    return element;
-  }
-
-  async function openInline(target, caret = null, point = null) {
+  async function openInline(element) {
     const d = state.doc;
+    if (!d || !element?.isConnected || visible || inline || d.textInfo.readOnly || state.missing || d.modeChanging ||
+        StructuredEdit.busy()) return;
+    const request = ++inlineRequest, version = d.version;
     try {
-      const element = await prepareBlockEdit(d, target, point);
-      if (!element) return;
-      if (element !== target) caret = point && inlineCaret(element, point.x, point.y);
+      if (d.taskToggle) await d.taskToggle;
+      await Editor.load();
+      // 렌더링이 원문보다 늦으면 data-sourcepos 줄 번호를 믿을 수 없다.
+      if (d.needsPreview && !await ensurePreview(d)) return;
+      if (state.doc !== d || request !== inlineRequest || visible || inline || d.textInfo.readOnly || state.missing ||
+          d.version !== version || d.needsPreview || !element.isConnected || StructuredEdit.busy()) return;
+      if (!mounted) { Editor.setValue(d.text, d.editorState); mounted = true; }
+      if (!Editor.isCM()) { setStatus('블록 편집기를 불러오지 못했습니다'); return; }
       const {first, last} = blockLines(element);
       const range = Editor.lineRange(first, last);
       if (!range) return;
@@ -360,7 +310,7 @@ const Editing = (() => {
       const top = element.getBoundingClientRect().top;
       element.before(host);
       let block;
-      block = Editor.openBlock(host, range, sourceOffset(range.text, caret), {onMismatch:() => queueMicrotask(() => {
+      block = Editor.openBlock(host, range, 0, {onMismatch:() => queueMicrotask(() => {
         if (inline?.block !== block) return;
         setStatus('문서 원문이 바뀌어 블록 편집을 마쳤습니다');
         closeInline();
@@ -382,49 +332,6 @@ const Editing = (() => {
         setStatus(errText(e));
       }
     }
-  }
-
-  // 표 셀은 블록 편집기를 열지 않고 해당 셀의 한 줄 값만 바꾼다(§4.6).
-  async function editCell(target, point) {
-    const d = state.doc;
-    const cell = await prepareBlockEdit(d, target, point, 'td,th');
-    const element = cell?.closest('#docBody > [data-sourcepos]');
-    if (!element) return;
-    const {first, last} = blockLines(element);
-    const row = cell.parentElement.rowIndex, col = cell.cellIndex;
-    const locate = () => {
-      const range = Editor.lineRange(first, last);
-      return range && StructuredEdit.tableCell(range.text, range.from, row, col);
-    };
-    const item = locate();
-    if (!item) { void openInline(element, null, point); return; }
-    StructuredEdit.openField(cell, {value:item.source.replace(/\\\|/g, '|'), label:`${row + 1}행 ${col + 1}열 편집`,
-      commit(next) {
-        const fresh = state.doc === d && locate();
-        if (!fresh || fresh.from !== item.from || fresh.source !== item.source) {
-          setStatus('표가 변경되었습니다. 셀을 다시 선택하세요');
-          return false;
-        }
-        if (!Editor.applyProperty(fresh, StructuredEdit.tableValue(fresh, next), 'input.structure.table')) {
-          setStatus('표 셀을 수정하지 못했습니다');
-          return false;
-        }
-        if (cell.isConnected) cell.textContent = next;
-        return true;
-      }});
-  }
-
-  function editViewerDblclick(e) {
-    if (!inlineEditEnabled || live() || visible || inline || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
-        e.target.closest('a,button,input,textarea,select,summary,.sec-tools,.blk-actions,.table-bar,.git-marker,.structured-value-input')) return;
-    const block = e.target.closest('#docBody > [data-sourcepos]');
-    if (!block) return;
-    const point = e.clientX || e.clientY ? {x:e.clientX, y:e.clientY} : null;
-    const caret = point && inlineCaret(block, point.x, point.y);
-    const cell = e.target.closest('td,th');
-    document.getSelection()?.removeAllRanges();
-    if (cell && block.contains(cell)) void editCell(cell, point);
-    else void openInline(block, caret, point);
   }
 
   function blockKey(e) {
@@ -900,9 +807,9 @@ const Editing = (() => {
       }
     }, true);
     $('#docBody').addEventListener('dblclick',e => {
+      if (!visible) return;
       const block = e.target.closest('[data-sourcepos]');
-      if (visible && block) Editor.revealLine(Viewer.startLine(block),true);
-      else editViewerDblclick(e);
+      if (block) Editor.revealLine(Viewer.startLine(block),true);
     });
     $('#btnEdit').onclick = () => { if (!visible) changeMode(); };
     $('#btnRead').onclick = () => {
@@ -1261,5 +1168,5 @@ const Editing = (() => {
       }
     };
   }
-  return {init,adopt,refresh,toggle,changeMode,toggleSplit,setSplitRequested,isSplitRequested:()=>splitRequested,save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,ensurePreview,closeInline,editProperty,updateModeButtons,syncAvailability,viewAnchor,isEditing:()=>visible || !!inline,isInlineEditEnabled:()=>inlineEditEnabled,setInlineEditEnabled,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>setSync(!sync,true),setSync,isSync:()=>sync};
+  return {init,adopt,refresh,toggle,changeMode,showSourceView,setSplitRequested,isSplitRequested:()=>splitRequested,save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,ensurePreview,closeInline,editProperty,updateModeButtons,syncAvailability,viewAnchor,isEditing:()=>visible || !!inline,isInlineEditEnabled:()=>inlineEditEnabled,setInlineEditEnabled,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>setSync(!sync,true),setSync,isSync:()=>sync};
 })();

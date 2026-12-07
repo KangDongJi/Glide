@@ -406,7 +406,11 @@ fn apply_patch(disk: &mut SessionDisk, patch: SessionPatch) {
         disk.doc_width = Some(v);
     }
     if let Some(v) = patch.doc_font.filter(|font| {
-        matches!(font.as_str(), "system" | "nanum-gothic" | "nanum-square" | "system-serif" | "nanum-myeongjo" | "d2coding")
+        matches!(
+            font.as_str(),
+            "system" | "nanum-gothic" | "nanum-square" | "roboto" | "noto-sans"
+                | "system-serif" | "nanum-myeongjo" | "d2coding"
+        )
     }) {
         disk.doc_font = Some(v);
     }
@@ -582,7 +586,10 @@ mod tests {
     fn doc_font_patch_roundtrip_accepts_all_supported_values() {
         let dir = tempfile::tempdir().unwrap();
         let mut disk = SessionDisk::default();
-        for font in ["system", "nanum-gothic", "nanum-square", "system-serif", "nanum-myeongjo", "d2coding"] {
+        for font in [
+            "system", "nanum-gothic", "nanum-square", "roboto", "noto-sans",
+            "system-serif", "nanum-myeongjo", "d2coding",
+        ] {
             let patch = SessionPatch { doc_font: Some(font.into()), ..Default::default() };
             apply_patch(&mut disk, patch);
             save_disk(dir.path(), &disk).unwrap();

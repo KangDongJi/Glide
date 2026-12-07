@@ -463,6 +463,44 @@ pub fn reveal_path(rel: String, app: AppHandle, state: State<'_, AppState>) -> R
         .map_err(|_| CmdError::new("IoError", "파일 탐색기에서 열 수 없습니다"))
 }
 
+/// 트리 항목을 OS 파일 목록 또는 절대 경로 텍스트로 복사한다 (SPEC §3.2).
+#[tauri::command]
+pub fn copy_tree_item(rel: String, root_gen: u64, as_file: bool, state: State<'_, AppState>) -> Result<(), CmdError> {
+    let changed = || CmdError::new("PathDenied", "작업 폴더가 변경되었습니다");
+    let root = {
+        let inner = state.0.lock().unwrap();
+        if inner.root_gen != root_gen {
+            return Err(changed());
+        }
+        inner.root.clone().ok_or_else(|| CmdError::new("PathDenied", "활성 루트 없음"))?
+    };
+    let not_found = || CmdError::new("NotFound", "복사할 경로가 없습니다");
+    let target = paths::resolve_tree_item(&root, &rel).map_err(|err| match err {
+        PathDenied::NotFound => not_found(),
+        _ => CmdError::new("PathDenied", "작업 폴더 밖의 경로입니다"),
+    })?;
+    let kind = target.metadata().map_err(|_| not_found())?.file_type();
+    if as_file && !(kind.is_file() && paths::is_markdown(&target)) {
+        return Err(CmdError::new("PathDenied", "Markdown 파일만 복사할 수 있습니다"));
+    }
+    if !kind.is_file() && !kind.is_dir() {
+        return Err(CmdError::new("PathDenied", "파일 또는 폴더 경로만 복사할 수 있습니다"));
+    }
+
+    let target = dunce::simplified(&target);
+    let clipboard_error = |err| CmdError::new("ClipboardUnavailable", format!("클립보드에 복사하지 못했습니다: {err}"));
+    let mut clipboard = arboard::Clipboard::new().map_err(clipboard_error)?;
+    let inner = state.0.lock().unwrap();
+    if !inner.is_current_root(&root, root_gen) {
+        return Err(changed());
+    }
+    if as_file {
+        clipboard.set().file_list(&[target]).map_err(clipboard_error)
+    } else {
+        clipboard.set_text(target.to_string_lossy()).map_err(clipboard_error)
+    }
+}
+
 /// 워크스페이스 안에 새 Markdown 문서를 배타 생성(`create_new`)하고 연다 (SPEC §2.6.3, §3.2).
 #[tauri::command]
 pub async fn create_doc(

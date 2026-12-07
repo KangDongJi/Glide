@@ -17,6 +17,7 @@ mod native_menu;
 mod open_queue;
 mod paths;
 mod protocol;
+mod releases;
 mod remote;
 mod render;
 mod search;
@@ -77,11 +78,13 @@ fn main() {
             commands::open_in_root,
             commands::set_show_hidden,
             commands::reveal_path,
+            commands::copy_tree_item,
             commands::create_doc,
             commands::pick_folder,
             commands::pick_open,
             commands::open_external,
             fonts::font_install,
+            releases::check_latest_release,
             external_editor::open_in_editor,
             timeline::timeline_list,
             timeline::timeline_diff,

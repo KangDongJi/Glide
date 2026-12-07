@@ -49,6 +49,8 @@
   --doc-font-system: "Glide Hangul", var(--sans);
   --doc-font-nanum-gothic: "NanumGothic", "나눔고딕", var(--sans);
   --doc-font-nanum-square: "NanumSquare Neo", "NanumSquare Neo TTF", "NanumSquare Neo OTF", "NanumSquare Neo Variable", "나눔스퀘어 네오 TTF", var(--sans);
+  --doc-font-roboto: "Roboto", var(--doc-font-system);
+  --doc-font-noto-sans: "Noto Sans", var(--doc-font-system);
   --doc-font-system-serif: "AppleMyungjo", serif, var(--sans);
   --doc-font-nanum-myeongjo: "NanumMyeongjo", "나눔명조", var(--sans);
   --doc-font-d2coding: "D2Coding", var(--sans);
@@ -131,7 +133,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .icon-button { width: 32px; flex: 0 0 32px; padding: 0; color: var(--ui-foreground); }
 .primary, .primary:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
 .outline { border-color: var(--line); }
-.windowbar { grid-area: windowbar; min-height: 44px; display: grid; grid-template-columns: var(--nav-column) minmax(0, 1fr); background: var(--shell); border-bottom: 1px solid var(--line); }
+.windowbar { grid-area: windowbar; min-height: 44px; display: grid; grid-template-columns: minmax(max-content, var(--nav-column)) minmax(0, 1fr); background: var(--shell); border-bottom: 1px solid var(--line); }
 .topbar { container-type: inline-size; min-width: 0; }
 .topbar-row { display: flex; align-items: center; gap: 6px; height: 100%; padding-inline-start: 6px; min-width: 0; }
 .topbar-actions { flex: 0 0 auto; margin-inline-start: auto; display: flex; align-items: center; align-self: stretch; gap: 8px; }
@@ -141,7 +143,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .window-close { border: 0; background: transparent; }
 .window-close:hover { background: var(--selected); color: var(--ui-foreground); }
 .window-control .icon { width: 13px; height: 13px; stroke-width: 1.5; }
-.history, .tools { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.history { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
 .tab-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; transform: translateY(1px); }
 .tab-zone { flex: 1 1 auto; display: flex; align-items: center; gap: 3px; min-width: 0; height: 100%; padding: 0; background: transparent; border-bottom: 0; }
 .doc-tabs { display: flex; flex: 0 1 auto; align-items: center; gap: 3px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px; }
@@ -168,9 +170,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .open-tabs-button { width: 28px; flex-basis: 28px; color: var(--ui-foreground-muted); }
 .open-tabs-button.button:hover:not(:disabled), .open-tabs-button.button[aria-expanded="true"] { background: var(--selected); color: var(--ui-foreground); }
 .open-tabs-button .icon { width: 14px; height: 14px; }
-.tools { gap: 4px; }
 /* 문서 모드: 둥근 홈 안에서 선택 칸이 떠 있는 세그먼트 전환 */
-.mode-control { display: flex; align-items: center; gap: 2px; margin-inline-start: 4px; padding: 3px; border-radius: 10px; background: var(--seg-track); }
+.mode-control { display: flex; flex: none; align-items: center; gap: 2px; margin-inline-start: auto; padding: 3px; border-radius: 10px; background: var(--seg-track); }
 .mode-control .mode-choice { width: 34px; height: 27px; min-height: 27px; border-radius: 7px; background: transparent; color: var(--ui-foreground-muted); }
 .windowbar .button:not(.tab-close):hover:not(:disabled), .windowbar .button[aria-expanded="true"]:not(.sidebar-toggle) { background: var(--selected); color: var(--ui-foreground); }
 .windowbar .mode-control .mode-choice:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-foreground) 6%, transparent); color: var(--ui-foreground); }
@@ -202,6 +203,11 @@ kbd { font: 11px/1.45 var(--mono); color: var(--muted); background: var(--shell)
 .sidebar-settings kbd { margin-inline-start: auto; border: 0; padding: 0; background: transparent; font: 11px/1.4 var(--sans); color: var(--muted); }
 input::placeholder { color: var(--muted); opacity: 1; }
 .tree { flex: 1; min-height: 0; overflow: auto; padding: 0 7px 12px; }
+@supports selector(::-webkit-scrollbar) {
+  .tree { scrollbar-width: auto; scrollbar-color: auto; }
+  .tree::-webkit-scrollbar { width: 6px; }
+  .tree::-webkit-scrollbar-thumb { background: var(--line); border-radius: 999px; }
+}
 .tree-group { list-style: none; padding: 0; margin: 0; }
 .tree-group .tree-group { padding-left: 13px; }
 .file-row { position: relative; min-width: 0; display: flex; align-items: center; border-radius: 4px; }
@@ -227,6 +233,18 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .file-row:hover .row-menu, .file-row:focus-within .row-menu { visibility: visible; }
 .file-row:hover .tree-file, .file-row:focus-within .tree-file { padding-inline-end: 26px; }
 .tree-empty { color: var(--muted); padding: 6px 9px; font-size: 13px; }
+.tree[aria-busy="true"] { visibility: hidden; }
+.tree-loading { margin-inline: 7px; }
+.tree-loading .tree-empty { margin: 0; }
+.folder-progress { height: 2px; overflow: hidden; background: var(--hairline); }
+.folder-progress::after { content: ""; display: block; width: 25%; height: 100%; background: var(--accent); transform: translateX(150%); }
+@media (prefers-reduced-motion: no-preference) {
+  .folder-progress::after { animation: folder-loading-sweep 1.8s linear -180ms infinite; }
+}
+@keyframes folder-loading-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(400%); }
+}
 .separator { width: 9px; z-index: 3; cursor: col-resize; touch-action: none; background: transparent; }
 .separator:not(.panel-grip):is(:hover, :focus-visible, .dragging) { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 .panel-grip { position: absolute; inset-block: 0; width: 10px; }
@@ -311,10 +329,37 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .source-map textarea { scrollbar-width: none; }
 .source-map textarea::-webkit-scrollbar { width: 0; }
 .reading-pane { min-width: 0; min-height: 0; display: grid; }
+.reading-pane > .reading, .reading-pane > .folder-progress { grid-area: 1 / 1; }
+.reading-pane > .folder-progress { align-self: start; z-index: 1; pointer-events: none; }
 .reading { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--map-width) + var(--outline-width)); align-items: start; overflow: auto; scrollbar-gutter: stable; min-width: 0; min-height: 0; background: var(--paper); }
 .reading.has-minimap { scrollbar-width: none; scrollbar-gutter: auto; }
 .reading.has-minimap::-webkit-scrollbar { display: none; }
 .reading-content { grid-column: 1; min-width: 0; }
+.reading-content:has(> .document-loading:not([hidden])) { align-self: stretch; display: grid; place-items: center; }
+.document-loading { display: grid; justify-items: center; gap: 10px; padding: 16px; color: var(--muted); text-align: center; }
+.document-loading p { margin: 0; }
+.loading-character-scene { position: relative; display: grid; place-items: center; width: 184px; max-width: 100%; height: 84px; overflow: hidden; }
+.loading-character { position: relative; display: block; }
+.loading-headwind {
+  position: absolute; inset-block-start: 27px; inset-inline-start: 50%;
+  width: 36px; height: 2px; border-radius: 2px; opacity: 0;
+  background: linear-gradient(90deg, transparent, #8965df 48%, #c89cf6 76%, transparent);
+}
+.loading-headwind-lower { inset-block-start: 60px; width: 24px; --wind-delay: 145ms; }
+@media (prefers-reduced-motion: no-preference) {
+  .loading-character { animation: loading-character-float 1s ease-in-out; }
+  .loading-headwind { animation: loading-headwind-pass 850ms linear var(--wind-delay, 0ms) both; }
+}
+@keyframes loading-character-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+@keyframes loading-headwind-pass {
+  0% { opacity: 0; transform: translateX(52px) scaleX(.65); }
+  18% { opacity: .88; }
+  72% { opacity: .74; }
+  100% { opacity: 0; transform: translateX(-86px) scaleX(1); }
+}
 @font-face {
   font-family: "Glide Hangul";
   src: local("Apple SD Gothic Neo"), local("Malgun Gothic");
@@ -323,6 +368,8 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .article { --doc-width: 780px; --doc-fs: 16px; --doc-lh: 1.76; --doc-gutter: 44px; width: min(100%, var(--doc-width)); padding: 27px var(--doc-gutter) 110px; margin: 0 auto; color: var(--ink); font-size: var(--doc-fs); line-height: var(--doc-lh); word-break: keep-all; overflow-wrap: anywhere; }
 .article[data-doc-font="nanum-gothic"] { --doc-font: var(--doc-font-nanum-gothic); }
 .article[data-doc-font="nanum-square"] { --doc-font: var(--doc-font-nanum-square); }
+.article[data-doc-font="roboto"] { --doc-font: var(--doc-font-roboto); }
+.article[data-doc-font="noto-sans"] { --doc-font: var(--doc-font-noto-sans); }
 .article[data-doc-font="system-serif"] { --doc-font: var(--doc-font-system-serif); }
 .article[data-doc-font="nanum-myeongjo"] { --doc-font: var(--doc-font-nanum-myeongjo); }
 .article[data-doc-font="d2coding"] { --doc-font: var(--doc-font-d2coding); }
@@ -617,7 +664,7 @@ details[open] summary .chev { transform: rotate(180deg); }
   inset: 0;
   margin: auto;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(648px, calc(100vw - 24px));
   height: min(680px, calc(100dvh - 32px));
   max-height: none;
@@ -629,6 +676,10 @@ details[open] summary .chev { transform: rotate(180deg); }
 .settings-header .icon-button { color: var(--ui-foreground-muted); }
 .settings-header .icon { width: 15px; height: 15px; }
 .settings-layout { display: grid; grid-template-columns: 144px minmax(0, 1fr); min-height: 0; }
+.settings-about { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 9px 16px; border-top: 1px solid var(--hairline); font-size: 12px; color: var(--body); }
+.settings-about-copy { min-width: 0; overflow-wrap: anywhere; }
+.settings-about strong { margin-inline-end: 4px; color: var(--ink); }
+.settings-about .button { flex: none; min-height: 28px; padding-inline: 9px; font-size: 12px; }
 .settings-categories { overflow: auto; padding: 12px 8px; background: var(--nav); }
 .settings-categories .button { display: flex; align-items: center; justify-content: flex-start; width: 100%; min-height: 34px; padding: 2px 9px 0; font-size: 13px; line-height: 1; text-align: left; }
 .settings-categories .button + .button { margin-block-start: 2px; }
@@ -663,6 +714,8 @@ details[open] summary .chev { transform: rotate(180deg); }
 .doc-font-sample[data-font="system"] { font-family: var(--doc-font-system); }
 .doc-font-sample[data-font="nanum-gothic"] { font-family: var(--doc-font-nanum-gothic); }
 .doc-font-sample[data-font="nanum-square"] { font-family: var(--doc-font-nanum-square); }
+.doc-font-sample[data-font="roboto"] { font-family: var(--doc-font-roboto); }
+.doc-font-sample[data-font="noto-sans"] { font-family: var(--doc-font-noto-sans); }
 .doc-font-sample[data-font="system-serif"] { font-family: var(--doc-font-system-serif); }
 .doc-font-sample[data-font="nanum-myeongjo"] { font-family: var(--doc-font-nanum-myeongjo); }
 .doc-font-sample[data-font="d2coding"] { font-family: var(--doc-font-d2coding); }
@@ -682,6 +735,7 @@ details[open] summary .chev { transform: rotate(180deg); }
 .doc-font-result:empty { position: absolute; }
 .doc-font-result[data-error] { color: var(--danger); }
 .doc-font-popup .doc-font-note { margin: 4px 0 0; padding: 5px 3px 1px; border-block-start: 1px solid var(--hairline); color: var(--muted); font-size: 11px; word-break: keep-all; overflow-wrap: anywhere; }
+.doc-font-note span:not([hidden]) { display: block; }
 .setting-row .button { min-height: 28px; font-size: 12px; }
 .settings-popup .setting-toggle { appearance: none; display: flex; align-items: center; justify-content: flex-start; flex: 0 0 40px; width: auto; height: 24px; margin: 0; padding: 3px; border: 1px solid var(--ui-foreground-muted); border-radius: 12px; background: var(--shell); color: var(--ui-foreground-muted); cursor: pointer; }
 .setting-toggle::before { content: ""; flex: 0 0 14px; height: 14px; border-radius: 50%; background: currentColor; }
@@ -711,6 +765,25 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 .dialog-results { display: grid; max-height: 42dvh; margin: 8px 0; gap: 3px; overflow: auto; }
 .dialog-results .button { justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+#newDialog { width: min(380px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); background: var(--shell); }
+#newForm { display: grid; gap: 16px; padding: 20px; }
+.new-header { display: grid; gap: 7px; min-width: 0; }
+.new-header h2 { margin: 0; line-height: 1.4; }
+.new-location { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
+.new-location .icon, .new-location span { flex: none; }
+.new-location .icon { width: 15px; height: 15px; }
+.new-location bdi { min-width: 0; overflow-wrap: anywhere; color: var(--body); }
+.new-field { display: grid; gap: 6px; min-width: 0; }
+.new-field label { font-size: 13px; font-weight: 600; color: var(--body); }
+#newName { min-width: 0; height: 36px; padding: 0 10px; border-radius: 6px; background: var(--paper); }
+#newName:focus { border-color: var(--accent); outline: none; }
+#newForm :is(#newHint, #newError) { margin: 0; overflow-wrap: anywhere; }
+#newError { color: var(--danger); }
+#newName[aria-invalid="true"] { border-color: var(--danger); }
+#newForm .dialog-actions { margin: 0; gap: 8px; }
+#newForm .dialog-actions .button { min-width: 64px; min-height: 32px; }
+#newForm .dialog-actions .primary { min-width: 86px; }
+@media (forced-colors: active) { #newName:focus { outline: 2px solid Highlight; outline-offset: 1px; } }
 .confirm-dialog { width: min(446px, calc(100vw - 24px)); padding: 19px 20px 16px; }
 .confirm-dialog h2 { margin-bottom: 7px; }
 .confirm-dialog .confirm-file { display: flex; align-items: baseline; gap: 7px; margin: 0; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
@@ -737,10 +810,9 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   .tab-label { padding-left: 7px; font-size: 12px; }
   .tab-zone { gap: 0; }
   .open-tabs-button { width: 24px; padding-inline: 0; flex-basis: 24px; }
-  .tools { gap: 0; }
-  .tools .icon-button { min-width: 27px; width: auto; padding-inline: 5px; flex-basis: 27px; }
+  .mode-control .icon-button { min-width: 27px; width: auto; padding-inline: 5px; flex-basis: 27px; }
   .change-label { display: none; }
-  .mode-control { gap: 0; margin-inline-start: 2px; }
+  .mode-control { gap: 0; }
   .article { --doc-gutter: 22px; padding-block: 21px 65px; }
 }
 @media (max-width: 425px) {
@@ -807,6 +879,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     <button type="button" class="button icon-button" id="back" aria-label="뒤로" title="뒤로"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
     <button type="button" class="button icon-button" id="forward" aria-label="앞으로" title="앞으로"><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
   </nav>
+  <div class="mode-control" id="modeControl" role="group" aria-label="문서 모드" hidden>
+    <button type="button" class="button icon-button mode-choice" id="readMode" aria-label="미리보기" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+    <button type="button" class="button icon-button mode-choice" id="editMode" aria-label="Markdown 편집" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg></button>
+  </div>
  </div>
  <div class="topbar">
  <div class="topbar-row">
@@ -815,13 +891,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     <button type="button" class="button icon-button open-tabs-button" id="openTabsButton" aria-label="열린 탭 목록" aria-haspopup="menu" aria-controls="openTabsMenu" aria-expanded="false" title="열린 탭 목록" hidden><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
   </div>
   <div class="topbar-actions">
-  <div class="tools">
-    <div class="mode-control" id="modeControl" role="group" aria-label="문서 모드" hidden>
-      <button type="button" class="button icon-button mode-choice" id="readMode" aria-label="미리보기" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
-      <button type="button" class="button icon-button mode-choice" id="editMode" aria-label="Markdown 편집" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg></button>
-    </div>
-    <button type="button" class="button icon-button" id="linksButton" aria-label="관련 링크" aria-controls="linksPopup" aria-expanded="false" title="관련 링크"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></button>
-  </div>
   <div class="window-controls" id="windowControls">
     <span class="window-control" title="최소화 · 위치 예시" aria-hidden="true"><svg class="icon"><use href="#i-window-min"/></svg></span>
     <span class="window-control" title="최대화 · 위치 예시" aria-hidden="true"><svg class="icon"><use href="#i-window-max"/></svg></span>
@@ -839,6 +908,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   <div class="sidebar-actions">
     <button type="button" class="button sidebar-action" id="newFile" title="작업 폴더에 새 문서 만들기"><i class="sidebar-action-ico" aria-hidden="true"><svg class="icon"><use href="#i-add"/></svg></i><span>새로 만들기</span></button>
     <button type="button" class="button sidebar-action" id="workspaceSearchButton" aria-label="파일, 문서 검색" aria-controls="workspaceSearch" aria-expanded="false"><i class="sidebar-action-ico" aria-hidden="true"><svg class="icon"><use href="#i-search"/></svg></i><span>검색</span><kbd id="workspaceSearchShortcut" aria-hidden="true"></kbd></button>
+  </div>
+  <div id="treeLoading" class="tree-loading" hidden>
+    <div class="folder-progress" role="progressbar" aria-labelledby="treeLoadingStatus"></div>
+    <p id="treeLoadingStatus" class="tree-empty">문서 목록을 불러오는 중…</p>
   </div>
   <nav id="tree" class="tree" aria-label="작업 폴더 파일"></nav>
   <div class="sidebar-footer">
@@ -893,12 +966,21 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       </section>
       <div id="editGrip" class="separator" tabindex="0" role="separator" aria-label="편집 영역 너비" aria-orientation="vertical" aria-valuemin="30" aria-valuemax="70" hidden></div>
       <div id="readingPane" class="reading-pane">
+        <div id="documentProgress" class="folder-progress" aria-hidden="true" hidden></div>
         <section id="reading" class="reading" aria-label="문서 보기" tabindex="0">
           <div class="reading-content">
             <article id="article" class="article"></article>
+            <div id="documentLoading" class="document-loading" hidden>
+              <div class="loading-character-scene" aria-hidden="true">
+                <span class="loading-headwind"></span>
+                <span class="loading-headwind loading-headwind-lower"></span>
+                <img class="loading-character" src="../packaging/icon/character/character.png" alt="" width="74" height="74">
+              </div>
+              <p role="status">문서 목록을 불러오는 중…</p>
+            </div>
             <div id="empty" class="empty" hidden>
-              <h1>Markdown 문서 열기</h1>
-              <p>샘플 파일을 열거나 작업 폴더에서 문서를 선택하세요.</p>
+              <h1 id="emptyTitle"></h1>
+              <p id="emptyHint"></p>
               <div>
                 <button type="button" id="emptyFile" class="button primary">파일 열기</button>
                 <button type="button" id="emptyFolder" class="button outline">폴더 열기</button>
@@ -1017,6 +1099,20 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
                 <button type="button" class="button outline doc-font-action" aria-label="나눔스퀘어 네오 설치">설치</button>
                 <span class="doc-font-result" id="docFontNanumSquareResult" role="status"></span>
               </div>
+              <div class="doc-font-row" role="presentation">
+                <div class="doc-font-option" id="docFontRoboto" role="option" data-font="roboto" aria-selected="false" aria-disabled="true">
+                  <span class="doc-font-sample" data-font="roboto">Roboto</span>
+                  <svg class="icon doc-font-check" aria-hidden="true"><use href="#i-check"/></svg>
+                </div>
+                <a class="button outline doc-font-action" href="https://fonts.google.com/specimen/Roboto" target="_blank" rel="noopener" aria-label="Roboto 내려받기">내려받기 ↗</a>
+              </div>
+              <div class="doc-font-row" role="presentation">
+                <div class="doc-font-option" id="docFontNotoSans" role="option" data-font="noto-sans" aria-selected="false" aria-disabled="true">
+                  <span class="doc-font-sample" data-font="noto-sans">Noto Sans</span>
+                  <svg class="icon doc-font-check" aria-hidden="true"><use href="#i-check"/></svg>
+                </div>
+                <a class="button outline doc-font-action" href="https://fonts.google.com/specimen/Noto+Sans" target="_blank" rel="noopener" aria-label="Noto Sans 내려받기">내려받기 ↗</a>
+              </div>
               <div class="doc-font-divider" aria-hidden="true"></div>
               <div class="doc-font-row" role="presentation">
                 <div class="doc-font-option" id="docFontSystemSerif" role="option" data-font="system-serif" aria-selected="false" aria-disabled="true" aria-describedby="docFontSystemSerifResult">
@@ -1042,7 +1138,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
                 <a class="button outline doc-font-action" href="https://github.com/naver/d2-coding-font/releases/latest" target="_blank" rel="noopener" aria-label="D2Coding 내려받기">내려받기 ↗</a>
               </div>
             </div>
-            <p class="doc-font-note" id="docFontNote">나눔 글꼴은 네이버 공식 배포본을 받아 이 계정에만 설치해요.</p>
+            <p class="doc-font-note" id="docFontNote">
+              <span id="docFontInstallNote">나눔 글꼴은 네이버 공식 배포본을 받아 이 계정에만 설치해요.</span>
+              <span id="docFontDownloadNote">내려받은 글꼴을 OS에 설치한 뒤 이 목록을 다시 열어 주세요.</span>
+            </p>
           </div>
         </div>
       </div>
@@ -1089,7 +1188,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
         <input type="checkbox" role="switch" class="setting-toggle" id="settingSyncScroll" checked>
       </div>
       <div class="setting-row">
-        <label for="settingInlineEdit">본문 직접 편집<span class="setting-detail">문서 속성과 라이브 프리뷰를 끈 상태의 본문을 직접 편집합니다</span></label>
+        <label for="settingInlineEdit">본문 직접 편집<span class="setting-detail">문서 속성을 편집하고, 라이브 프리뷰를 끈 상태에서는 F2로 본문 블록을 편집합니다</span></label>
         <input type="checkbox" role="switch" class="setting-toggle" id="settingInlineEdit" checked>
       </div>
     </section>
@@ -1101,6 +1200,12 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       </div>
     </section>
   </div>
+  <footer class="settings-about" aria-label="앱 정보">
+    <div class="settings-about-copy">
+      <strong>Glide</strong> <span id="settingsAppVersion">버전 확인 중…</span>
+    </div>
+    <a class="button outline" id="settingsReleaseNotes" href="https://github.com/KangDongJi/Glide/releases" target="_blank" rel="noopener" hidden>릴리스 노트 ↗</a>
+  </footer>
 </dialog>
 <div id="menu" class="popup" hidden></div>
 <div id="openTabsMenu" class="popup open-tabs-menu" role="menu" aria-label="열린 탭" hidden></div>
@@ -1123,10 +1228,17 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   <form method="dialog" class="dialog-actions"><button type="submit" class="button outline">닫기</button></form>
 </dialog>
 <dialog id="newDialog" aria-labelledby="newTitle">
-  <form id="newForm">
-    <h2 id="newTitle">새 문서</h2>
-    <p id="newLocation"></p>
-    <input id="newName" aria-label="파일 이름" placeholder="파일 이름 (.md 생략 가능)" required>
+  <form id="newForm" novalidate>
+    <header class="new-header">
+      <h2 id="newTitle">새 문서</h2>
+      <p class="new-location"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>만들 위치</span><bdi id="newLocation"></bdi></p>
+    </header>
+    <div class="new-field">
+      <label for="newName">파일 이름</label>
+      <input id="newName" aria-describedby="newHint newError" autocomplete="off" spellcheck="false" required>
+      <p id="newHint">확장자를 생략하면 .md가 붙습니다.</p>
+      <p id="newError" role="alert" hidden></p>
+    </div>
     <div class="dialog-actions"><button type="button" class="button outline" id="cancelNew">취소</button><button type="submit" class="button primary">만들기</button></div>
   </form>
 </dialog>
@@ -1318,6 +1430,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     system: [],
     'nanum-gothic': ['NanumGothic', '나눔고딕'],
     'nanum-square': ['NanumSquare Neo', 'NanumSquare Neo TTF', 'NanumSquare Neo OTF', 'NanumSquare Neo Variable', '나눔스퀘어 네오 TTF'],
+    roboto: ['Roboto'],
+    'noto-sans': ['Noto Sans'],
     'system-serif': windows ? ['Batang', '바탕'] : ['AppleMyungjo'],
     'nanum-myeongjo': ['NanumMyeongjo', '나눔명조'],
     d2coding: ['D2Coding'],
@@ -1442,7 +1556,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   let newFolder = '';
   let statusTimer = 0;
   let jumpTimer = 0;
-  let syncing = true;
   let scrollGuard = false;
   let linkResultsExpanded = false;
   let nextTabId = 0;
@@ -1787,6 +1900,17 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     reading.scrollTop += box.top - reading.getBoundingClientRect().top + anchor.position * box.height;
   }
 
+  function renderEmptyDocument() {
+    const loading = !state.file && Boolean(treeLoadingTimer);
+    $('documentLoading').hidden = !loading;
+    $('empty').hidden = Boolean(state.file) || loading;
+    if (state.file || loading) return;
+    const hasFiles = visiblePaths().length > 0;
+    $('emptyTitle').textContent = hasFiles ? '문서를 선택하세요' : '이 폴더에 문서가 없어요';
+    $('emptyHint').textContent = hasFiles ? '왼쪽 목록에서 고르거나 파일, 문서 검색으로 찾으세요.' : '새 Markdown 문서를 만들거나 다른 폴더를 여세요.';
+    renderRecents();
+  }
+
   function renderDocument(anchor = null) {
     const metadataOpen = article.querySelector('.article-meta')?.open;
     const tocOpen = inlineToc?.open;
@@ -1794,11 +1918,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     currentHeadings = [];
     inlineToc = null;
     article.hidden = !state.file;
-    $('empty').hidden = Boolean(state.file);
-    if (!state.file) {
-      renderRecents();
-      return;
-    }
+    renderEmptyDocument();
+    if (!state.file) return;
     const { metadata, lines } = splitMarkdown(state.draft);
     const blocks = renderBlocks(lines);
     const titleIndex = blocks.findIndex((node) => node.tagName === 'H1');
@@ -2232,11 +2353,33 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     return group;
   }
 
+  let treeLoadingTimer = 0;
+
+  function showTreeLoading() {
+    const loading = $('treeLoading');
+    const documentProgress = $('documentProgress');
+    const tree = $('tree');
+    tree.setAttribute('aria-busy', 'true');
+    loading.hidden = false;
+    documentProgress.hidden = false;
+    clearTimeout(treeLoadingTimer);
+    // 샘플 목록은 메모리에 있으므로 프리뷰에서만 모션을 볼 수 있도록 스캔 대기를 재현한다.
+    treeLoadingTimer = setTimeout(() => {
+      treeLoadingTimer = 0;
+      renderTree();
+      tree.removeAttribute('aria-busy');
+      loading.hidden = true;
+      documentProgress.hidden = true;
+      renderEmptyDocument();
+    }, 1250);
+  }
+
   function renderTree(focusPath) {
+    $('folderName').textContent = state.folder;
+    if (treeLoadingTimer) return;
     const tree = $('tree');
     const paths = visiblePaths();
     const top = tree.scrollTop;
-    $('folderName').textContent = state.folder;
     tree.replaceChildren(paths.length ? treeRows(makeTree(paths)) : element('p', 'Markdown 파일이 없습니다.', 'tree-empty'));
     tree.scrollTop = top;
     if (focusPath) [...tree.querySelectorAll('[data-path]')].find((node) => node.dataset.path === focusPath)?.focus();
@@ -2355,7 +2498,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   function menuCommand([text, action, shortcut, disabled]) {
     const item = button('', () => { closePopup(true); action(); });
     item.dataset.menuAction = '';
-    item.disabled = Boolean(disabled);
+    item.disabled = Boolean(disabled) || !action;
+    if (!action) item.title = '실제 앱에서 사용할 수 있어요.';
     item.append(element('span', text));
     if (shortcut) item.append(element('kbd', shortcut));
     return item;
@@ -2404,19 +2548,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
         item.setAttribute('aria-expanded', String(i === index));
         item.tabIndex = i === index ? 0 : -1;
       }
-      const entries = groups[index][1];
       actions.setAttribute('aria-labelledby', categoryButtons[index].id);
-      actions.replaceChildren(...entries.map((entry) => {
-        if (!entry) {
-          const divider = element('hr');
-          divider.setAttribute('role', 'separator');
-          return divider;
-        }
+      actions.replaceChildren(...groups[index][1].map((entry) => {
         const item = menuCommand(entry);
-        const checked = entry[4];
-        item.setAttribute('role', checked === undefined ? 'menuitem' : 'menuitemradio');
-        if (checked !== undefined) item.setAttribute('aria-checked', String(checked));
-        if (checked) item.append(icon('check'));
+        item.setAttribute('role', 'menuitem');
         item.tabIndex = -1;
         return item;
       }));
@@ -2748,7 +2883,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     $('modeControl').hidden = !state.file;
     $('readMode').setAttribute('aria-pressed', String(!editing));
     $('editMode').setAttribute('aria-pressed', String(editing));
-    $('linksButton').disabled = !state.file;
     $('back').disabled = state.historyIndex <= 0;
     $('forward').disabled = state.historyIndex >= state.history.length - 1;
     renderStatusbar();
@@ -2989,6 +3123,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       state.recentFolders = [folder, ...state.recentFolders.filter((entry) => entry !== folder)].slice(0, recentLimit);
       storePreferences();
       const restored = restoreTabs(folder);
+      showTreeLoading();
       if (!path) { displayTab(restored ?? null, historyIndex); return true; }
       const existing = state.tabs.find((tab) => tab.path === path);
       if (existing) { displayTab(existing, historyIndex); return true; }
@@ -3022,13 +3157,31 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     if (entry) openFile(entry.file, entry.folder, { historyIndex: next });
   }
 
+  function setNewFileError(message) {
+    const error = $('newError');
+    error.textContent = message;
+    error.hidden = !message;
+    if (message) $('newName').setAttribute('aria-invalid', 'true');
+    else $('newName').removeAttribute('aria-invalid');
+  }
+
+  function updateNewFileHint() {
+    const name = $('newName').value.trim();
+    $('newHint').textContent = name && !/.+\.(md|markdown)$/i.test(name)
+      ? `만들 파일 · ${name}.md`
+      : '확장자를 생략하면 .md가 붙습니다.';
+  }
+
   function openNewFile(folder) {
     newFolder = folder;
     $('newLocation').textContent = state.folder + (folder ? '/' + folder : '');
-    $('newName').value = '';
-    $('newName').setCustomValidity('');
+    const input = $('newName');
+    input.value = 'untitled.md';
+    setNewFileError('');
+    updateNewFileHint();
     $('newDialog').showModal();
-    $('newName').focus();
+    input.focus();
+    input.setSelectionRange(0, input.value.length - 3);
   }
 
   function setMode(mode) {
@@ -3108,7 +3261,11 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       status.title = restart ? '앱을 다시 시작하면 적용돼요' : error ? '네트워크 오류로 글꼴을 내려받지 못했어요.' : '';
     }
     const note = $('docFontNote');
-    note.hidden = !docFontList.querySelector('button.doc-font-action:not([hidden])');
+    const installNote = $('docFontInstallNote');
+    const downloadNote = $('docFontDownloadNote');
+    installNote.hidden = !docFontList.querySelector('button.doc-font-action:not([hidden])');
+    downloadNote.hidden = !docFontList.querySelector('a.doc-font-action:not([hidden])');
+    note.hidden = installNote.hidden && downloadNote.hidden;
     if (note.hidden) docFontList.removeAttribute('aria-describedby');
     else docFontList.setAttribute('aria-describedby', note.id);
     placeDocFontPopup();
@@ -3165,6 +3322,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   }
 
   function openDocFontPopup() {
+    if (refreshDocFontSettings()) applyLayout();
     docFontTrigger.scrollIntoView({ block: 'nearest' });
     docFontPopup.hidden = false;
     docFontTrigger.setAttribute('aria-expanded', 'true');
@@ -3202,6 +3360,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     }
   }
 
+  let appVersionRequest;
+  function refreshReleaseNotes() {
+    $('settingsReleaseNotes').hidden = !navigator.onLine;
+  }
   function openSettings() {
     if (settingsPanel.open) return;
     closePopup(true);
@@ -3220,6 +3382,11 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     showPanelWidths();
     settingsPanel.showModal();
     settingsTabs.find((tab) => tab.tabIndex === 0)?.focus({ preventScroll: true });
+    refreshReleaseNotes();
+    appVersionRequest ??= fetch('../src-tauri/tauri.conf.json').then((response) => response.json());
+    appVersionRequest.then(({version}) => {
+      $('settingsAppVersion').textContent = `v${version}`;
+    }).catch(() => { $('settingsAppVersion').textContent = '현재 버전 확인 불가'; });
   }
 
   function selectSettingsTab(selected) {
@@ -3240,11 +3407,14 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   }
 
   function leftMinWidth() {
-    const forward = $('forward');
     const strip = document.querySelector('.navigation-strip');
-    if (forward && strip && forward.getClientRects().length) {
-      const pad = parseFloat(getComputedStyle(strip).paddingInlineEnd) || 9;
-      return Math.max(limits.left.min, Math.ceil(forward.getBoundingClientRect().right + pad));
+    const end = [$('forward'), $('sidebarToggle')].find((item) => item.getClientRects().length);
+    if (end && strip) {
+      const style = getComputedStyle(strip);
+      const modeWidth = $('modeControl').getBoundingClientRect().width;
+      const modeSpace = modeWidth ? modeWidth + parseFloat(style.columnGap) : 0;
+      const endOffset = end.getBoundingClientRect().right - strip.getBoundingClientRect().left;
+      return Math.max(limits.left.min, Math.ceil(endOffset + modeSpace + parseFloat(style.paddingInlineEnd)));
     }
     return limits.left.min;
   }
@@ -3815,7 +3985,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     showFindMatch(true);
   }
 
-  const pickerTitles = { tab: '새 탭에서 열기', folder: '작업 폴더 열기' };
+  const pickerTitles = { tab: '파일 열기', folder: '작업 폴더 열기' };
   let pickerType = 'folder';
 
   function openPicker(type) {
@@ -3901,9 +4071,25 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     if (popupAnchor) placePopup($('linksPopup'), popupAnchor);
   }
 
+  function setShowHidden(on) {
+    state.showHidden = on;
+    storePreferences();
+    renderTree();
+    resetChecks();
+  }
+
+  function appShortcut(key) {
+    if (windows) key = key.replace('\\', '\\(₩)');
+    return mac && !windows ? `⌘${key}` : `Ctrl+${key.replace('⇧', 'Shift+')}`;
+  }
+
   function showFolderMenu(event) {
     const menu = $('workspaceFolderMenu');
-    const open = menuCommand(['폴더 열기…', () => openPicker('folder'), modLabel + '+Shift+O']);
+    const open = menuCommand(['폴더 열기…', () => openPicker('folder'), appShortcut('⇧O')]);
+    const toggleHidden = menuCommand([
+      state.showHidden ? '숨김 폴더 숨기기' : '숨김 폴더 표시',
+      () => setShowHidden(!state.showHidden), appShortcut('⇧.'),
+    ]);
     const recent = element('div', undefined, 'recent-folders');
     const list = element('div');
     recent.setAttribute('role', 'group');
@@ -3914,7 +4100,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       const choose = menuCommand([folder, () => openFile(null, folder)]);
       const remove = button('', () => {
         const neighbor = row.nextElementSibling ?? row.previousElementSibling;
-        if (row.contains(document.activeElement)) (neighbor?.firstElementChild ?? open).focus();
+        if (row.contains(document.activeElement)) (neighbor?.firstElementChild ?? toggleHidden).focus();
         state.recentFolders = state.recentFolders.filter((entry) => entry !== folder);
         storePreferences();
         row.remove();
@@ -3927,63 +4113,55 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       list.append(row);
     }
     recent.hidden = !list.childElementCount;
-    menu.replaceChildren(open, recent);
+    menu.replaceChildren(open, recent, toggleHidden);
     for (const item of menu.querySelectorAll('button')) item.setAttribute('role', 'menuitem');
     showPopup(menu, $('folderMenu'), event.detail === 0);
   }
 
   function showAppMenu(event) {
+    const hasDoc = Boolean(state.file);
     const editing = state.mode === 'edit';
-    const split = stage.classList.contains('split');
+    const showSourceView = (view) => {
+      state.editView = view;
+      storePreferences();
+      if (editing) applyLayout();
+      else setMode('edit');
+    };
     cascadeFor($('appMenuButton'), [
       ['파일', [
-        ['새 문서…', () => openNewFile('')],
-        ['파일 열기…', openWorkspaceSearch, modLabel + '+O'],
-        ['새 탭에서 열기…', () => openPicker('tab')],
-        ['폴더 열기…', () => openPicker('folder'), modLabel + '+Shift+O'],
-        null,
-        [state.tabs.length > 1 ? '현재 탭 닫기' : '문서 닫기', () => openFile(null), '', !state.file],
-      ], 'file'],
+        ['새 문서', () => openNewFile('')],
+        ['파일 열기', () => openPicker('tab'), appShortcut('O')],
+        ['폴더 열기', () => openPicker('folder'), appShortcut('⇧O')],
+        ['탭 닫기', () => closeTab(state.tabs.find((tab) => tab.path === state.file), null, true), appShortcut('W'), !hasDoc],
+      ], 'folder'],
       ['편집', [
-        [editing ? '읽기로 전환' : '편집으로 전환', () => setMode(editing ? 'read' : 'edit'), modLabel + '+E', !state.file],
-        ['저장', saveFile, modLabel + '+S', !dirty()],
-        [syncing ? '스크롤 연동 끄기' : '스크롤 연동 켜기', () => {
-          syncing = !syncing;
-          notify(syncing ? '스크롤 연동 켜짐' : '스크롤 연동 꺼짐');
-        }, '', !editing],
+        ['읽기·편집 전환', () => setMode(editing ? 'read' : 'edit'), appShortcut('E'), !hasDoc],
+        ['저장', saveFile, appShortcut('S'), !hasDoc],
+        [state.syncScroll ? '스크롤 연동 끄기' : '스크롤 연동 켜기', () => {
+          state.syncScroll = !state.syncScroll;
+          storePreferences();
+        }, appShortcut('⇧Y'), !editing],
       ], 'code'],
       ['보기', [
-        ['미리보기', () => setMode('read'), '', !state.file, Boolean(state.file && !editing)],
-        ['코드 보기', () => {
-          setMode('edit');
-          state.editView = 'source';
-          applyLayout();
-        }, '', !state.file, editing && !split],
-        ['원문·미리보기 나란히 보기', () => {
-          setMode('edit');
-          state.editView = 'split';
-          applyLayout();
-        }, '', !state.file || document.body.clientWidth - layoutWidths().left < 780, split],
+        ['미리보기', () => setMode('read'), '', !hasDoc],
+        ['원문만 보기', () => showSourceView('source'), '', !hasDoc],
+        ['원문·미리보기 나란히 보기', () => showSourceView('split'), '', !hasDoc],
+        ['변경 기록', null],
       ], 'eye'],
       ['이동', [
-        ['파일, 문서 검색…', openWorkspaceSearch, modLabel + '+K'],
-        ['문서에서 찾기…', openDocumentFind, modLabel + '+F', !state.file],
-        null,
-        ['뒤로', () => navigateHistory(-1), '', $('back').disabled],
-        ['앞으로', () => navigateHistory(1), '', $('forward').disabled],
+        ['파일, 문서 검색', openWorkspaceSearch, appShortcut('K')],
+        ['문서에서 찾기', openDocumentFind, appShortcut('F'), !hasDoc],
+        ['관련 링크', () => {
+          linkResultsExpanded = false;
+          renderLinks();
+          showPopup($('linksPopup'), $('appMenuButton'));
+        }, '', !hasDoc],
       ], 'arrow-right'],
-      ['상태 미리보기', [
-        ['평상시', () => setDemo('idle'), '', !state.file],
-        ['외부에서 작성 중', () => setDemo('writing'), '', !state.file],
-        ['외부 변경점', () => setDemo('changed'), '', !state.file],
-        ['저장 실패', () => setDemo('save-error'), '', !state.file],
-        ['충돌', () => setDemo('conflict'), '', !state.file],
-      ], 'state'],
     ], event.detail === 0);
   }
 
   function syncScroll(from, to) {
-    if (!syncing || scrollGuard || !stage.classList.contains('split')) return;
+    if (!state.syncScroll || scrollGuard || !stage.classList.contains('split')) return;
     const max = from.scrollHeight - from.clientHeight;
     scrollGuard = true;
     to.scrollTop = max > 0 ? from.scrollTop / max * Math.max(0, to.scrollHeight - to.clientHeight) : 0;
@@ -4139,6 +4317,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   $('folderMenu').addEventListener('click', showFolderMenu);
   $('appMenuButton').addEventListener('click', showAppMenu);
   $('settingsClose').addEventListener('click', () => settingsPanel.close());
+  window.addEventListener('online', refreshReleaseNotes);
+  window.addEventListener('offline', refreshReleaseNotes);
   settingsPanel.addEventListener('close', () => closeDocFontPopup());
   let settingsBackdropPressed = false;
   settingsPanel.addEventListener('pointerdown', (event) => {
@@ -4241,12 +4421,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     state.inlineEdit = event.currentTarget.checked;
     storePreferences();
   });
-  $('settingHiddenFolders').addEventListener('change', (event) => {
-    state.showHidden = event.currentTarget.checked;
-    storePreferences();
-    renderTree();
-    resetChecks();
-  });
+  $('settingHiddenFolders').addEventListener('change', (event) => setShowHidden(event.currentTarget.checked));
   $('resetPanelWidths').addEventListener('click', () => {
     state.left = limits.left.defaultWidth;
     state.navigator = limits.navigator.defaultWidth;
@@ -4254,28 +4429,26 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     applyLayout();
     showPanelWidths();
   });
-  $('linksButton').addEventListener('click', () => {
-    linkResultsExpanded = false;
-    renderLinks();
-    showPopup($('linksPopup'), $('linksButton'));
-  });
   $('linkCheck').addEventListener('click', findBrokenLinks);
   $('newFile').addEventListener('click', () => openNewFile(''));
   $('cancelNew').addEventListener('click', () => $('newDialog').close());
-  $('newName').addEventListener('input', () => $('newName').setCustomValidity(''));
+  $('newName').addEventListener('input', () => {
+    setNewFileError('');
+    updateNewFileHint();
+  });
   $('newForm').addEventListener('submit', async (event) => {
     event.preventDefault();
     const input = $('newName');
     const name = input.value.trim();
     if (!name || /[\\/:*?"<>|]/.test(name) || name === '.' || name === '..') {
-      input.setCustomValidity('사용할 수 있는 파일 이름을 입력하세요.');
-      input.reportValidity();
+      setNewFileError(name ? '올바르지 않은 파일 이름입니다.' : '파일 이름을 입력하세요.');
+      input.focus();
       return;
     }
-    const path = (newFolder ? newFolder + '/' : '') + (/\.(md|markdown)$/i.test(name) ? name : name + '.md');
+    const path = (newFolder ? newFolder + '/' : '') + (/.+\.(md|markdown)$/i.test(name) ? name : name + '.md');
     if (Object.hasOwn(files(), path)) {
-      input.setCustomValidity('같은 이름의 파일이 있습니다.');
-      input.reportValidity();
+      setNewFileError('같은 이름의 파일이 이미 있습니다.');
+      input.focus();
       return;
     }
     $('newDialog').close();
@@ -4372,7 +4545,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       else if (key === 'h' && !event.shiftKey) openDocumentFind(true);
       else if (key === 'f' && event.altKey) openDocumentFind(true);
       else if (key === 'f' && !event.shiftKey) openDocumentFind(false);
-      else if (key === 'o' && event.shiftKey) openPicker('folder');
+      else if (key === 'o') openPicker(event.shiftKey ? 'folder' : 'tab');
       else openWorkspaceSearch();
     }
   });
@@ -4469,6 +4642,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   }
   refreshDocFontSettings();
   displayTab(firstTab, 0);
+  const demo = previewQuery.get('demo');
+  if (firstTab && ['writing', 'changed', 'save-error', 'conflict'].includes(demo)) setDemo(demo);
 })();
 </script>
 </body>

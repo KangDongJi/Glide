@@ -141,27 +141,6 @@ const StructuredEdit = (() => {
     return {cells, leading, trailing, end:base + (trailing ? pipes.at(-1) : line.trimEnd().length)};
   }
 
-  function tableCell(text, tableFrom, row, col) {
-    const lines = text.split('\n');
-    const lineIndex = row === 0 ? 0 : row + 1;
-    const line = lines[lineIndex];
-    if (line == null || !/^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[1] ?? '')) return null;
-    const base = tableFrom + lines.slice(0, lineIndex).reduce((sum, part) => sum + part.length + 1, 0);
-    const {cells, trailing, end} = tableLine(line, base);
-    if (!cells[col]) {
-      // 마크다운에 생략된 마지막 셀은 렌더러가 빈 셀로 채워 보여준다.
-      if (row === 0) return null;
-      const point = end + Number(trailing);
-      return {from:point, to:point, source:'', prefix:(trailing ? ' ' : ' | ') + '| '.repeat(col - cells.length), suffix:' |'};
-    }
-    const {from, to, source} = cells[col];
-    return {from, to, source};
-  }
-
-  function tableValue(item, next) {
-    return (item.prefix ?? '') + next.trim().replace(/\\.|[|\\]/g, part => part.length > 1 ? part : `\\${part}`) + (item.suffix ?? '');
-  }
-
   function openField(target, {value, label, commit}) {
     if (active?.target === target) return;
     if (active) void active.finish();
@@ -198,6 +177,6 @@ const StructuredEdit = (() => {
     input.select();
   }
 
-  return {frontmatterRange, properties, yamlValue, tableLine, tableCell, tableValue, openField,
+  return {frontmatterRange, properties, yamlValue, tableLine, openField,
     busy:() => !!active, idle:() => !active && !pending, flush:() => active?.finish() ?? pending ?? Promise.resolve(true), cancel:() => active?.finish(true)};
 })();

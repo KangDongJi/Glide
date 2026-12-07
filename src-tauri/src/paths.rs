@@ -21,6 +21,19 @@ pub fn is_within(root: &Path, candidate: &Path) -> bool {
     candidate.starts_with(root)
 }
 
+/// 트리의 루트 기준 경로를 파일 또는 폴더의 검증된 절대 경로로 바꾼다.
+pub fn resolve_tree_item(root: &Path, rel: &str) -> Result<PathBuf, PathDenied> {
+    let relative = Path::new(rel);
+    if rel.is_empty() || relative.components().any(|part| !matches!(part, Component::Normal(_))) {
+        return Err(PathDenied::BadComponent);
+    }
+    let target = root.join(relative).canonicalize().map_err(|_| PathDenied::NotFound)?;
+    if !is_within(root, &target) {
+        return Err(PathDenied::OutsideRoot);
+    }
+    Ok(target)
+}
+
 /// 문서 디렉터리 기준 상대 경로를 해석해 루트 안의 **기존 파일**로 확정한다.
 /// `rel`은 퍼센트 디코딩이 이미 한 번 끝난 값이어야 한다.
 pub fn resolve_existing(root: &Path, base_dir: &Path, rel: &str) -> Result<PathBuf, PathDenied> {

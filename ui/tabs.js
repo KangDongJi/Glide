@@ -193,7 +193,7 @@ const Tabs = (() => {
     return true;
   }
 
-  async function close(list) {
+  async function close(list, { keepTab = null, focusTab = false } = {}) {
     const targets = list.filter(contains);
     for (const doc of targets) if (!await confirm(doc)) return;
     for (const doc of targets) {
@@ -203,13 +203,14 @@ const Tabs = (() => {
       remove(doc);
       if (active) {
         Editing.adopt(null);
-        const next = documents[Math.min(index, documents.length - 1)];
+        const next = contains(keepTab) ? keepTab : documents[Math.min(index, documents.length - 1)];
         if (next) await activate(next);
         else showEmpty();
       }
     }
     render();
     saveSession();
+    if (focusTab) ($('#docTabs [aria-selected="true"]') || $('#emptyPrimary'))?.focus({ preventScroll: true });
   }
 
   async function savedAs(old, result) {
@@ -249,22 +250,33 @@ const Tabs = (() => {
 
   function menu(e, doc, button) {
     e.preventDefault();
+    closePopupMenu();
     const popup = $('#docTabsMenu');
     const index = documents.indexOf(doc);
+    const left = documents.slice(0, index);
+    const right = documents.slice(index + 1);
+    const closeAroundTab = targets => close(targets, { keepTab: doc, focusTab: true });
     const items = [
-      ['닫기', () => close([doc])],
-      ['다른 탭 닫기', () => close(documents.filter(item => item !== doc)), documents.length === 1],
-      ['왼쪽 탭 닫기', () => close(documents.slice(0, index)), index === 0],
-      ['오른쪽 탭 닫기', () => close(documents.slice(index + 1)), index === documents.length - 1],
-      ['모든 탭 닫기', () => close([...documents])],
-      ['상대 경로 복사', () => navigator.clipboard.writeText(doc.rel)],
-      [state.platform === 'macos' ? 'Finder에서 보기' : '파일 탐색기에서 보기', () => invoke('reveal_path', {rel:doc.rel}), doc.missing],
+      [documents.length === 1 ? '문서 닫기' : '탭 닫기', () => close([doc], { focusTab: true })],
+      null,
+      ['다른 탭 닫기', () => closeAroundTab([...left, ...right]), documents.length === 1],
+      ['왼쪽 탭 닫기', () => closeAroundTab(left), !left.length],
+      ['오른쪽 탭 닫기', () => closeAroundTab(right), !right.length],
+      null,
+      ['모든 탭 닫기', () => close([...documents], { focusTab: true })],
     ];
-    popup.replaceChildren(...items.map(([label, run, disabled]) => {
+    popup.replaceChildren(...items.map(entry => {
+      if (!entry) {
+        const separator = document.createElement('hr');
+        separator.setAttribute('role', 'separator');
+        return separator;
+      }
+      const [label, run, disabled] = entry;
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'app-menu-item';
-      item.setAttribute('role','menuitem');
+      item.setAttribute('role', 'menuitem');
+      item.tabIndex = -1;
       item.textContent = label;
       item.disabled = !!disabled;
       item.onclick = () => {
@@ -274,9 +286,9 @@ const Tabs = (() => {
       return item;
     }));
     const rect = button.getBoundingClientRect();
-    popup.style.left = Math.min(e.clientX || rect.left, window.innerWidth - 180) + 'px';
-    popup.style.top = (e.clientY || rect.bottom) + 'px';
     showPopupMenu(popup, button);
+    popup.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - popup.offsetWidth - 8))}px`;
+    popup.style.top = `${Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - popup.offsetHeight - 8))}px`;
   }
 
   function showOpenTabs(last = false) {

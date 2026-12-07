@@ -642,6 +642,7 @@ const Enhance = (() => {
     const budget = readingBudget();
     const room = layout.clientWidth - budget;
     const minSide = typeof sideMinWidth === 'function' ? sideMinWidth() : 160;
+    layout.style.setProperty('--side-min', `${minSide}px`);
     const wantsMap = !!state.doc && minimapEnabled;
     const reserve = wantsMap && room >= minSide + MIN_RIGHT_WIDTH ? MIN_RIGHT_WIDTH : 0;
     const hidden = layout.classList.contains('no-side');

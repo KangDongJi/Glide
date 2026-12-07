@@ -93,6 +93,10 @@
     <button id="btnSidebar" class="icon-btn" data-shortcut="\" title="사이드바" aria-label="사이드바" aria-expanded="true" aria-controls="sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
     <button id="btnBack" class="icon-btn" title="뒤로 (Alt+←)" aria-label="뒤로" disabled><svg aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
     <button id="btnForward" class="icon-btn" title="앞으로 (Alt+→)" aria-label="앞으로" disabled><svg aria-hidden="true"><use href="#i-chevron"/></svg></button>
+    <div class="mode-tools" id="modeTools" role="group" aria-label="보기 모드" hidden>
+      <button id="btnRead" class="icon-btn" aria-pressed="true" aria-label="미리보기" title="미리보기" disabled><svg aria-hidden="true"><use href="#i-eye"/></svg></button>
+      <button id="btnEdit" class="icon-btn" aria-pressed="false" aria-label="Markdown 편집" data-shortcut="E" title="Markdown 편집" disabled><svg aria-hidden="true"><use href="#i-code"/></svg></button>
+    </div>
     </div>
     <div id="tabZone" class="tab-zone" data-tauri-drag-region hidden>
       <div id="docTabs" class="doc-tabs" role="tablist" aria-label="열린 문서"></div>
@@ -100,11 +104,6 @@
     </div>
     <span class="spacer toolbar-drag" data-tauri-drag-region></span>
     <button id="btnSync" class="icon-btn" data-shortcut="⇧Y" aria-pressed="true" title="스크롤 연동" aria-label="스크롤 연동" hidden><svg aria-hidden="true"><use href="#i-link"/></svg></button>
-    <div class="mode-tools" id="modeTools" role="group" aria-label="보기 모드" hidden>
-      <button id="btnRead" class="icon-btn" aria-pressed="true" aria-label="미리보기" title="미리보기" disabled><svg aria-hidden="true"><use href="#i-eye"/></svg></button>
-      <button id="btnEdit" class="icon-btn" aria-pressed="false" aria-label="Markdown 편집" data-shortcut="E" title="Markdown 편집" disabled><svg aria-hidden="true"><use href="#i-code"/></svg></button>
-    </div>
-    <button id="btnLinks" class="icon-btn" type="button" aria-label="관련 링크" title="관련 링크" aria-expanded="false" aria-controls="linksPane" disabled hidden><svg aria-hidden="true"><use href="#i-link"/></svg></button>
     <div class="window-controls" id="windowControls" role="group" aria-label="창 제어" hidden>
       <button type="button" class="icon-btn" id="btnMinimize" aria-label="창 최소화" title="창 최소화"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
       <button type="button" class="icon-btn" id="btnMaximize" aria-label="창 최대화" title="창 최대화"><svg aria-hidden="true"><use href="#i-window-max"/></svg></button>
@@ -140,6 +139,7 @@
         </div>
         <div id="openQueueList" class="open-queue-list"></div>
       </div>
+      <div id="folderTreeProgress" class="startup-progress folder-tree-progress" aria-hidden="true" hidden></div>
       <div class="side-body" id="tree"><p class="muted side-empty">문서나 폴더를 열면 목록이 표시됩니다.</p></div>
       <div class="sidebar-footer">
         <button type="button" class="sidebar-settings" id="btnSidebarSettings" data-shortcut="," aria-haspopup="dialog" aria-controls="settingsPanel" title="설정">
@@ -186,6 +186,7 @@
         <div id="editorInput"></div>
       </section>
     </div>
+    <div id="folderDocProgress" class="startup-progress folder-doc-progress" aria-hidden="true" hidden></div>
     <section class="content" id="content" aria-label="문서 보기" tabindex="0">
       <section class="startup-loading" id="startupLoading" aria-labelledby="startupStatus">
         <div class="startup-progress" id="startupProgress" role="progressbar" aria-labelledby="startupStatus"></div>
@@ -202,7 +203,15 @@
         </details>
         <div id="docBody" aria-busy="true"></div>
         <template id="emptyTemplate">
-          <div class="empty">
+          <div id="folderWaiting" class="folder-waiting" hidden>
+            <div class="folder-character-scene" aria-hidden="true">
+              <span class="folder-headwind"></span>
+              <span class="folder-headwind folder-headwind-lower"></span>
+              <img class="folder-character" src="loading-character.png" alt="" width="74" height="74" loading="lazy" decoding="async">
+            </div>
+            <p role="status">문서 목록을 불러오는 중…</p>
+          </div>
+          <div class="empty" id="emptyView">
             <img class="empty-logo" src="icon.png" alt="" width="64" height="64">
             <div role="status">
               <h2 id="emptyTitle" class="empty-title"></h2>
@@ -240,7 +249,7 @@
   <nav class="toc-popover" id="tocPane" aria-label="문서 목차" hidden>
     <ul class="toc-list" id="outlineList"></ul>
   </nav>
-  <section id="linksPane" class="rp-body p5-links-pane links-popover" aria-label="관련 링크" hidden>
+  <section id="linksPane" class="rp-body p5-links-pane links-popover" aria-label="관련 링크" tabindex="-1" hidden>
         <section class="p5-section" aria-label="백링크">
           <div class="p5-head">
             <span class="p5-title">백링크</span>
@@ -333,6 +342,20 @@
                 <button type="button" class="pill doc-font-action" data-install-font aria-label="나눔스퀘어 네오 설치">설치</button>
                 <span class="doc-font-result" id="docFontNanumSquareResult" role="status"></span>
               </div>
+              <div class="doc-font-row" role="presentation">
+                <div class="doc-font-option" id="docFontRoboto" role="option" data-font="roboto" aria-selected="false" aria-disabled="true">
+                  <span class="doc-font-sample" data-font="roboto">Roboto</span>
+                  <svg class="doc-font-check" aria-hidden="true"><use href="#i-check"/></svg>
+                </div>
+                <button type="button" class="pill doc-font-action" data-download-font="https://fonts.google.com/specimen/Roboto" aria-label="Roboto 내려받기">내려받기 ↗</button>
+              </div>
+              <div class="doc-font-row" role="presentation">
+                <div class="doc-font-option" id="docFontNotoSans" role="option" data-font="noto-sans" aria-selected="false" aria-disabled="true">
+                  <span class="doc-font-sample" data-font="noto-sans">Noto Sans</span>
+                  <svg class="doc-font-check" aria-hidden="true"><use href="#i-check"/></svg>
+                </div>
+                <button type="button" class="pill doc-font-action" data-download-font="https://fonts.google.com/specimen/Noto+Sans" aria-label="Noto Sans 내려받기">내려받기 ↗</button>
+              </div>
               <div class="doc-font-divider" aria-hidden="true"></div>
               <div class="doc-font-row" role="presentation">
                 <div class="doc-font-option" id="docFontSystemSerif" role="option" data-font="system-serif" aria-selected="false" aria-disabled="true" aria-describedby="docFontSystemSerifResult">
@@ -355,10 +378,13 @@
                   <span class="doc-font-sample" data-font="d2coding">D2Coding</span>
                   <svg class="doc-font-check" aria-hidden="true"><use href="#i-check"/></svg>
                 </div>
-                <button type="button" class="pill doc-font-action" id="downloadD2Coding" aria-label="D2Coding 내려받기">내려받기 ↗</button>
+                <button type="button" class="pill doc-font-action" data-download-font="https://github.com/naver/d2-coding-font/releases/latest" aria-label="D2Coding 내려받기">내려받기 ↗</button>
               </div>
             </div>
-            <p class="doc-font-note" id="docFontNote">나눔 글꼴은 네이버 공식 배포본을 받아 이 계정에만 설치해요.</p>
+            <p class="doc-font-note" id="docFontNote">
+              <span id="docFontInstallNote">나눔 글꼴은 네이버 공식 배포본을 받아 이 계정에만 설치해요.</span>
+              <span id="docFontDownloadNote">내려받은 글꼴을 OS에 설치한 뒤 이 목록을 다시 열어 주세요.</span>
+            </p>
           </div>
         </div>
       </div>
@@ -409,7 +435,7 @@
         <input type="checkbox" role="switch" class="setting-toggle" id="settingSyncScroll" checked>
       </div>
       <div class="setting-row">
-        <label for="settingInlineEdit">본문 직접 편집<span class="setting-detail">문서 속성과 라이브 프리뷰를 끈 상태의 본문을 직접 편집합니다</span></label>
+        <label for="settingInlineEdit">본문 직접 편집<span class="setting-detail">문서 속성을 편집하고, 라이브 프리뷰를 끈 상태에서는 F2로 본문 블록을 편집합니다</span></label>
         <input type="checkbox" role="switch" class="setting-toggle" id="settingInlineEdit" checked>
       </div>
     </section>
@@ -421,18 +447,29 @@
       </div>
     </section>
   </div>
+  <footer class="settings-about" aria-label="앱 정보">
+    <div class="settings-about-copy">
+      <strong>Glide</strong> <span id="settingsAppVersion">버전 확인 중…</span>
+      <span id="settingsReleaseStatus" class="settings-release-status" role="status" hidden></span>
+    </div>
+    <button type="button" class="pill" id="settingsReleaseNotes" hidden>릴리스 노트 ↗</button>
+  </footer>
 </dialog>
   <dialog id="createDocDialog" class="p4-modal" aria-labelledby="createDocTitle">
-    <form id="createDocForm" class="create-doc-form">
-      <h2 id="createDocTitle">새 문서</h2>
+    <form id="createDocForm" class="create-doc-form" novalidate>
+      <header class="create-doc-header">
+        <h2 id="createDocTitle">새 문서</h2>
+        <p class="create-doc-location"><svg aria-hidden="true"><use href="#i-folder"/></svg><span>만들 위치</span><bdi id="createDocLocation"></bdi></p>
+      </header>
       <div class="create-doc-field">
         <label for="createDocName">파일 이름</label>
-        <input id="createDocName" type="text" aria-describedby="createDocHint" autocomplete="off" spellcheck="false" required>
+        <input id="createDocName" type="text" aria-describedby="createDocHint createDocError" autocomplete="off" spellcheck="false" required>
         <p class="create-doc-hint" id="createDocHint">확장자를 생략하면 .md가 붙습니다.</p>
+        <p class="create-doc-error" id="createDocError" role="alert" hidden></p>
       </div>
       <div class="create-doc-actions">
         <button type="button" id="createDocCancel" class="pill">취소</button>
-        <button type="submit" class="pill primary">만들기</button>
+        <button type="submit" id="createDocSubmit" class="pill primary">만들기</button>
       </div>
     </form>
   </dialog>
@@ -462,7 +499,7 @@
     <div id="wsSearchList" class="p4-modal-list" role="listbox" aria-label="검색 결과"></div>
   </dialog>
   <div id="openTabsMenu" class="app-menu tree-ctx-menu open-tabs-menu" role="menu" aria-label="열린 탭" hidden></div>
-  <div id="docTabsMenu" class="app-menu tree-ctx-menu" role="menu" aria-label="문서 탭 메뉴" hidden></div>
+  <div id="docTabsMenu" class="app-menu" role="menu" aria-label="문서 탭 메뉴" hidden></div>
   <div id="treeCtxMenu" class="app-menu tree-ctx-menu" role="menu" aria-label="문서 트리 메뉴" hidden></div>
   <footer class="statusbar" id="statusbar">
     <div id="fileStats" class="file-stats"></div>
