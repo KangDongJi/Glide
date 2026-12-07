@@ -319,7 +319,7 @@ const Diagram = (() => {
         primaryColor: cssVar('--shell-panel', ''),
         primaryTextColor: cssVar('--doc-text', ''),
         primaryBorderColor: cssVar('--accent', ''),
-        lineColor: cssVar('--doc-text-muted', ''),
+        lineColor: cssVar('--ui-foreground-muted', ''),
         secondaryColor: cssVar('--shell-sidebar', ''),
         tertiaryColor: cssVar('--doc-code-block-bg', ''),
       },
