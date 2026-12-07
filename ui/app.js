@@ -95,14 +95,28 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'b' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); if (typeof Enhance !== 'undefined') Enhance.setTailFollow(!Enhance.isTailFollow()); }
   else if ((e.key === '.' || e.key === '>') && e.shiftKey) { e.preventDefault(); e.stopPropagation(); DocTree.toggleShowHidden(); }
 }, true);
-function setSidebarHidden(hidden, persist = true) {
+let sidebarHidden = false;
+let emptySidebarHidden = true;
+
+function hasWorkspace() {
+  return !!(state.doc || folderView || workspaceTree);
+}
+
+function syncSidebarVisibility() {
+  const layout = $('#layout');
+  const hidden = hasWorkspace() ? sidebarHidden : emptySidebarHidden;
+  if (layout.classList.contains('no-side') === hidden) return;
   if (hidden && !$('#workspaceMenu').hidden) {
     closePopupMenu();
     $('#btnSidebar').focus({ preventScroll: true });
   }
-  $('#layout').classList.toggle('no-side', !!hidden);
+  layout.classList.toggle('no-side', hidden);
   Enhance.syncRightPanel();
-  if (persist && typeof P4 !== 'undefined') P4.saveSession({ sidebarHidden: !!hidden });
+}
+function setSidebarHidden(hidden, persist = true) {
+  sidebarHidden = !!hidden;
+  syncSidebarVisibility();
+  if (persist && typeof P4 !== 'undefined') P4.saveSession({ sidebarHidden });
 }
 function toggleSidebar() {
   const layout = $('#layout');
@@ -114,7 +128,11 @@ function toggleSidebar() {
     return;
   }
   const hidden = !layout.classList.contains('no-side');
-  setSidebarHidden(hidden, true);
+  if (hasWorkspace()) setSidebarHidden(hidden);
+  else {
+    emptySidebarHidden = hidden;
+    syncSidebarVisibility();
+  }
 }
 
 /* 본문 폭 4단계: 좁게(640px) · 보통(780px) · 넓게(1080px) · 아주 넓게(1360px). 화면·인쇄 같은 규칙, 기기별 저장 (SPEC §6.5, §10 P3a+ ⑥) */
@@ -960,6 +978,7 @@ async function openFolder(args) {
       state.writing = state.missing = false;
       $('#writing').hidden = true;
       folderView = res;
+      syncSidebarVisibility();
       if (workspaceTree?.rootGen !== res.rootGen) {
         setFolderTreeLoading(res.rootGen);
         DocTree.setLoading(res.rootName);
@@ -1010,6 +1029,7 @@ async function loadDoc(cmd, args, label, opts = {}) {
 
 function showActiveDoc(d, opts = {}) {
   folderView = null;
+  syncSidebarVisibility();
   P4.closeWorkspaceSearch();
   setLinksOpen(false);
   $('#timelineDialog').close();
@@ -1533,6 +1553,7 @@ function errText(err) { return err && err.message ? err.message : String(err); }
       if (tree.rootGen < Math.max(workspaceTree?.rootGen ?? 0, folderView?.rootGen ?? 0, pendingFolderTreeGen ?? 0)) return;
       workspaceTree = tree;
       DocTree.setData(tree);
+      syncSidebarVisibility();
       if (pendingFolderTreeGen !== null) setFolderTreeLoading(null);
       P4.onTreeRoot(tree.rootName, tree.rootGen);
       updateEmptyMessage();

@@ -90,7 +90,7 @@
       <button id="btnMenu" class="icon-btn" title="앱 메뉴" aria-label="앱 메뉴" aria-haspopup="menu" aria-expanded="false" aria-controls="appMenu"><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
       <div id="appMenu" class="app-menu" role="menu" aria-labelledby="btnMenu" hidden></div>
     </div>
-    <button id="btnSidebar" class="icon-btn" data-shortcut="\" title="사이드바" aria-label="사이드바" aria-expanded="true" aria-controls="sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
+    <button id="btnSidebar" class="icon-btn" data-shortcut="\" title="사이드바" aria-label="사이드바" aria-expanded="false" aria-controls="sidebar"><svg aria-hidden="true"><use href="#i-sidebar-closed"/></svg></button>
     <button id="btnBack" class="icon-btn" title="뒤로 (Alt+←)" aria-label="뒤로" disabled><svg aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
     <button id="btnForward" class="icon-btn" title="앞으로 (Alt+→)" aria-label="앞으로" disabled><svg aria-hidden="true"><use href="#i-chevron"/></svg></button>
     <div class="mode-tools" id="modeTools" role="group" aria-label="보기 모드" hidden>
@@ -111,7 +111,7 @@
     </div>
   </header>
   <div id="sideBackdrop" aria-hidden="true" hidden></div>
-  <main class="layout" id="layout">
+  <main class="layout no-side" id="layout">
     <aside class="sidebar" id="sidebar">
       <div class="side-head">
         <button type="button" class="side-root-button" id="btnWorkspaceMenu" aria-labelledby="treeRoot" aria-haspopup="menu" aria-controls="workspaceMenu" aria-expanded="false" title="작업 폴더 메뉴">
