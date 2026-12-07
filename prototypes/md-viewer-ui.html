@@ -417,14 +417,14 @@ details[open] summary .chev { transform: rotate(180deg); }
 .toc-list { display: grid; gap: 2px; max-height: 15rem; overflow: auto; margin-bottom: 9px; }
 .toc-link { text-align: left; color: var(--body); border: 0; background: transparent; border-radius: 4px; padding: 4px 7px; padding-left: calc(7px + var(--level) * 13px); min-height: 27px; }
 .toc-link:hover, .toc-link[aria-current] { color: var(--accent); background: var(--accent-soft); }
-.document-nav { grid-column: 2; grid-row: 1; position: sticky; top: 0; display: flex; align-self: start; min-width: 0; height: var(--reading-height); }
-.outline-trigger { display: flex; flex-direction: column; gap: 3px; flex: 0 0 var(--outline-trigger-width); align-self: flex-start; margin-top: var(--outline-top, 40px); margin-inline-end: var(--outline-scroll-gap); min-height: 31px; padding: 8px 5px; border: 0; border-radius: 5px; background: transparent; }
+.document-nav { --outline-top: 40px; grid-column: 2; grid-row: 1; position: sticky; top: 0; display: flex; align-self: start; min-width: 0; height: var(--reading-height); }
+.outline-trigger { display: flex; flex-direction: column; gap: 3px; flex: 0 0 var(--outline-trigger-width); align-self: flex-start; margin-top: var(--outline-top); margin-inline-end: var(--outline-scroll-gap); min-height: 31px; padding: 8px 5px; border: 0; border-radius: 5px; background: transparent; }
 .outline-trigger:hover { background: var(--nav); }
 .outline-trigger:focus-visible { outline-offset: -2px; }
 .outline-trigger.outline-trigger-icon { align-items: center; justify-content: center; padding: 0; color: var(--muted); }
 .outline-trigger-icon .icon { width: 15px; height: 15px; }
 .outline-trigger-icon:is(:hover, [aria-expanded="true"]) { color: var(--ink); }
-.outline-hint { display: none; position: absolute; z-index: 2; inset-inline-end: calc(100% + 5px); top: var(--outline-top, 8px); padding: 3px 7px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 4px; font-size: 12px; white-space: nowrap; pointer-events: none; }
+.outline-hint { display: none; position: absolute; z-index: 2; inset-inline-end: calc(100% + 5px); top: var(--outline-top); padding: 3px 7px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 4px; font-size: 12px; white-space: nowrap; pointer-events: none; }
 .document-nav:has(:is(.outline-trigger, .map-outline-trigger):focus-visible[aria-expanded="false"]) .outline-hint { display: block; }
 .reading.has-minimap .outline-hint { top: 8px; }
 .outline-mark { --depth: 0; display: flex; align-items: center; height: 4px; }
@@ -3313,12 +3313,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     article.style.setProperty('--doc-fs', docFontSizes[state.fontSize]);
     article.style.setProperty('--doc-lh', docLineHeights[state.lineHeight]);
     if (inlineToc) inlineToc.hidden = Boolean(outlineWidth || navigator) || currentHeadings.length <= 1;
-    if (outlineWidth && !sourceOnly) {
-      const title = currentHeadings[0];
-      const lineHeight = parseFloat(getComputedStyle(title).lineHeight);
-      const titleOffset = title.getBoundingClientRect().top - reading.getBoundingClientRect().top + reading.scrollTop;
-      layout.style.setProperty('--outline-top', Math.max(0, titleOffset + lineHeight / 2 - 9) + 'px');
-    }
     mapContent = null;
     if (anchor) restoreReading(anchor);
     revealActiveTab();

@@ -844,12 +844,6 @@ const Enhance = (() => {
       closeOutline();
       return;
     }
-    if (!isRightVisible()) {
-      const title = list.firstElementChild.firstElementChild._heading;
-      const lineHeight = parseFloat(getComputedStyle(title).lineHeight);
-      const offset = title.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop;
-      rail.style.setProperty('--outline-top', `${Math.max(0, offset + lineHeight / 2 - 9)}px`);
-    }
     placeOutline();
   }
 

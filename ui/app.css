@@ -948,7 +948,7 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .has-minimap .content{scrollbar-width:none}
 .has-minimap .content::-webkit-scrollbar{display:none}
 .right-panel{border-left:0}
-.outline-rail{position:sticky;top:0;min-width:0;padding-top:var(--outline-top,40px)}
+.outline-rail{position:sticky;top:0;min-width:0;padding-top:40px}
 .outline-trigger{display:flex;flex-direction:column;gap:3px;width:30px;min-height:31px;padding:8px 5px;border:0;border-radius:5px}
 .outline-trigger:hover{background:var(--toc-hover)}
 .outline-trigger:focus-visible{outline-offset:-2px}
