@@ -11,6 +11,7 @@
   ⑧ 배포 설정 정합성(tauri.conf.json, docs/RELEASE.md) 및 외부 CDN 참조 0건
   ⑨ 대기 목록 항목은 미저장 확인 취소 시 유지, 열기 성공·실패 시 제거
   ⑩ 네이티브 찾기·정규식 및 우측 패널의 방향키 너비 조절·세션 복원
+  ⑪ 한글 조합 확정 후 문서 내 찾기 결과 갱신
 """
 from __future__ import annotations
 
@@ -89,7 +90,7 @@ graph LR
 """
             )
         second_doc = ws / "p4-second.md"
-        second_doc.write_text("# P4 두 번째 문서\n\n멱등키_고유토큰 본문 1입니다.\n", encoding="utf-8")
+        second_doc.write_text("# P4 두 번째 문서\n\n멱등키_고유토큰 본문 1입니다.\n\n1장, 1a, 1절\n", encoding="utf-8")
         third_doc = ws / "p4-third.md"
         third_doc.write_text("# P4 세 번째 문서\n\n멱등키_고유토큰 본문 2입니다.\n", encoding="utf-8")
         huge_doc = ws / "huge-over-2mb.md"
@@ -214,6 +215,14 @@ graph LR
             and len(set(native.get("minimapPref") or [])) == 1
             and len(set(r2.get("minimapPref") or [])) == 1,
             f"native={native} restoredWidth={r2.get('rightWidth')} restoredPref={r2.get('minimapPref')}",
+        )
+        preview_hangul = native.get("previewHangulFind")
+        editor_hangul = native.get("editorHangulFind")
+        expected_hangul = {"prefixCount": "1 / 4", "composingCount": "1 / 4", "committedCount": "1 / 1", "asciiFound": True}
+        runner.check(
+            "⑪ 본문·편집기에서 한글 조합 확정 뒤 전체 검색어로 갱신",
+            preview_hangul == expected_hangul and editor_hangul == expected_hangul,
+            f"preview={preview_hangul} editor={editor_hangul}",
         )
 
     runner.finish()

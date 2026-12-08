@@ -947,6 +947,7 @@ const Editing = (() => {
   let refreshFind = () => {};
   function initFind() {
     let inEditor = false, index = -1, matches = [], limited = false;
+    let searchedQuery = '';
     let returnFocus = null, fallbackRange = null;
     let worker = null, deadline = null, searchSeq = 0;
     const options = { caseSensitive: false, wholeWord: false, regexp: false };
@@ -1152,6 +1153,7 @@ const Editing = (() => {
       stopSearch();
       clearMatches();
       const query = input.value;
+      searchedQuery = query;
       $('#findClear').hidden = !query;
       updateCount('');
       if (!query || !state.doc) return;
@@ -1225,7 +1227,11 @@ const Editing = (() => {
     }
     bar.onsubmit = e => { e.preventDefault(); step(1); };
     prev.onclick = () => step(-1);
-    input.oninput = (e) => { if (!e.isComposing) search(); };
+    function searchChangedQuery() {
+      if (!bar.hidden && input.value !== searchedQuery) search();
+    }
+    input.oninput = (e) => { if (!e.isComposing) searchChangedQuery(); };
+    input.addEventListener('compositionend', searchChangedQuery);
     input.onkeydown = (e) => {
       if (e.key === 'Enter' && e.shiftKey && !e.isComposing) { e.preventDefault(); step(-1); }
     };

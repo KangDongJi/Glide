@@ -456,6 +456,20 @@ const SelfTest = (() => {
       }
       return $('#findCount').textContent === expected;
     }
+    async function checkHangulFind() {
+      await checkFind('1', '1 / 4');
+      const prefixCount = $('#findCount').textContent;
+      findText.dispatchEvent(new CompositionEvent('compositionstart'));
+      findText.value = '1장';
+      findText.dispatchEvent(new InputEvent('input', { data: '장', isComposing: true }));
+      const composingCount = $('#findCount').textContent;
+      // 마지막 input이 조합 중으로 전달되는 순서를 재현한다.
+      findText.dispatchEvent(new CompositionEvent('compositionend', { data: '장' }));
+      const committedCount = $('#findCount').textContent;
+      const asciiFound = await checkFind('1a', '1 / 1');
+      return { prefixCount, composingCount, committedCount, asciiFound };
+    }
+    const previewHangulFind = await checkHangulFind();
     findRegex.click();
     const findRegexWorks = await checkFind('^P4.+문서$', '1 / 1');
     const invalidRegexShown = await checkFind('[', '정규식 형식이 올바르지 않습니다.') && findText.getAttribute('aria-invalid') === 'true';
@@ -472,8 +486,9 @@ const SelfTest = (() => {
     }
     const menuOpenedEditorFind = !$('#findBar').hidden && document.activeElement === $('#findText');
     const editorRegexWorks = await checkFind('^# P4.+문서$', '1 / 1');
-    await checkFind('', '');
     findRegex.click();
+    const editorHangulFind = await checkHangulFind();
+    await checkFind('', '');
     $('#findClose').click();
     Editor.focus();
     const cmContent = $('#editor .cm-content') || $('#editor');
@@ -566,7 +581,7 @@ const SelfTest = (() => {
           cancelHitCount: searchAfterCancel.hits.length,
         },
         quickOpen: { quickOpenedDoc, menuOpenedQuick, quickMovedSelection },
-        nativeUi: { menuOpenedFind, menuOpenedEditorFind, findRegexWorks, invalidRegexShown, editorRegexWorks, minimapWasEnabled, minimapPref: [minimapPref, savedMinimapPref()], widthBefore, chosenRightWidth },
+        nativeUi: { menuOpenedFind, menuOpenedEditorFind, findRegexWorks, invalidRegexShown, editorRegexWorks, previewHangulFind, editorHangulFind, minimapWasEnabled, minimapPref: [minimapPref, savedMinimapPref()], widthBefore, chosenRightWidth },
         history: { stayedInSecondOnCmdBracket, afterBackDoc, afterForwardDoc },
         cspViolations: state.cspViolations,
       },
