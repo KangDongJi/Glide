@@ -520,10 +520,10 @@
         <button id="btnGitNext" type="button" class="icon-btn" title="다음 Git 변경" aria-label="다음 Git 변경"><svg aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
       </div>
     </div>
-    <div id="diffTools" class="diff-tools" hidden>
-      <button id="btnDiffToggle" class="pill diff-pill" aria-pressed="true" title="변경 하이라이트 토글">변경 0곳</button>
-      <button id="btnDiffPrev" class="icon-btn" title="이전 변경점 (Shift+F7)" aria-label="이전 변경점"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
-      <button id="btnDiffNext" class="icon-btn" title="다음 변경점 (F7)" aria-label="다음 변경점"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
+    <div id="diffTools" class="diff-tools" role="group" aria-label="외부 변경 표시" hidden>
+      <button id="btnDiffToggle" class="pill diff-pill" aria-pressed="true" title="외부 변경 표시 켜기/끄기 (청록은 추가, 파랑은 수정)">외부 변경 0곳</button>
+      <button id="btnDiffPrev" class="icon-btn" title="이전 외부 변경점 (Shift+F7)" aria-label="이전 외부 변경점"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
+      <button id="btnDiffNext" class="icon-btn" title="다음 외부 변경점 (F7)" aria-label="다음 외부 변경점"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
     </div>
     <button id="btnTail" class="icon-btn" data-shortcut="⇧B" aria-pressed="false" title="새 내용 따라가기" aria-label="새 내용 따라가기" hidden><svg aria-hidden="true"><use href="#i-tail"/></svg></button>
     <span class="status" id="status" role="status"></span>

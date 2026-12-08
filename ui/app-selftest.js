@@ -741,18 +741,40 @@ const SelfTest = (() => {
     await new Promise((r) => setTimeout(r, 80));
 
     const body = $('#docBody');
+    $('#btnGitDiff').click();
+    const markerChecks = ['add', 'mod'].map((kind) => {
+      const block = body.querySelector(`.git-${kind}`);
+      const marker = block?.querySelector(`.git-marker-${kind}`);
+      if (!marker) return null;
+      const blockBefore = block.getBoundingClientRect();
+      const markerBefore = marker.getBoundingClientRect();
+      const gitColor = getComputedStyle(marker, '::before').backgroundColor;
+      block.classList.add(`chg-${kind}`);
+      const blockAfter = block.getBoundingClientRect();
+      const markerAfter = marker.getBoundingClientRect();
+      const shadow = getComputedStyle(block).boxShadow;
+      body.classList.add('diff-off');
+      const hiddenShadow = getComputedStyle(block).boxShadow;
+      body.classList.remove('diff-off');
+      block.classList.remove(`chg-${kind}`);
+      return {
+        sameColor: shadow.includes(gitColor),
+        stableBlock: blockBefore.x === blockAfter.x && blockBefore.width === blockAfter.width
+          && blockBefore.height === blockAfter.height,
+        stableGitMarker: markerBefore.x === markerAfter.x,
+        outsideBlock: markerAfter.right < blockAfter.left,
+        externalHidden: hiddenShadow === 'none',
+      };
+    });
     const trackedUi = {
       toolsVisible: !$('#gitTools').hidden,
       pillText: $('#btnGitDiff').textContent || '',
       gitAddCount: body.querySelectorAll('.git-add').length,
       gitModCount: body.querySelectorAll('.git-mod').length,
       gitDelCount: body.querySelectorAll('.git-del-after, .git-del-top').length,
-      // 외부 변경 하이라이트(--tip/--warning)와 Git 변경 여백(--git-add/--git-mod) 색 분리 확인
-      gitAddColor: getComputedStyle(document.documentElement).getPropertyValue('--git-add').trim(),
-      p3aTipColor: getComputedStyle(document.documentElement).getPropertyValue('--tip').trim(),
-      gitModColor: getComputedStyle(document.documentElement).getPropertyValue('--git-mod').trim(),
-      p3aWarnColor: getComputedStyle(document.documentElement).getPropertyValue('--warning').trim(),
+      markerChecks,
     };
+    $('#btnGitDiff').click();
 
     // 미추적 파일 열기 → "Git: 새 파일" 표시 검증
     await openInRoot('p5-git-untracked.md');

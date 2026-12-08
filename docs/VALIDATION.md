@@ -148,6 +148,8 @@ python3 -I devtools/preview/serve.py
 
 앱 적용 이후에는 `/app-preview`로 실제 `ui/` 파일과 [모의 Tauri API](../devtools/preview/mock-tauri.js)를 검증한다. 빈 화면은 `/app-preview?empty=1`, Windows 동작은 `/app-preview?platform=windows`, 느린 렌더링은 `/app-preview?renderDelay=400`(밀리초)에서 확인한다. 네이티브 IPC·파일 연결·저장·감시는 디버그 앱에서 확인한다.
 
+변경 표시를 비교하려면 [디자인 미리보기](http://localhost:8766/preview?demo=changed&platform=windows)와 [앱 미리보기](http://localhost:8766/app-preview?demo=changed&platform=windows)를 연다. 두 화면에서 **Git 변경**을 켜면 아키텍처 문서의 **목표와 비목표** 절에는 파란색 수정선, **구성 요소** 절에는 청록색 추가선이 나란히 표시된다. 왼쪽 선은 Git, 본문 가까운 선은 외부 변경이다. **외부 변경 2곳**을 눌러 표시선을 켜고 끄고, `F7`이나 이동 버튼으로 이동하면 **외부 변경 1/2**처럼 현재 위치가 표시된다. 표시선을 켜고 꺼도 제목의 들여쓰기와 줄바꿈은 유지된다.
+
 `/app-preview?sample=cases`를 열거나 파일 트리에서 `docs/preview-cases.md`를 선택하면 [종합 샘플](../devtools/preview/workspace/docs/preview-cases.md)을 볼 수 있다. 문서의 목차에서 서식·이미지·링크·표·수식·다이어그램·편집 케이스로 이동한다. 문서 끝의 P01~P11 표에는 디버그 앱에서 확인하는 항목을 모아 둔다.
 
 샘플 문서나 렌더링 결과를 갱신할 때는 `src-tauri/`에서 아래 명령을 실행한다. 앱과 같은 렌더러가 출력한 JSON을 확인한 뒤 [미리보기 샘플](../devtools/preview/sample-docs.json)에 반영한다.

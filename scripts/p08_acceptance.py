@@ -6,7 +6,7 @@
   ② 깨진 링크 검사(없는 파일·없는 앵커 `#h-…`·루트 밖 링크·심볼릭 탈출) +
      백링크 표시·클릭 이동 + 파일 이름 변경 시 기대 목록 증분 갱신
   ③ Git HEAD 변경 표시:
-     - Git 저장소: 추가·수정·삭제 여백 표시(외부 변경 하이라이트와 색·간격 분리), 미추적 파일 "새 파일"
+     - Git 저장소: 추가·수정·삭제 여백 표시(외부 변경선과 유형별 색상 공유 및 위치 분리), 미추적 파일 "새 파일"
      - 비저장소: 기능 조용히 숨김
   ④ 단일 HTML 내보내기:
      - 앱 종료 후 오프라인 단독 파일 검증: 로컬 PNG data URI, 정화 Mermaid SVG, KaTeX HTML+CSS/woff2 폰트, 라이트 테마
@@ -240,6 +240,7 @@ def main():
         u_diff = r_git.get("untrackedDiff") or {}
         u_ui = r_git.get("untrackedUi") or {}
         ng_diff = r_ng.get("nonGitDiff") or {}
+        marker_checks = t_ui.get("markerChecks") or []
 
         git_ok = (
             t_diff.get("available") is True
@@ -248,8 +249,8 @@ def main():
             and t_ui.get("gitAddCount", 0) >= 1
             and t_ui.get("gitModCount", 0) >= 1
             and t_ui.get("gitDelCount", 0) >= 1
-            and t_ui.get("gitAddColor") != t_ui.get("p3aTipColor")
-            and t_ui.get("gitModColor") != t_ui.get("p3aWarnColor")
+            and len(marker_checks) == 2
+            and all(check and all(check.values()) for check in marker_checks)
             and u_diff.get("status") == "untracked"
             and u_ui.get("toolsVisible") is True
             and u_ui.get("pillText") == "Git: 새 파일"
@@ -260,7 +261,7 @@ def main():
             and len(r_ng.get("cspViolations") or []) == 0
         )
         runner.check(
-            "③ Git HEAD 변경 표시(추가·수정·삭제 여백·외부 변경 색 분리·새 파일) 및 비저장소 조용히 숨김",
+            "③ Git HEAD 변경 표시(유형별 색 공유·여백·새 파일) 및 비저장소 조용히 숨김",
             git_ok,
             f"trackedUi={t_ui} untracked={u_ui} nonGitHidden={r_ng.get('toolsHidden')}",
         )

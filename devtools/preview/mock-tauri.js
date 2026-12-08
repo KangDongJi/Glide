@@ -17,7 +17,12 @@
     'docs/preview-cases.md': samples[5],
   };
   const architectureRel = 'docs/architecture.md';
-  const initialRel = params.get('sample') === 'cases' ? 'docs/preview-cases.md' : architectureRel;
+  const changeDemo = params.get('demo') === 'changed';
+  const initialRel = !changeDemo && params.get('sample') === 'cases' ? 'docs/preview-cases.md' : architectureRel;
+  const changeDemoLines = changeDemo
+    ? [...new DOMParser().parseFromString(byRel[architectureRel].html, 'text/html')
+      .querySelectorAll('h2[data-sourcepos]')].slice(0, 2).map((heading) => parseInt(heading.dataset.sourcepos, 10))
+    : [];
   const tree = {
     rootName: 'payments-docs',
     rootGen: 1,
@@ -411,8 +416,29 @@
         return { rel: args.rel || current, items: [], indexedDocs: Object.keys(byRel).length };
       case 'check_broken_links':
         return { reqId: args.reqId || 1, cancelled: false, totalDocs: Object.keys(byRel).length, items: [] };
-      case 'git_doc_diff':
+      case 'git_doc_diff': {
+        if (current === architectureRel && changeDemoLines.length === 2) {
+          const [modified, added] = changeDemoLines;
+          const tab = tabs.get(args.docId);
+          if (tab?.version === 0) {
+            // 처음 본문이 열린 뒤 모의 외부 변경 이벤트를 한 번만 전달한다.
+            setTimeout(() => {
+              if (tabs.get(args.docId) !== tab || tab.version !== 0) return;
+              tab.version++;
+              tab.disk.diskHash = `external-${args.docId}`;
+              emit('doc://external-change', {
+                ...tab.disk, version: tab.version, lineMap: null,
+                changedRanges: [{start: modified, len: 1, kind: 'mod'}, {start: added, len: 1, kind: 'add'}],
+              });
+            }, 0);
+          }
+          return {
+            available: true, status: 'modified', deleted: [],
+            modified: [{start: modified, end: modified}], added: [{start: added, end: added}],
+          };
+        }
         return { available: false, status: 'unavailable', added: [], modified: [], deleted: [] };
+      }
       case 'prepare_export_html':
         return {
           html: `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${String(args.title || 'Glide')}</title></head><body><article class="doc">${String(args.bodyHtml || '')}</article></body></html>`,

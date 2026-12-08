@@ -581,7 +581,7 @@ const Enhance = (() => {
     group.hidden = count === 0;
     const badge = document.getElementById('btnDiffToggle');
     if (badge) {
-      badge.textContent = diffIdx >= 0 ? `변경 ${diffIdx + 1}/${count}` : `변경 ${count}곳`;
+      badge.textContent = diffIdx >= 0 ? `외부 변경 ${diffIdx + 1}/${count}` : `외부 변경 ${count}곳`;
       badge.setAttribute('aria-pressed', String(diffEnabled));
     }
   }

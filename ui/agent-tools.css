@@ -11,7 +11,7 @@
 .mdv-timeline-summary time{font-size:var(--fs-sm);white-space:nowrap}
 .mdv-timeline-source{color:var(--text-2);font-size:var(--fs-sm)}
 .mdv-timeline-counts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 5px;font: .73rem var(--mono)}
-.mdv-timeline-added{color:var(--git-add)}
+.mdv-timeline-added{color:var(--change-add)}
 .mdv-timeline-removed{color:var(--git-del)}
 .mdv-timeline-diff{
   overflow:auto;max-height:35vh;padding:8px;margin:8px 0 0;

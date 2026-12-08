@@ -73,8 +73,8 @@
   --important:#8a55e0;
   --warning:#b7791f;
   --caution:#d0443a;
-  --git-add:#0d9488;
-  --git-mod:#2563eb;
+  --change-add:#0d9488;
+  --change-mod:#2563eb;
   --git-del:#e11d48;
   --shadow:0 12px 34px #18274223, 0 2px 7px #18274214;
   --shadow-sm:0 1px 2px rgba(26,27,43,.14);
@@ -181,8 +181,8 @@
     --important:#b48cff;
     --warning:#f0b14a;
     --caution:#ff7a6b;
-    --git-add:#2dd4bf;
-    --git-mod:#60a5fa;
+    --change-add:#2dd4bf;
+    --change-mod:#60a5fa;
     --git-del:#fb7185;
     --shadow:0 12px 36px #0007;
     --shadow-sm:0 1px 2px rgba(0,0,0,.32);
@@ -246,8 +246,8 @@
   --important:#b48cff;
   --warning:#f0b14a;
   --caution:#ff7a6b;
-  --git-add:#2dd4bf;
-  --git-mod:#60a5fa;
+  --change-add:#2dd4bf;
+  --change-mod:#60a5fa;
   --git-del:#fb7185;
   --shadow:0 12px 36px #0007;
   --shadow-sm:0 1px 2px rgba(0,0,0,.32);
@@ -537,12 +537,15 @@ button:where(.icon-btn):hover:not(:disabled){color:var(--ui-foreground)}
 
 /* 변경 내역 하이라이트 (SPEC §5.5) */
 .diff-tools{display:inline-flex;align-items:center;gap:2px;margin-right:4px}
-.diff-pill{height:26px;padding:0 10px;font-size:var(--fs-sm);border-color:color-mix(in srgb,var(--tip) 45%,transparent);color:var(--tip)}
-.diff-pill[aria-pressed="false"]{border-color:var(--doc-border-strong);color:var(--doc-text-muted)}
-.doc .chg-add{border-left:3px solid var(--tip);padding-left:10px;margin-left:-13px;background:color-mix(in srgb,var(--tip) 8%,transparent);border-radius:0 6px 6px 0}
-.doc .chg-mod{border-left:3px solid var(--warning);padding-left:10px;margin-left:-13px;background:color-mix(in srgb,var(--warning) 9%,transparent);border-radius:0 6px 6px 0}
-.doc .chg-focus{outline:2px solid var(--accent-line);outline-offset:2px}
-#docBody.diff-off .chg-add,#docBody.diff-off .chg-mod{border-left:0;padding-left:0;margin-left:0;background:none;outline:none}
+.diff-pill{white-space:nowrap;font-variant-numeric:tabular-nums}
+.diff-pill[aria-pressed="true"]{border-color:var(--doc-border-strong);background:var(--shell-panel);color:var(--ui-foreground)}
+/* 바깥 그림자로 표시선을 그려 코드 카드의 넘침 잘림과 본문 재배치를 피한다. */
+@media screen{
+  #docBody:not(.diff-off) > :is(.chg-add,.chg-mod){box-shadow:-6px 0 var(--doc-bg),-9px 0 var(--external-change-color)}
+  #docBody:not(.diff-off) > .chg-add{--external-change-color:var(--change-add)}
+  #docBody:not(.diff-off) > .chg-mod{--external-change-color:var(--change-mod)}
+  #docBody:not(.diff-off) > .chg-focus{outline:2px solid var(--accent-line);outline-offset:1px}
+}
 
 /* 우측 패널: 목차·미니맵 (셸 층, SPEC §3.3) */
 .right-panel{grid-area:right;background:var(--shell-sidebar);border-left:var(--doc-rule-width) solid var(--doc-border);display:flex;flex-direction:column;min-height:0;overflow:hidden}
@@ -748,17 +751,17 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 
 /* ---------- P5 Git 변경 표시(좌측 여백 선·배경·삭제 점선·하단 범례/이동) & 링크 패널 ---------- */
 .git-tools{display:inline-flex;align-items:center;gap:6px;margin-right:4px;min-width:0}
-.git-pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;font-size:var(--fs-xs);font-weight:600;border-color:color-mix(in srgb,var(--git-mod) 45%,transparent);color:var(--git-mod);background:color-mix(in srgb,var(--git-mod) 10%,transparent)}
+.git-pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;font-size:var(--fs-xs);font-weight:600;border-color:color-mix(in srgb,var(--change-mod) 45%,transparent);color:var(--change-mod);background:color-mix(in srgb,var(--change-mod) 10%,transparent)}
 .git-pill svg{width:12px;height:12px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:var(--icon-stroke);stroke-linecap:round;stroke-linejoin:round}
-.git-pill.git-untracked{border-color:color-mix(in srgb,var(--git-add) 50%,transparent);color:var(--git-add);background:transparent}
+.git-pill.git-untracked{border-color:color-mix(in srgb,var(--change-add) 50%,transparent);color:var(--change-add);background:transparent}
 .git-pill[aria-pressed="false"]:not(.git-untracked){border-color:var(--doc-border-strong);color:var(--doc-text-muted);background:transparent}
 .git-pill[aria-pressed="false"]:not(.git-untracked):hover{color:var(--doc-text);background:var(--shell-panel)}
 .git-legend{display:inline-flex;align-items:center;gap:7px;min-width:0;font-size:var(--fs-xs);color:var(--doc-text-muted)}
 .git-chip{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .git-chip b{font-weight:650;color:var(--doc-text)}
 .git-chip i{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
-.git-chip-add i{background:var(--git-add)}
-.git-chip-mod i{background:var(--git-mod)}
+.git-chip-add i{background:var(--change-add)}
+.git-chip-mod i{background:var(--change-mod)}
 .git-chip-del i{background:var(--git-del)}
 .git-nav-sep{width:1px;height:12px;background:var(--doc-border-strong)}
 .git-pos{min-width:24px;text-align:center;font-variant-numeric:tabular-nums;color:var(--doc-text-muted)}
@@ -767,18 +770,17 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .git-legend .icon-btn svg{width:14px;height:14px}
 #docBody > .git-add,#docBody > .git-mod,#docBody > .git-del-after,#docBody > .git-del-top{position:relative}
 #docBody.git-off .git-marker{display:none}
-#docBody:not(.git-off) > .git-add{background:color-mix(in srgb,var(--git-add) 5%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--git-add) 5%,transparent);border-radius:4px}
-#docBody:not(.git-off) > .git-mod{background:color-mix(in srgb,var(--git-mod) 5%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--git-mod) 5%,transparent);border-radius:4px}
-#docBody:not(.git-off) > .git-focus{outline:2px solid color-mix(in srgb,var(--git-mod) 55%,transparent);outline-offset:4px;border-radius:4px}
-.git-marker{position:absolute;left:-18px;top:0;bottom:0;width:12px;cursor:default;z-index:2}
-#docBody > :is(.chg-add,.chg-mod) > .git-marker{left:-24px}
+#docBody:not(.git-off) > .git-add{background-color:color-mix(in srgb,var(--change-add) 5%,transparent)}
+#docBody:not(.git-off) > .git-mod{background-color:color-mix(in srgb,var(--change-mod) 5%,transparent)}
+#docBody:not(.git-off) > .git-focus{outline:2px solid color-mix(in srgb,var(--change-mod) 55%,transparent);outline-offset:4px;border-radius:4px}
+.git-marker{position:absolute;left:-18px;top:0;bottom:0;width:9px;cursor:default;z-index:2}
 .git-marker::before{content:"";position:absolute;left:4px;top:0;bottom:0;width:3px;border-radius:2px;transition:width .12s ease,left .12s ease}
-.git-marker-add::before{background:var(--git-add)}
-.git-marker-mod::before{background:var(--git-mod)}
+.git-marker-add::before{background:var(--change-add)}
+.git-marker-mod::before{background:var(--change-mod)}
 .git-marker:is(.git-marker-add,.git-marker-mod):hover::before{width:4px;left:3.5px}
 .git-marker:is(.git-marker-add,.git-marker-mod)::after{content:attr(data-git-label);position:absolute;left:calc(100% + 4px);top:0;padding:2px 7px;border:1px solid var(--doc-border-strong);border-radius:5px;background:var(--shell-elev);box-shadow:var(--shadow-sm);font:600 var(--fs-xs)/1.4 var(--sans);white-space:nowrap;pointer-events:none;opacity:0;transform:translateX(-3px);transition:opacity .12s ease,transform .12s ease;z-index:6}
-.git-marker-add::after{color:var(--git-add);border-color:color-mix(in srgb,var(--git-add) 35%,var(--doc-border-strong))}
-.git-marker-mod::after{color:var(--git-mod);border-color:color-mix(in srgb,var(--git-mod) 35%,var(--doc-border-strong))}
+.git-marker-add::after{color:var(--change-add);border-color:color-mix(in srgb,var(--change-add) 35%,var(--doc-border-strong))}
+.git-marker-mod::after{color:var(--change-mod);border-color:color-mix(in srgb,var(--change-mod) 35%,var(--doc-border-strong))}
 .git-marker:is(.git-marker-add,.git-marker-mod):hover::after{opacity:1;transform:translateX(0)}
 .git-marker-del-after,.git-marker-del-top{left:0;right:0;width:auto;height:18px;display:flex;align-items:center;pointer-events:none}
 .git-marker-del-after{top:auto;bottom:-12px}
@@ -786,10 +788,10 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .git-marker:is(.git-marker-del-after,.git-marker-del-top)::before{left:0;right:0;top:50%;bottom:auto;width:auto;height:0;border-top:1px dashed color-mix(in srgb,var(--git-del) 50%,transparent);background:transparent}
 .git-marker:is(.git-marker-del-after,.git-marker-del-top)::after{content:attr(data-git-short);position:relative;margin-inline-start:0;padding:0 7px;border:1px solid color-mix(in srgb,var(--git-del) 35%,transparent);border-radius:999px;background:var(--doc-bg);color:var(--git-del);font:600 var(--fs-xs)/16px var(--sans);white-space:nowrap;pointer-events:auto;cursor:default;transition:background .12s ease,border-color .12s ease}
 .git-marker:is(.git-marker-del-after,.git-marker-del-top):hover::after{background:color-mix(in srgb,var(--git-del) 10%,var(--doc-bg));border-color:color-mix(in srgb,var(--git-del) 60%,transparent)}
-#docBody:not(.git-off) > :has(> .git-marker-add:hover){background:color-mix(in srgb,var(--git-add) 10%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--git-add) 10%,transparent)}
-#docBody:not(.git-off) > :has(> .git-marker-mod:hover){background:color-mix(in srgb,var(--git-mod) 10%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--git-mod) 10%,transparent)}
-#docBody:not(.git-off) > .git-add:not(:has(> .git-marker))::after{content:"";position:absolute;left:-14px;top:2px;bottom:2px;width:3px;border-radius:2px;background:var(--git-add);pointer-events:none}
-#docBody:not(.git-off) > .git-mod:not(:has(> .git-marker))::after{content:"";position:absolute;left:-14px;top:2px;bottom:2px;width:3px;border-radius:2px;background:var(--git-mod);pointer-events:none}
+#docBody:not(.git-off) > :has(> .git-marker-add:hover){background-color:color-mix(in srgb,var(--change-add) 10%,transparent)}
+#docBody:not(.git-off) > :has(> .git-marker-mod:hover){background-color:color-mix(in srgb,var(--change-mod) 10%,transparent)}
+#docBody:not(.git-off) > .git-add:not(:has(> .git-marker))::after{content:"";position:absolute;left:-14px;top:2px;bottom:2px;width:3px;border-radius:2px;background:var(--change-add);pointer-events:none}
+#docBody:not(.git-off) > .git-mod:not(:has(> .git-marker))::after{content:"";position:absolute;left:-14px;top:2px;bottom:2px;width:3px;border-radius:2px;background:var(--change-mod);pointer-events:none}
 
 .p5-links-pane{display:flex;flex-direction:column;gap:14px}
 .p5-section{display:flex;flex-direction:column;gap:6px}
