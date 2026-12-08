@@ -787,6 +787,8 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
   - 최근 문서는 최대 5개를 파일 아이콘, 이름, 상위 폴더 이름(보조 글자색, 오른쪽 정렬) 순으로 한 줄에 표시하고, 기존 세션의 불투명 ID와 일회성 요청으로 연다. 목록 폭은 최대 420px다. 상위 폴더 이름은 `SessionView.recent[].parentName`으로 받으며 전체 경로는 WebView에 전달하지 않는다.
 - **세션 필드**: `session_load`·`session_save`는 선택 필드로 `sidebarHidden`, `rightHidden`, `rightWidth`(80~240px 정수, 화면에서는 160px 상한 적용), `sideWidth`(160~340px), `docWidth`(`narrow`/`normal`/`wide`/`xwide`), `docFont`(`system`/`nanum-gothic`/`nanum-square`/`roboto`/`noto-sans`/`system-serif`/`nanum-myeongjo`/`d2coding`), `theme`(`system`/`light`/`dark`), `editor`, `showHidden`, `autoOpenTabs`, 문서별 `anchors`(최대 100개), 루트별 `tabs`(최대 20개 루트)를 다룬다. 창 위치·크기(`window`)는 `640×400`~`8000×6000` 범위에서 검증해 저장·복원한다. 폴더 응답과 트리 이벤트는 `rootGen`으로 연결한다(§2.5). 활성 루트가 없는 상태에서 `--root` 없이 파일을 열면, 파일이 마지막 작업 폴더(`last_root`) 안에 있을 때 그 루트를 재사용한다.
 
+- **창 복원**: 종료 시 마지막 일반 창의 위치와 크기, 최대화 여부를 저장한다. 최대화한 채 종료하면 다음 실행에서 최대화하고, 복원 버튼을 누르면 마지막 일반 창 크기로 돌아간다. 최소화 및 전체화면으로 바뀌기 전의 창 배치를 사용한다.
+
 - **CLI**: `md-viewer [파일|폴더] [--root <dir>]` (`--root=<dir>` 및 `--` 위치 인수 구분 지원).
 
 | 입력 형태 | 최종 루트 | 활성 문서 | 비고 |

@@ -128,8 +128,9 @@ fn main() {
                 // 새 창(window.open, target=_blank)은 모두 차단 (SPEC §2.6.4)
                 .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny);
             if let Some(ref b) = saved_bounds {
-                wb = wb.position(b.x as f64, b.y as f64);
+                wb = wb.position(b.x as f64, b.y as f64).maximized(b.maximized);
             }
+            app.manage(session::WindowSession::new(saved_bounds));
             #[cfg(windows)]
             let window = wb
                 .decorations(false)
@@ -153,6 +154,9 @@ fn main() {
                 .build()?;
             #[cfg(all(not(windows), not(target_os = "macos")))]
             wb.build()?;
+            if let Some(window) = app.get_webview_window("main") {
+                app.state::<session::WindowSession>().capture(&window.as_ref().window());
+            }
             open_queue::push_args(app.handle(), std::env::args(), None);
             Ok(())
         })
@@ -168,33 +172,27 @@ fn main() {
                         }
                     }
                 }
-                WindowEvent::CloseRequested { .. } => {
-                    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) {
-                        let scale = window.scale_factor().unwrap_or(1.0);
-                        session::save_window_bounds(
-                            window.app_handle(),
-                            session::WindowBounds {
-                                x: (pos.x as f64 / scale).round() as i32,
-                                y: (pos.y as f64 / scale).round() as i32,
-                                width: (size.width as f64 / scale).round() as u32,
-                                height: (size.height as f64 / scale).round() as u32,
-                            },
-                        );
-                    }
-                }
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } =>
+                    window.state::<session::WindowSession>().capture(window),
+                WindowEvent::CloseRequested { .. } => window.state::<session::WindowSession>().save(window),
                 _ => {}
             }
         })
         .build(tauri::generate_context!())
         .expect("앱 초기화 실패");
 
-    app.run(|_handle, _event| {
+    app.run(|handle, event| {
+        if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
+            if let Some(window) = handle.get_webview_window("main") {
+                handle.state::<session::WindowSession>().save(&window.as_ref().window());
+            }
+        }
         // macOS: Finder 더블클릭·"다음으로 열기"는 argv가 아니라 이 이벤트로 온다 (SPEC §8.1).
         #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Opened { urls } = &_event {
+        if let tauri::RunEvent::Opened { urls } = &event {
             for url in urls {
                 if let Ok(path) = url.to_file_path() {
-                    open_queue::push(_handle, path);
+                    open_queue::push(handle, path);
                 }
             }
         }

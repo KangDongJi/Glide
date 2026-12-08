@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Window};
 
 const MAX_RECENT_FILES: usize = 20;
 const MAX_RECENT_FOLDERS: usize = 8;
@@ -32,6 +32,65 @@ pub struct WindowBounds {
     pub y: i32,
     pub width: u32,
     pub height: u32,
+    #[serde(default)]
+    pub maximized: bool,
+}
+
+impl WindowBounds {
+    fn valid_size(&self) -> bool {
+        (640..=8000).contains(&self.width) && (400..=6000).contains(&self.height)
+    }
+}
+
+pub struct WindowSession(Mutex<Option<WindowBounds>>);
+
+impl WindowSession {
+    pub fn new(bounds: Option<WindowBounds>) -> Self {
+        Self(Mutex::new(bounds))
+    }
+
+    pub fn capture(&self, window: &Window) {
+        // 최소화·전체화면으로 전환하기 직전의 창 배치를 유지한다.
+        if !matches!(window.is_minimized(), Ok(false)) || !matches!(window.is_fullscreen(), Ok(false)) {
+            return;
+        }
+        #[cfg(windows)]
+        let Ok(maximized) = window.hwnd().map(|hwnd| {
+            // 이동 이벤트가 먼저 오면 Tauri의 최대화 상태는 아직 이전 값일 수 있다.
+            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsZoomed(hwnd.0) != 0 }
+        }) else { return };
+        #[cfg(not(windows))]
+        let Ok(maximized) = window.is_maximized() else { return };
+        let mut saved = self.0.lock().unwrap();
+        if maximized {
+            // 최대화 상태에서도 복원 버튼이 사용할 일반 창 크기는 보존한다.
+            if let Some(bounds) = saved.as_mut() {
+                bounds.maximized = true;
+            }
+        } else if let (Ok(position), Ok(size), Ok(scale)) =
+            (window.outer_position(), window.inner_size(), window.scale_factor())
+        {
+            let position = position.to_logical::<i32>(scale);
+            let size = size.to_logical::<u32>(scale);
+            let bounds = WindowBounds {
+                x: position.x,
+                y: position.y,
+                width: size.width,
+                height: size.height,
+                maximized: false,
+            };
+            if bounds.valid_size() {
+                *saved = Some(bounds);
+            }
+        }
+    }
+
+    pub fn save(&self, window: &Window) {
+        self.capture(window);
+        if let Some(bounds) = self.0.lock().unwrap().clone() {
+            save_window_bounds(window.app_handle(), bounds);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -194,20 +253,12 @@ fn id_for_path(path: &Path) -> String {
 /// 앱 시작 시 저장된 창 크기·위치를 읽는다.
 pub fn load_window_bounds(app: &AppHandle) -> Option<WindowBounds> {
     let dir = data_dir(app)?;
-    let b = load_disk(&dir).window?;
-    if b.width >= 640 && b.height >= 400 && b.width <= 8000 && b.height <= 6000 {
-        Some(b)
-    } else {
-        None
-    }
+    load_disk(&dir).window.filter(WindowBounds::valid_size)
 }
 
 /// 창 크기·위치를 세션에 기록한다.
-pub fn save_window_bounds(app: &AppHandle, bounds: WindowBounds) {
+fn save_window_bounds(app: &AppHandle, bounds: WindowBounds) {
     let Some(dir) = data_dir(app) else { return };
-    if bounds.width < 640 || bounds.height < 400 {
-        return;
-    }
     let _guard = SESSION_WRITE.lock().unwrap();
     let mut disk = load_disk(&dir);
     disk.window = Some(bounds);
