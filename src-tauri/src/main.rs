@@ -49,7 +49,9 @@ fn main() {
     let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::default())
+        .manage(releases::UpdateState::default())
         .manage(watcher::WatchState::default())
         .manage(search::SearchState::default())
         .on_menu_event(native_menu::on_event)
@@ -84,7 +86,9 @@ fn main() {
             commands::pick_open,
             commands::open_external,
             fonts::font_install,
-            releases::check_latest_release,
+            releases::check_app_update,
+            releases::download_app_update,
+            releases::install_app_update,
             external_editor::open_in_editor,
             timeline::timeline_list,
             timeline::timeline_diff,

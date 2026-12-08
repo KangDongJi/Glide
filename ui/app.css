@@ -313,13 +313,13 @@ button:where(.icon-btn):hover:not(:disabled){color:var(--ui-foreground)}
 .panel-resize:hover::before{background:var(--ui-foreground-muted);opacity:.65}
 .panel-resize:focus-visible{outline:none}
 .panel-resize:focus-visible::before{inset-inline-start:calc(50% - 1px);inline-size:2px;background:var(--ui-foreground-muted);opacity:1}
-.layout[data-resizing-panel="left"] .side-resize::before,.layout[data-resizing-panel="right"] .right-resize::before{background:var(--ui-foreground-muted);opacity:1}
+.layout[data-resizing-panel="left"] .side-resize::before,.layout[data-resizing-panel="right"] .right-resize::before,.layout[data-resizing-panel="split"] .split-resize::before{background:var(--ui-foreground-muted);opacity:1}
 .layout[data-resizing-panel]{user-select:none;-webkit-user-select:none}
 .layout[data-resizing-panel],.layout[data-resizing-panel] *{cursor:col-resize!important}
 @media(forced-colors:active){
   .panel-resize::before{forced-color-adjust:none}
   .panel-resize:is(:hover,:focus-visible)::before{background:CanvasText;opacity:1}
-  .layout[data-resizing-panel="left"] .side-resize::before,.layout[data-resizing-panel="right"] .right-resize::before{background:CanvasText}
+  .layout[data-resizing-panel="left"] .side-resize::before,.layout[data-resizing-panel="right"] .right-resize::before,.layout[data-resizing-panel="split"] .split-resize::before{background:CanvasText}
 }
 .right-resize{grid-area:right;inset-inline-start:-5px}
 
@@ -663,7 +663,6 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 #editorInput{flex:1;min-height:0;overflow:hidden}
 .format-tools{display:flex;align-items:center;gap:2px;flex:none;padding:0 12px 6px;overflow-x:auto}
 .format-tools .icon-btn{flex:none}
-.layout.split-edit #editor{border-inline-end:var(--doc-rule-width) solid var(--doc-border)}
 #editor .cm-editor{height:100%;background:inherit;color:inherit}
 #editor .cm-editor.cm-focused{outline:none}
 #editor .cm-scroller{overflow:auto;overscroll-behavior:contain;font:var(--source-font)}
@@ -1043,7 +1042,9 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .minimap-page canvas,.minimap-source canvas{display:block}
 .minimap-page canvas{width:100%}
 .right-panel{background:var(--map-bg)}
-#sourcePane{grid-area:editor;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--doc-bg)}
+#sourcePane{grid-area:editor;position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--doc-bg)}
+.split-resize{inline-size:6px;inset-inline-end:-3px}
+.split-resize::before{background:var(--doc-border)}
 #sourcePane #editor{flex:1;min-height:0}
 #sourceDocInfo .doc-path{display:none}
 #sourceDocInfo #saveError{padding-inline:12px}
@@ -1052,7 +1053,7 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .layout.editing.has-minimap:not(.split-edit) #editor .cm-scroller{scrollbar-width:none}
 .layout.editing.has-minimap:not(.split-edit) #editor .cm-scroller::-webkit-scrollbar{display:none}
 .layout.editing.has-minimap:not(.split-edit) #editor textarea::-webkit-scrollbar{width:0}
-.layout.editing.split-edit{grid-template-columns:var(--side-visible) minmax(0,1fr) minmax(0,1fr) var(--right-visible);grid-template-areas:"side editor content right"}
+.layout.editing.split-edit{grid-template-columns:var(--side-visible) minmax(0,var(--split-source,1fr)) minmax(0,var(--split-preview,1fr)) var(--right-visible);grid-template-areas:"side editor content right"}
 .layout.editing.split-edit .doc{padding:23px 22px 110px}
 #findBar{position:absolute;top:10px;right:calc(var(--right-visible,0px) + var(--find-rail-gap,14px));z-index:16;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:0 3px;width:min(444px,calc(100% - var(--side-visible,0px) - var(--right-visible,0px) - 24px));min-height:38px;padding:3px 6px;background:var(--shell-elev);border:1px solid var(--doc-border-strong);border-radius:10px;box-shadow:var(--shadow)}
 .find-replace-toggle{grid-column:1;grid-row:1;width:24px;min-width:24px;height:26px;min-height:26px;color:var(--ui-foreground-muted)}
@@ -1146,8 +1147,24 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .settings-about { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 9px 16px; border-top: 1px solid var(--doc-border); font-size: var(--fs-sm); color: var(--doc-text-secondary); }
 .settings-about-copy { min-width: 0; overflow-wrap: anywhere; }
 .settings-about strong { margin-inline-end: 4px; color: var(--doc-text); }
+.settings-about-actions { display:flex; flex-wrap:wrap; gap:4px; }
 .settings-release-status { display: block; color: var(--doc-link); }
 .settings-about .pill { flex: none; padding-inline: 9px; font-size: var(--fs-sm); }
+.app-update {
+  position:fixed; z-index:10; inset:auto min(24px, 4vw) 43px auto;
+  width:min(326px, calc(100vw - 24px)); padding:15px;
+  background:var(--shell-elev); color:var(--doc-text); border:1px solid var(--doc-border);
+  border-radius:9px; box-shadow:var(--shadow);
+}
+.app-update h2 { margin:0; font-size:var(--fs-lg); font-weight:650; }
+.app-update p { margin:3px 0 0; color:var(--doc-text-muted); font-size:var(--fs-sm); }
+.app-update-actions { display:flex; justify-content:flex-end; gap:5px; margin-block-start:13px; }
+.app-update-actions .pill { min-height:30px; font-size:var(--fs-sm); }
+.app-update-actions .primary { padding-inline:11px; font-weight:650; }
+.app-update-progress { display:flex; align-items:center; gap:10px; margin-block-start:12px; }
+.app-update-progress progress { flex:1; min-width:0; height:4px; accent-color:var(--accent); }
+.app-update-progress span { flex:none; min-width:3ch; color:var(--doc-text-muted); font-size:var(--fs-xs); font-variant-numeric:tabular-nums; text-align:end; }
+@media print { .app-update { display:none!important; } }
 .settings-categories { overflow: auto; padding: 12px 8px; background: var(--shell-sidebar); }
 .settings-categories .app-menu-item { display: flex; align-items: center; justify-content: flex-start; width: 100%; min-height: 34px; padding: 2px 9px 0; font-size: var(--fs-md); line-height: 1; text-align: left; }
 .settings-categories .app-menu-item + .app-menu-item { margin-block-start: 2px; }

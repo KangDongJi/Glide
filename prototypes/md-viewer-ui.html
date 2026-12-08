@@ -243,17 +243,16 @@ input::placeholder { color: var(--muted); opacity: 1; }
   from { transform: translateX(-100%); }
   to { transform: translateX(400%); }
 }
-.separator { width: 9px; z-index: 3; cursor: col-resize; touch-action: none; background: transparent; }
-.separator:not(.panel-grip):is(:hover, :focus-visible, .dragging) { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.separator { position: relative; width: 9px; z-index: 3; cursor: col-resize; touch-action: none; }
 .panel-grip { position: absolute; inset-block: 0; width: 10px; }
-.panel-grip::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 50%; width: 1px; pointer-events: none; }
-.panel-grip:hover::before { background: var(--ui-foreground-muted); opacity: .65; }
-.panel-grip:focus-visible { outline: none; }
-.panel-grip:focus-visible::before { inset-inline-start: calc(50% - 1px); width: 2px; }
-.panel-grip:is(:focus-visible, .dragging)::before { background: var(--ui-foreground-muted); opacity: 1; }
+.separator::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 50%; width: 1px; pointer-events: none; }
+.separator:hover::before { background: var(--ui-foreground-muted); opacity: .65; }
+.separator:focus-visible { outline: none; }
+.separator:focus-visible::before { inset-inline-start: calc(50% - 1px); width: 2px; }
+.separator:is(:focus-visible, .dragging)::before { background: var(--ui-foreground-muted); opacity: 1; }
 @media (forced-colors: active) {
-  .panel-grip::before { forced-color-adjust: none; }
-  .panel-grip:is(:hover, :focus-visible, .dragging)::before { background: CanvasText; opacity: 1; }
+  .separator::before { forced-color-adjust: none; }
+  .separator:is(:hover, :focus-visible, .dragging)::before { background: CanvasText; opacity: 1; }
 }
 .left-grip { inset-inline-end: -5px; }
 .navigator-grip { inset-inline-start: -5px; }
@@ -682,7 +681,29 @@ details[open] summary .chev { transform: rotate(180deg); }
 .settings-about { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 9px 16px; border-top: 1px solid var(--hairline); font-size: 12px; color: var(--body); }
 .settings-about-copy { min-width: 0; overflow-wrap: anywhere; }
 .settings-about strong { margin-inline-end: 4px; color: var(--ink); }
+.settings-about-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .settings-about .button { flex: none; min-height: 28px; padding-inline: 9px; font-size: 12px; }
+.update-preview {
+  position: fixed; z-index: 5; inset: auto min(24px, 4vw) 43px auto;
+  width: min(326px, calc(100vw - 24px)); padding: 15px;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 9px; box-shadow: var(--shadow);
+}
+.update-preview h2 { margin: 0; font-size: 14px; font-weight: 650; }
+.update-preview p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+.update-preview-actions { display: flex; justify-content: flex-end; gap: 5px; margin-block-start: 13px; }
+.update-preview-actions .button { min-height: 30px; font-size: 12px; }
+.update-preview-actions .primary { padding-inline: 11px; font-weight: 650; }
+.update-preview-progress { display: flex; align-items: center; gap: 10px; margin-block-start: 12px; }
+.update-preview-progress progress {
+  appearance: none; flex: 1; min-width: 0; height: 4px;
+  border: 0; border-radius: 4px; overflow: hidden; background: var(--selected); color: var(--accent);
+}
+.update-preview-progress progress::-webkit-progress-bar { background: var(--selected); }
+.update-preview-progress progress::-webkit-progress-value { background: var(--accent); }
+.update-preview-progress progress::-moz-progress-bar { background: var(--accent); }
+.update-preview-progress span { flex: none; min-width: 3ch; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; text-align: end; }
+@media print { .update-preview { display: none !important; } }
 .settings-categories { overflow: auto; padding: 12px 8px; background: var(--nav); }
 .settings-categories .button { display: flex; align-items: center; justify-content: flex-start; width: 100%; min-height: 34px; padding: 2px 9px 0; font-size: 13px; line-height: 1; text-align: left; }
 .settings-categories .button + .button { margin-block-start: 2px; }
@@ -1041,6 +1062,19 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   <span id="status" role="status"></span>
   <time id="modifiedStatus" title="마지막 수정 시각" hidden></time>
 </footer>
+<section class="update-preview" id="updatePreview" aria-labelledby="updatePreviewTitle" hidden>
+  <h2 id="updatePreviewTitle">새 버전 v0.1.2</h2>
+  <p id="updatePreviewStatus" role="status">설치 후 Glide가 자동으로 다시 열립니다.</p>
+  <div class="update-preview-progress" id="updatePreviewProgress" hidden>
+    <progress id="updatePreviewBar" aria-label="업데이트 다운로드 진행률" max="100" value="0"></progress>
+    <span id="updatePreviewPercent" aria-hidden="true">0%</span>
+  </div>
+  <div class="update-preview-actions" id="updatePreviewActions">
+    <button type="button" class="button" id="updatePreviewLater">나중에</button>
+    <button type="button" class="button primary" id="updatePreviewInstall">지금 업데이트</button>
+    <button type="button" class="button outline" id="updatePreviewDone" hidden>확인</button>
+  </div>
+</section>
 <dialog id="settingsPanel" class="settings-popup" aria-labelledby="settingsTitle">
   <header class="settings-header">
     <h2 id="settingsTitle">설정</h2>
@@ -1207,7 +1241,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     <div class="settings-about-copy">
       <strong>Glide</strong> <span id="settingsAppVersion">버전 확인 중…</span>
     </div>
-    <a class="button outline" id="settingsReleaseNotes" href="https://github.com/KangDongJi/Glide/releases" target="_blank" rel="noopener" hidden>릴리스 노트 ↗</a>
+    <div class="settings-about-actions">
+      <a class="button outline" id="settingsReleaseNotes" href="https://github.com/KangDongJi/Glide/releases" target="_blank" rel="noopener" hidden>릴리스 노트 ↗</a>
+      <button type="button" class="button outline" id="settingsUpdatePreview" hidden>업데이트 확인</button>
+    </div>
   </footer>
 </dialog>
 <div id="menu" class="popup" hidden></div>
@@ -3385,6 +3422,62 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   function refreshReleaseNotes() {
     $('settingsReleaseNotes').hidden = !navigator.onLine;
   }
+
+  function initUpdatePreview() {
+    if (previewQuery.get('update') !== 'demo') return;
+    const panel = $('updatePreview');
+    const status = $('updatePreviewStatus');
+    const progress = $('updatePreviewProgress');
+    const actions = $('updatePreviewActions');
+    const later = $('updatePreviewLater');
+    const install = $('updatePreviewInstall');
+    const done = $('updatePreviewDone');
+    const check = $('settingsUpdatePreview');
+    const idleStatus = status.textContent;
+    let busy = false;
+
+    function show() {
+      status.textContent = idleStatus;
+      done.hidden = true;
+      later.hidden = install.hidden = false;
+      panel.hidden = false;
+    }
+
+    later.onclick = done.onclick = () => { panel.hidden = true; };
+    check.onclick = () => {
+      settingsPanel.close();
+      if (!busy) show();
+    };
+    install.onclick = async () => {
+      if (busy) return;
+      const moveFocus = document.activeElement === install;
+      busy = true;
+      actions.hidden = true;
+      const bar = $('updatePreviewBar');
+      const percent = $('updatePreviewPercent');
+      bar.value = 0;
+      percent.textContent = '0%';
+      progress.hidden = false;
+      status.textContent = '다운로드 중…';
+      // 시안 전용 진행률이며 실제 파일은 받지 않는다.
+      for (const value of [12, 28, 43, 56, 72, 86, 100]) {
+        await new Promise((resolve) => setTimeout(resolve, 260));
+        bar.value = value;
+        percent.textContent = `${value}%`;
+      }
+      status.textContent = '설치 중…';
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      status.textContent = '업데이트 완료';
+      progress.hidden = true;
+      later.hidden = install.hidden = true;
+      done.hidden = actions.hidden = false;
+      if (moveFocus && document.activeElement === document.body && !document.querySelector('dialog[open]')) done.focus();
+      busy = false;
+    };
+    check.hidden = false;
+    show();
+  }
+
   function openSettings() {
     if (settingsPanel.open) return;
     closePopup(true);
@@ -4675,6 +4768,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   }
   refreshDocFontSettings();
   displayTab(firstTab, 0);
+  initUpdatePreview();
   if (firstTab && ['writing', 'changed', 'save-error', 'conflict'].includes(demo)) setDemo(demo);
 })();
 </script>

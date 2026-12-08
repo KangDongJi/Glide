@@ -475,29 +475,12 @@ function applyTheme(t, persist = true) {
   }
 }
 const RELEASES_PAGE = 'https://github.com/KangDongJi/Glide/releases';
-let releaseNotesUrl = RELEASES_PAGE;
-let releaseLookupId = 0;
 
-async function refreshAppInfo() {
-  const lookupId = ++releaseLookupId;
+function refreshAppInfo() {
   const current = $('#settingsAppVersion');
-  const latest = $('#settingsReleaseStatus');
-  const notes = $('#settingsReleaseNotes');
-  latest.hidden = true;
-  notes.hidden = true;
-  releaseNotesUrl = RELEASES_PAGE;
+  $('#settingsReleaseNotes').hidden = !navigator.onLine;
   void T.app.getVersion().then((version) => { current.textContent = `v${version}`; })
     .catch(() => { current.textContent = '현재 버전 확인 불가'; });
-  if (!navigator.onLine) return;
-
-  const release = await invoke('check_latest_release').catch(() => null);
-  if (!release || lookupId !== releaseLookupId || !navigator.onLine) return;
-  releaseNotesUrl = release.url;
-  notes.hidden = false;
-  if (release.newer) {
-    latest.textContent = `새 버전 v${release.version}${release.prerelease ? ' · 프리릴리스' : ''}`;
-    latest.hidden = false;
-  }
 }
 
 function openSettings() {
@@ -551,7 +534,7 @@ function initSettings() {
     selectCategory(tabs[next]);
   };
   $('#settingsClose').onclick = () => panel.close();
-  $('#settingsReleaseNotes').onclick = () => invoke('open_external', { url: releaseNotesUrl })
+  $('#settingsReleaseNotes').onclick = () => invoke('open_external', { url: RELEASES_PAGE })
     .catch((error) => setStatus(errText(error)));
   $('#btnSidebarSettings').onclick = openSettings;
   let backdropPressed = false;
@@ -578,6 +561,7 @@ function initSettings() {
     $('#layout').style.setProperty('--side-w', '264px');
     P4.saveSession({ sideWidth: '264px' });
     Enhance.setRightWidth(128, true);
+    Editing.resetSplitWidth();
     Enhance.syncRightPanel();
     updateSettingWidths();
   };
@@ -1616,6 +1600,7 @@ function errText(err) { return err && err.message ? err.message : String(err); }
     if (state.p11Case) await reportTabSelftest();
   }
   if (!state.doc && !folderView) showEmpty();
+  if (!state.selftest) AppUpdates.init();
 })().catch((error) => {
   $('#startupLoading').hidden = false;
   $('#startupProgress').hidden = true;

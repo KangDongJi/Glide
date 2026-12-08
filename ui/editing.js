@@ -211,6 +211,79 @@ const Editing = (() => {
   }
   let splitRequested = false;
   try { splitRequested = localStorage.getItem('mdv.editSplit') === 'split'; } catch {}
+  const minSplitWidth = 30, maxSplitWidth = 70, defaultSplitWidth = 50;
+  let splitWidth = defaultSplitWidth, splitDrag = null;
+  try {
+    const saved = Number(localStorage.getItem('mdv.editSplitWidth'));
+    if (Number.isInteger(saved) && saved >= minSplitWidth && saved <= maxSplitWidth) splitWidth = saved;
+  } catch {}
+
+  function setSplitWidth(percent, persist = false) {
+    splitWidth = Math.min(maxSplitWidth, Math.max(minSplitWidth, Math.round(percent)));
+    const layout = $('#layout');
+    layout.style.setProperty('--split-source', `${splitWidth}fr`);
+    layout.style.setProperty('--split-preview', `${100 - splitWidth}fr`);
+    const handle = $('#splitResize');
+    handle.setAttribute('aria-valuenow', String(splitWidth));
+    handle.setAttribute('aria-valuetext', `${splitWidth}%`);
+    if (persist) {
+      try { localStorage.setItem('mdv.editSplitWidth', String(splitWidth)); } catch {}
+    }
+  }
+
+  function splitWidthAt(drag, x) {
+    return drag.start + (x - drag.x) * 100 / drag.total;
+  }
+
+  function endSplitDrag(event) {
+    const drag = splitDrag;
+    if (!drag || (event && event.pointerId !== drag.id)) return;
+    const handle = $('#splitResize');
+    splitDrag = null;
+    delete $('#layout').dataset.resizingPanel;
+    if (handle.hasPointerCapture(drag.id)) handle.releasePointerCapture(drag.id);
+    if (event?.type === 'pointerup') {
+      if (splitWidth !== drag.start || event.clientX !== drag.x) {
+        setSplitWidth(splitWidthAt(drag, event.clientX), true);
+      }
+    } else {
+      setSplitWidth(drag.start);
+    }
+  }
+
+  function initSplitResize() {
+    const layout = $('#layout');
+    const handle = $('#splitResize');
+    setSplitWidth(splitWidth);
+    handle.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || layout.hasAttribute('data-resizing-panel')) return;
+      const total = $('#sourcePane').offsetWidth + $('#content').offsetWidth;
+      if (!total) return;
+      event.preventDefault();
+      handle.focus({ preventScroll: true });
+      handle.setPointerCapture(event.pointerId);
+      scrollOwner = null;
+      splitDrag = { id: event.pointerId, x: event.clientX, start: splitWidth, total };
+      layout.dataset.resizingPanel = 'split';
+    });
+    handle.addEventListener('pointermove', (event) => {
+      if (splitDrag?.id === event.pointerId) setSplitWidth(splitWidthAt(splitDrag, event.clientX));
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      handle.addEventListener(type, endSplitDrag);
+    }
+    handle.addEventListener('keydown', (event) => {
+      if (splitDrag || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const widths = {
+        ArrowLeft: splitWidth - 4, ArrowRight: splitWidth + 4, Home: minSplitWidth, End: maxSplitWidth,
+      };
+      if (!Object.hasOwn(widths, event.key)) return;
+      event.preventDefault();
+      scrollOwner = null;
+      setSplitWidth(widths[event.key], true);
+    });
+  }
+
   function setSplitRequested(on, persist = true) {
     splitRequested = !!on;
     if (persist) {
@@ -241,8 +314,12 @@ const Editing = (() => {
   }
   function syncSplit() {
     const layout = $('#layout');
+    const handle = $('#splitResize');
     const dockedWidth = layout.classList.contains('compact-side') ? 0 : $('#sidebar').offsetWidth;
     const split = visible && splitRequested && layout.clientWidth - dockedWidth >= 780;
+    const resizeFocused = document.activeElement === handle;
+    if (!split) endSplitDrag();
+    handle.hidden = !split;
     if (layout.classList.contains('split-edit') !== split) {
       layout.classList.toggle('split-edit', split);
       if (split && state.doc?._bodyDeferred && typeof ensureDocBodyRendered === 'function') ensureDocBodyRendered();
@@ -252,7 +329,7 @@ const Editing = (() => {
     const info = visible && !split ? $('#sourceDocInfo') : $('#doc');
     if ($('#docCrumb').parentNode !== info) info.prepend($('#docCrumb'), $('#saveError'));
     $('#btnSync').hidden = !split;
-    if (visible && !split && $('#content').contains(document.activeElement)) Editor.focus();
+    if (visible && !split && (resizeFocused || $('#content').contains(document.activeElement))) Editor.focus();
   }
   async function showSourceView(split) {
     if (!visible) await changeMode();
@@ -823,6 +900,7 @@ const Editing = (() => {
       const command = e.target.closest('[data-format]')?.dataset.format;
       if (command) applyFormat(command);
     });
+    initSplitResize();
     const splitObserver = new ResizeObserver(syncSplit);
     splitObserver.observe($('#layout'));
     splitObserver.observe($('#sidebar'));
@@ -1168,5 +1246,5 @@ const Editing = (() => {
       }
     };
   }
-  return {init,adopt,refresh,toggle,changeMode,showSourceView,setSplitRequested,isSplitRequested:()=>splitRequested,save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,ensurePreview,closeInline,editProperty,updateModeButtons,syncAvailability,viewAnchor,isEditing:()=>visible || !!inline,isInlineEditEnabled:()=>inlineEditEnabled,setInlineEditEnabled,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>setSync(!sync,true),setSync,isSync:()=>sync};
+  return {init,adopt,refresh,toggle,changeMode,showSourceView,setSplitRequested,isSplitRequested:()=>splitRequested,resetSplitWidth:()=>setSplitWidth(defaultSplitWidth,true),save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,ensurePreview,closeInline,editProperty,updateModeButtons,syncAvailability,viewAnchor,isEditing:()=>visible || !!inline,isInlineEditEnabled:()=>inlineEditEnabled,setInlineEditEnabled,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>setSync(!sync,true),setSync,isSync:()=>sync};
 })();

@@ -155,7 +155,7 @@ pub(crate) fn last_root(app: &AppHandle) -> Option<PathBuf> {
     root.is_dir().then_some(root)
 }
 
-fn data_dir(app: &AppHandle) -> Option<PathBuf> {
+pub(crate) fn data_dir(app: &AppHandle) -> Option<PathBuf> {
     #[cfg(debug_assertions)]
     if std::env::var_os("MDV_SELFTEST").is_some() {
         // 자체 시험에서는 명시적 MDV_SELFTEST_DATA가 있을 때만 세션을 기록해 사용자 세션을 오염시키지 않는다.

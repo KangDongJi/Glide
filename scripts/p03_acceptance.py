@@ -143,7 +143,7 @@ def main():
         ("⑨ 형식만 다른 내 변경 유지 시 실제 디스크 교체", "keepformat_same_text", original),
         ("⑩ 미저장 문서 삭제→재생성 시 Missing 해제·충돌 해결·저장", "dirty_delete_recreate", original),
         ("⑪ 읽기 화면 F2 블록 편집 저장", "block", BLOCK_ORIGINAL),
-        ("⑫ 읽기 화면 더블클릭·편집 버튼·단축키", "edit_entry", BLOCK_ORIGINAL),
+        ("⑫ 편집 진입과 분할 경계 너비 조절·복원", "edit_entry", BLOCK_ORIGINAL),
     ]
     if os.name == "nt":
         cases.append(("⑥ 공유 위반 복구", "locked", original))

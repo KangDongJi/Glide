@@ -1404,6 +1404,7 @@ const P2SelfTest = (() => {
       }
       if (test === 'edit_entry') {
         await editEntryCase();
+        await splitResizeCase();
         await report({test, ok:true});
         return;
       }
@@ -1530,6 +1531,37 @@ const P2SelfTest = (() => {
       key:'e', bubbles:true, cancelable:true, metaKey:mac, ctrlKey:!mac,
     }));
     await waitFor(() => Editing.isEditing() && Editor.isCM(), '단축키로 라이브 프리뷰가 열리지 않았습니다');
+  }
+
+  async function splitResizeCase() {
+    const layout = $('#layout'), handle = $('#splitResize'), key = 'mdv.editSplitWidth';
+    const savedWidth = localStorage.getItem(key);
+    const layoutWidth = layout.style.width;
+    const wasSplit = Editing.isSplitRequested();
+    const press = (key) => handle.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true}));
+    const width = () => {
+      const source = $('#sourcePane').offsetWidth;
+      return Math.round(source * 100 / (source + $('#content').offsetWidth));
+    };
+    try {
+      layout.style.width = '1200px';
+      Editing.setSplitRequested(true, false);
+      await waitFor(() => !handle.hidden, '분할 경계가 표시되지 않았습니다');
+      press('Home');
+      if (width() !== 30) throw Error('분할 원문 최소 너비가 30%가 아닙니다');
+      press('End');
+      press('ArrowLeft');
+      if (width() !== 66 || localStorage.getItem(key) !== '66') throw Error('분할 너비를 조절하거나 저장하지 못했습니다');
+      layout.style.width = '700px';
+      await waitFor(() => handle.hidden && !$('#content').offsetWidth, '좁은 창에서 원문 단독으로 전환되지 않았습니다');
+      layout.style.width = '1200px';
+      await waitFor(() => !handle.hidden && width() === 66, '분할 너비가 복원되지 않았습니다');
+    } finally {
+      layout.style.width = layoutWidth;
+      Editing.setSplitRequested(wasSplit, false);
+      if (savedWidth === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, savedWidth);
+    }
   }
 
   // 읽기 화면에서 F2로 문단을 고치고, Rust 렌더링 반영 뒤 저장한다(§3.3).

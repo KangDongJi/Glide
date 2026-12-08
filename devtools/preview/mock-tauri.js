@@ -208,9 +208,15 @@
   }
 
   const releasesPage = 'https://github.com/KangDongJi/Glide/releases';
+  const demoUpdate = params.get('update') === 'demo';
+  const demoUpdateVersion = '0.1.2';
+  const demoUpdateKey = 'glide.preview.update';
+  let updateChecked = false, updateDownloaded = false, updateFailed = false;
   let appVersionRequest;
-  const getVersion = () => appVersionRequest ??= fetch('/src-tauri/tauri.conf.json')
-    .then((response) => response.json()).then((config) => config.version);
+  const getVersion = () => demoUpdate && sessionStorage.getItem(demoUpdateKey)
+    ? Promise.resolve(demoUpdateVersion)
+    : (appVersionRequest ??= fetch('/src-tauri/tauri.conf.json')
+      .then((response) => response.json()).then((config) => config.version));
   const renderDelay = Number(new URLSearchParams(location.search).get('renderDelay')) || 0;
   async function invoke(cmd, args = {}) {
     select(args.docId ?? activeId);
@@ -522,8 +528,35 @@
       case 'set_native_menu_state':
       case 'debug_report':
         return null;
-      case 'check_latest_release':
-        return { version: await getVersion(), prerelease: false, newer: false, url: releasesPage };
+      case 'check_app_update': {
+        if (!demoUpdate) return { enabled: false, version: null, completed: null, nextCheckIn: 0 };
+        const installed = sessionStorage.getItem(demoUpdateKey);
+        const completed = args.mode === 'status' && installed === 'installed' ? demoUpdateVersion : null;
+        if (completed) sessionStorage.setItem(demoUpdateKey, 'shown');
+        if (args.mode !== 'status') updateChecked = true;
+        return { enabled: true, version: !installed && updateChecked ? demoUpdateVersion : null,
+          completed, nextCheckIn: installed || updateChecked ? 7 * 24 * 60 * 60 : 0 };
+      }
+      case 'download_app_update':
+        if (!demoUpdate || args.version !== demoUpdateVersion) throw { code: 'UpdateUnavailable', message: '설치할 업데이트가 바뀌었습니다.' };
+        if (updateDownloaded) return null;
+        for (const percent of [25, 50, 75, 100]) {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          if (params.has('updateError') && !updateFailed && percent === 50) {
+            updateFailed = true;
+            throw { code: 'UpdateDownload', message: '다운로드 또는 업데이트 파일 확인에 실패했습니다.' };
+          }
+          args.progress.onmessage?.(percent);
+        }
+        updateDownloaded = true;
+        return null;
+      case 'install_app_update':
+        if (!updateDownloaded || args.version !== demoUpdateVersion) throw { code: 'UpdateUnavailable', message: '설치할 업데이트가 바뀌었습니다.' };
+        setTimeout(() => {
+          sessionStorage.setItem(demoUpdateKey, 'installed');
+          location.reload();
+        }, 500);
+        return null;
       case 'open_external':
         if (args.url === releasesPage || args.url?.startsWith('https://fonts.google.com/specimen/')) {
           window.open(args.url, '_blank', 'noopener,noreferrer');
@@ -559,6 +592,6 @@
     isFullscreen: async () => false,
     toggleMaximize: async () => { maximized = !maximized; },
   };
-  window.__TAURI__ = { app: { getVersion }, core: { invoke }, event: { listen }, window: { getCurrentWindow: () => win } };
+  window.__TAURI__ = { app: { getVersion }, core: { invoke, Channel: class { onmessage = null; } }, event: { listen }, window: { getCurrentWindow: () => win } };
   window.__MOCK__ = { emit, tree };
 })();

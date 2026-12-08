@@ -63,12 +63,13 @@ const P4 = (() => {
   }
 
   /* ---------- 2. 세션 저장·복원 (SPEC §8.1, §8.2) ---------- */
-  function saveSession(patch) {
+  function saveSession(patch, reportError = false) {
     if (!patch) return;
     if (patch.anchorKey && patch.anchor) {
       sessionView.anchors[patch.anchorKey] = patch.anchor;
     }
-    return invoke('session_save', { patch }).catch(() => {});
+    const writing = invoke('session_save', { patch });
+    return reportError ? writing : writing.catch(() => {});
   }
 
   function scheduleAnchorSave() {

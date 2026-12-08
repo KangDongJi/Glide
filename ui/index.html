@@ -26,6 +26,7 @@
 <script src="p5.js" defer></script>
 <script src="agent-tools.js" defer></script>
 <script src="tabs.js" defer></script>
+<script src="app-updates.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -185,6 +186,7 @@
         </div>
         <div id="editorInput"></div>
       </section>
+      <div class="panel-resize split-resize" id="splitResize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sourcePane" aria-label="원문 너비" aria-description="드래그 또는 좌우 방향키로 조절" aria-valuemin="30" aria-valuemax="70" aria-valuenow="50" aria-valuetext="50%" hidden></div>
     </div>
     <div id="folderDocProgress" class="startup-progress folder-doc-progress" aria-hidden="true" hidden></div>
     <section class="content" id="content" aria-label="문서 보기" tabindex="0">
@@ -452,7 +454,10 @@
       <strong>Glide</strong> <span id="settingsAppVersion">버전 확인 중…</span>
       <span id="settingsReleaseStatus" class="settings-release-status" role="status" hidden></span>
     </div>
-    <button type="button" class="pill" id="settingsReleaseNotes" hidden>릴리스 노트 ↗</button>
+    <div class="settings-about-actions">
+      <button type="button" class="pill" id="settingsReleaseNotes" hidden>릴리스 노트 ↗</button>
+      <button type="button" class="pill" id="settingsCheckUpdate" hidden>업데이트 확인</button>
+    </div>
   </footer>
 </dialog>
   <dialog id="createDocDialog" class="p4-modal" aria-labelledby="createDocTitle">
@@ -529,6 +534,19 @@
     <span class="status" id="status" role="status"></span>
     <time id="modifiedStatus" title="마지막 수정 시각" hidden></time>
   </footer>
+  <section class="app-update" id="appUpdate" aria-labelledby="appUpdateTitle" hidden>
+    <h2 id="appUpdateTitle">업데이트</h2>
+    <p id="appUpdateStatus" role="status"></p>
+    <div class="app-update-progress" id="appUpdateProgress" hidden>
+      <progress id="appUpdateBar" aria-label="업데이트 다운로드 진행률" max="100"></progress>
+      <span id="appUpdatePercent" aria-hidden="true"></span>
+    </div>
+    <div class="app-update-actions" id="appUpdateActions">
+      <button type="button" class="pill" id="appUpdateLater">나중에</button>
+      <button type="button" class="pill primary" id="appUpdateInstall">지금 업데이트</button>
+      <button type="button" class="pill" id="appUpdateDone" hidden>확인</button>
+    </div>
+  </section>
 </div>
 </body>
 </html>

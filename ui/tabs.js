@@ -57,12 +57,12 @@ const Tabs = (() => {
     doc.remoteBase = state.remoteBase;
   }
 
-  function saveSession(force = false, anchorPatch = null) {
-    if (!ready || (pauseSession && !force) || rootGen === null) return anchorPatch && P4.saveSession(anchorPatch);
+  function saveSession(force = false, anchorPatch = null, reportError = false) {
+    if (!ready || (pauseSession && !force) || rootGen === null) return anchorPatch && P4.saveSession(anchorPatch, reportError);
     return P4.saveSession({...anchorPatch, tabRootGen: rootGen, tabs: {
       active: state.doc?.rel ?? null,
       items: documents.map(doc => ({rel: doc.rel, anchor: doc === state.doc ? (anchorPatch?.anchor ?? Editing.viewAnchor()) : doc.anchor ?? null})),
-    }});
+    }}, reportError);
   }
 
   function reset(nextRoot) {
@@ -173,23 +173,26 @@ const Tabs = (() => {
     if (doc.conflict && !opts.skipConflict) void Editing.exclusive(() => Editing.resolve(doc));
   }
 
-  async function confirm(doc, closingWindow = false) {
+  async function confirm(doc, closingWindow = false, updating = false) {
     if (doc.taskToggle) await doc.taskToggle;
     if (doc.saving) await doc.saving;
     if (!unsaved(doc)) return true;
     if (closingWindow && doc.conflict) {
       await invoke('recover_doc', {docId: doc.docId, text: Editing.value(doc)});
     }
-    const answer = await Editing.ask('변경 내용을 저장할까요?', '',
-      [['','취소'],['discard','저장하지 않고 닫기','danger'],['save','저장 후 닫기','primary']], doc.name);
+    const answer = await Editing.ask('변경 내용을 저장할까요?', '', [
+      ['', '취소'],
+      ['discard', updating ? '저장하지 않고 계속' : '저장하지 않고 닫기', 'danger'],
+      ['save', updating ? '저장 후 계속' : '저장 후 닫기', 'primary'],
+    ], doc.name);
     if (answer === 'discard') return true;
     if (answer !== 'save') return false;
     if (doc !== state.doc && doc.conflict) await activate(doc, {skipConflict:true});
     return await Editing.save(false, {utf8:false, eol:null}, doc) && !unsaved(doc);
   }
 
-  async function confirmAll(closingWindow = false) {
-    for (const doc of [...documents]) if (!await confirm(doc, closingWindow)) return false;
+  async function confirmAll(closingWindow = false, updating = false) {
+    for (const doc of [...documents]) if (!await confirm(doc, closingWindow, updating)) return false;
     return true;
   }
 
