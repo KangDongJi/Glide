@@ -39,6 +39,8 @@
     "allow-check-app-update",
     "allow-download-app-update",
     "allow-install-app-update",
+    "allow-download-release-installer",
+    "allow-open-release-download-folder",
     "allow-open-in-editor",
     "allow-timeline-list",
     "allow-timeline-diff",

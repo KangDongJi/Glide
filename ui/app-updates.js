@@ -19,22 +19,80 @@ const AppUpdates = (() => {
     }
   }
 
-  function showOffer(message = restartNotice, action = '지금 업데이트') {
+  function showOffer(message, action) {
     const panel = $('#appUpdate');
     const version = current?.version;
     if (!version || version === dismissedVersion) {
       panel.hidden = true;
       return;
     }
-    $('#appUpdateTitle').textContent = `새 버전 v${version}`;
-    $('#appUpdateStatus').textContent = message;
+    const downloadOnly = current.downloadOnly;
+    const ready = downloadOnly && downloadedVersion === version;
+    $('#appUpdateTitle').textContent = ready ? '다운로드 완료' : `새 버전 v${version}`;
+    $('#appUpdateStatus').textContent = message ?? (ready ? `Glide v${version} 설치 파일을 저장했습니다.` :
+      downloadOnly ? '설치 파일을 다운로드할 수 있습니다.' : restartNotice);
     $('#appUpdateProgress').hidden = true;
     $('#appUpdateActions').hidden = false;
     $('#appUpdateLater').hidden = false;
+    $('#appUpdateLater').textContent = ready ? '닫기' : '나중에';
     $('#appUpdateInstall').hidden = false;
-    $('#appUpdateInstall').textContent = action;
+    $('#appUpdateInstall').textContent = action ?? (ready ? '다운로드 폴더 열기' : downloadOnly ? '다운로드' : '지금 업데이트');
     $('#appUpdateDone').hidden = true;
     panel.hidden = false;
+  }
+
+  function downloadProgress() {
+    const progress = $('#appUpdateProgress');
+    const bar = $('#appUpdateBar');
+    const percent = $('#appUpdatePercent');
+    bar.removeAttribute('value');
+    percent.textContent = '';
+    progress.hidden = false;
+    $('#appUpdateStatus').textContent = '다운로드 중…';
+    const channel = new T.core.Channel();
+    channel.onmessage = (value) => {
+      if (progress.hidden) return;
+      bar.value = value;
+      percent.textContent = `${value}%`;
+    };
+    return channel;
+  }
+
+  async function downloadInstaller(version) {
+    $('#appUpdateActions').hidden = true;
+    try {
+      await invoke('download_release_installer', { version, progress: downloadProgress() });
+      downloadedVersion = version;
+      showOffer();
+      return true;
+    } catch (error) {
+      downloadedVersion = null;
+      showOffer(errText(error), '다시 시도');
+      return false;
+    } finally {
+      $('#appUpdateProgress').hidden = true;
+    }
+  }
+
+  async function installerAction() {
+    if (checking || !current?.version) return;
+    if (downloadedVersion !== current.version) {
+      if (!navigator.onLine) {
+        showOffer('인터넷 연결을 확인해 주세요.', '다시 시도');
+        return;
+      }
+      await check('manual');
+      return;
+    }
+    const action = $('#appUpdateInstall');
+    action.disabled = true;
+    try {
+      await invoke('open_release_download_folder');
+    } catch (error) {
+      showOffer(errText(error));
+    } finally {
+      action.disabled = checking;
+    }
   }
 
   function showCompletion(version) {
@@ -79,7 +137,12 @@ const AppUpdates = (() => {
         settings.close();
         focusOffer = true;
       }
-      schedule(current.nextCheckIn);
+      let nextCheck = current.nextCheckIn;
+      if (current.downloadOnly && current.version && navigator.onLine &&
+          (mode !== 'status' || nextCheck > 0)) {
+        if (!await downloadInstaller(current.version)) nextCheck = Math.min(nextCheck || retryAfter, retryAfter);
+      }
+      schedule(nextCheck);
     } catch (error) {
       if (manual) settingsStatus(errText(error));
       schedule(retryAfter);
@@ -100,22 +163,10 @@ const AppUpdates = (() => {
     $('#appUpdateActions').hidden = true;
     const status = $('#appUpdateStatus');
     const progress = $('#appUpdateProgress');
-    const bar = $('#appUpdateBar');
-    const percent = $('#appUpdatePercent');
     let handedOff = false;
     try {
       if (downloadedVersion !== version) {
-        bar.removeAttribute('value');
-        percent.textContent = '';
-        progress.hidden = false;
-        status.textContent = '다운로드 중…';
-        const channel = new T.core.Channel();
-        channel.onmessage = (value) => {
-          if (progress.hidden) return;
-          bar.value = value;
-          percent.textContent = `${value}%`;
-        };
-        await invoke('download_app_update', { version, progress: channel });
+        await invoke('download_app_update', { version, progress: downloadProgress() });
         downloadedVersion = version;
       }
       progress.hidden = true;
@@ -160,7 +211,7 @@ const AppUpdates = (() => {
       dismissedVersion = current?.version;
       $('#appUpdate').hidden = true;
     };
-    $('#appUpdateInstall').onclick = () => void install();
+    $('#appUpdateInstall').onclick = () => void (current?.downloadOnly ? installerAction() : install());
     $('#appUpdateDone').onclick = () => {
       showingCompletion = false;
       showOffer();

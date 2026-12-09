@@ -4,6 +4,17 @@
 //! - 심볼릭 링크/junction: 따라가되 최종 정규 경로가 루트 안일 때만 허용 (canonicalize가 링크를 해석함)
 
 use std::path::{Component, Path, PathBuf};
+use tauri::Manager;
+
+/// 설치 파일은 운영체제가 지정한 다운로드 폴더만 사용한다(§9.4).
+pub fn installer_download_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let dir = app.path().download_dir().ok()?;
+    if !dir.is_absolute() {
+        return None;
+    }
+    std::fs::create_dir_all(&dir).ok()?;
+    dunce::canonicalize(dir).ok()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathDenied {

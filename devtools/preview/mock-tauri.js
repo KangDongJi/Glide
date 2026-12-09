@@ -209,6 +209,7 @@
 
   const releasesPage = 'https://github.com/KangDongJi/Glide/releases';
   const demoUpdate = params.get('update') === 'demo';
+  const demoInstaller = params.get('update') === 'download';
   const demoUpdateVersion = '0.1.2';
   const demoUpdateKey = 'glide.preview.update';
   let updateChecked = false, updateDownloaded = false, updateFailed = false;
@@ -529,16 +530,19 @@
       case 'debug_report':
         return null;
       case 'check_app_update': {
-        if (!demoUpdate) return { enabled: false, version: null, completed: null, nextCheckIn: 0 };
-        const installed = sessionStorage.getItem(demoUpdateKey);
+        if (!demoUpdate && !demoInstaller) return { enabled: false, version: null, completed: null, nextCheckIn: 0 };
+        const installed = demoUpdate ? sessionStorage.getItem(demoUpdateKey) : null;
         const completed = args.mode === 'status' && installed === 'installed' ? demoUpdateVersion : null;
         if (completed) sessionStorage.setItem(demoUpdateKey, 'shown');
         if (args.mode !== 'status') updateChecked = true;
-        return { enabled: true, version: !installed && updateChecked ? demoUpdateVersion : null,
+        return { enabled: true, downloadOnly: demoInstaller, version: !installed && updateChecked ? demoUpdateVersion : null,
           completed, nextCheckIn: installed || updateChecked ? 7 * 24 * 60 * 60 : 0 };
       }
       case 'download_app_update':
-        if (!demoUpdate || args.version !== demoUpdateVersion) throw { code: 'UpdateUnavailable', message: '설치할 업데이트가 바뀌었습니다.' };
+      case 'download_release_installer':
+        if (!(cmd === 'download_app_update' ? demoUpdate : demoInstaller) || args.version !== demoUpdateVersion) {
+          throw { code: 'UpdateUnavailable', message: '설치할 업데이트가 바뀌었습니다.' };
+        }
         if (updateDownloaded) return null;
         for (const percent of [25, 50, 75, 100]) {
           await new Promise((resolve) => setTimeout(resolve, 300));
@@ -549,6 +553,9 @@
           args.progress.onmessage?.(percent);
         }
         updateDownloaded = true;
+        return null;
+      case 'open_release_download_folder':
+        if (!demoInstaller || !updateDownloaded) throw { code: 'UpdateFolder', message: '다운로드 폴더를 열 수 없습니다.' };
         return null;
       case 'install_app_update':
         if (!updateDownloaded || args.version !== demoUpdateVersion) throw { code: 'UpdateUnavailable', message: '설치할 업데이트가 바뀌었습니다.' };

@@ -34,6 +34,8 @@ fn main() {
             "check_app_update",
             "download_app_update",
             "install_app_update",
+            "download_release_installer",
+            "open_release_download_folder",
             "open_in_editor",
             "timeline_list",
             "timeline_diff",

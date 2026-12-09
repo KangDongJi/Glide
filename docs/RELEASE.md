@@ -79,7 +79,9 @@ try {
 
 ## 앱 내 업데이트
 
-업데이터를 처음 포함한 설치본을 수동으로 설치한다. 다음 릴리스부터 **지금 업데이트**로 설치할 수 있다. 앱은 Glide의 공개 GitHub 정식 릴리스에서 `latest.json`을 읽는다. 기본 빌드는 공개 키가 비어 있으므로 앱 내 업데이트가 비활성화된다.
+기본 설치본은 공개 GitHub 릴리스와 프리릴리스에서 상위 버전의 설치 파일을 찾아 다운로드 폴더에 저장한다. GitHub 릴리스 자산의 SHA-256이 있는 파일을 사용한다. Windows x64 설치기의 이름은 `Glide_<버전>_x64-setup.exe`, Apple Silicon DMG는 `Glide_<버전>_aarch64.dmg` 또는 `Glide-<버전>.dmg`로 올린다. 릴리스 태그에는 `v`를 붙인다. 사용자는 앱의 **다운로드 폴더 열기**로 파일을 찾아 설치한다.
+
+앱 내 설치를 지원하는 빌드는 업데이터 공개 키를 포함한다. 이 빌드를 처음에는 수동으로 설치하고, 다음 정식 릴리스부터 **지금 업데이트**를 사용할 수 있다. 앱은 Glide의 공개 GitHub 정식 릴리스에서 `latest.json`을 읽는다.
 
 1. Tauri 업데이터 공개 키를 릴리스 빌드의 `plugins.updater.pubkey`에 넣고 `bundle.createUpdaterArtifacts`를 `true`로 설정한다. 아래와 같은 JSON을 준비해 `cargo tauri build --bundles nsis --config <설정 파일>`(Windows) 또는 `cargo tauri build --bundles app,dmg --config <설정 파일>`(macOS)로 빌드한다. 공개 키에는 Tauri가 생성한 파일의 내용을 넣는다.
 

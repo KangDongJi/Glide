@@ -12,6 +12,8 @@ use tauri::{ipc::Channel, AppHandle, State};
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 use tokio::sync::Mutex;
 
+pub mod installer;
+
 const UPDATE_MANIFEST: &str = "https://github.com/KangDongJi/Glide/releases/latest/download/latest.json";
 const CHECK_INTERVAL: u64 = 7 * 24 * 60 * 60;
 
@@ -25,9 +27,7 @@ struct UpdateRecord {
 
 impl UpdateRecord {
     fn remaining(&self, now: u64) -> u64 {
-        self.last_checked
-            .and_then(|last| now.checked_sub(last))
-            .map_or(0, |elapsed| CHECK_INTERVAL.saturating_sub(elapsed))
+        remaining(self.last_checked, now)
     }
 
     fn take_completed(&mut self, installed: &Version) -> Option<String> {
@@ -62,9 +62,15 @@ pub enum CheckMode {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateStatus {
     enabled: bool,
+    download_only: bool,
     version: Option<String>,
     completed: Option<String>,
     next_check_in: u64,
+}
+
+fn remaining(last_checked: Option<u64>, now: u64) -> u64 {
+    last_checked.and_then(|last| now.checked_sub(last))
+        .map_or(0, |elapsed| CHECK_INTERVAL.saturating_sub(elapsed))
 }
 
 fn now_secs() -> u64 {
@@ -87,12 +93,16 @@ fn load_record(dir: &Path) -> UpdateRecord {
 }
 
 fn save_record(dir: &Path, record: &UpdateRecord) -> io::Result<()> {
+    save_json(dir, "app-update.json", record)
+}
+
+fn save_json(dir: &Path, name: &str, value: &impl Serialize) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(file.as_file_mut(), record)?;
+    serde_json::to_writer(file.as_file_mut(), value)?;
     file.flush()?;
     file.as_file().sync_all()?;
-    file.persist(dir.join("app-update.json"))?;
+    file.persist(dir.join(name))?;
     Ok(())
 }
 
@@ -115,12 +125,16 @@ async fn fetch_update(app: &AppHandle) -> Result<Option<Update>, CmdError> {
 pub async fn check_app_update(
     app: AppHandle,
     state: State<'_, UpdateState>,
+    installer_state: State<'_, installer::InstallerState>,
     mode: CheckMode,
 ) -> Result<UpdateStatus, CmdError> {
-    let Some(dir) = crate::session::data_dir(&app).filter(|_| is_enabled(&app)) else {
+    let Some(dir) = crate::session::data_dir(&app) else {
         return Ok(UpdateStatus::default());
     };
     let installed = &app.package_info().version;
+    if !is_enabled(&app) {
+        return installer_state.check(&dir, installed, mode).await;
+    }
     let mut state = state.0.lock().await;
     let record = state.record.get_or_insert_with(|| load_record(&dir));
     let mut completed = None;
@@ -155,6 +169,7 @@ pub async fn check_app_update(
     });
     Ok(UpdateStatus {
         enabled: true,
+        download_only: false,
         version: version.cloned(),
         completed,
         next_check_in: record.remaining(now_secs()),

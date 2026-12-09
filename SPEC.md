@@ -230,8 +230,9 @@ md-viewer/
 | `ddl_to_erd` | P06 | SQL ERD 토글 | `sql`, `dialect?` | `ErdResult{dialect, tables, relations, unsupported, mermaid}` | Rust ERD 모델 + `erDiagram` 원문, 입력 상한 2MB (§4.7) |
 | `open_external` | P01 | 외부 링크 | `url` | `()` | `http`, `https`, `mailto`만 |
 | `font_install` | — | 설정의 글꼴 설치 버튼 | `font` (`nanum-gothic`/`nanum-square`/`nanum-myeongjo`) | `{files, alreadyInstalled, registered}` | 고정 URL·SHA-256 검증 후 사용자 글꼴 폴더에 설치(§6.5). URL·경로 인자 없음 |
-| `check_app_update` | — | 앱 시작·자동 확인 시각·설정의 업데이트 확인 | `mode` (`status`, `scheduled`, `manual`) | `{enabled, version?, completed?, nextCheckIn}` | 저장된 결과 조회, 7일 주기 확인 또는 수동 확인(§9.4). `nextCheckIn`은 초 단위다 |
+| `check_app_update` | — | 앱 시작·자동 확인 시각·설정의 업데이트 확인 | `mode` (`status`, `scheduled`, `manual`) | `{enabled, downloadOnly, version?, completed?, nextCheckIn}` | 저장된 결과 조회, 7일 주기 확인 또는 수동 확인(§9.4). `nextCheckIn`은 초 단위다 |
 | `download_app_update` / `install_app_update` | — | 지금 업데이트 / 편집 확인을 마친 뒤 | `version`, 다운로드 진행 채널 | `()` | 확인한 버전을 내려받아 서명을 검증한 뒤 설치한다(§9.4) |
+| `download_release_installer` / `open_release_download_folder` | — | 설치 파일 자동 다운로드 / 다운로드 폴더 열기 | 다운로드의 `version`과 진행 채널 / — | `()` | GitHub에서 확인한 설치기만 사용자 다운로드 폴더에 저장한다. 폴더 열기는 OS가 지정한 다운로드 폴더를 대상으로 한다(§9.4) |
 | `open_in_editor` | P09 | 외부 편집기 | `docId`, `line`, `editor` | `()` | 경로 전달 없이 열린 문서를 지정 줄(`1..=lineCount` 제한)에서 열기 (§14.3) |
 | `toggle_task` | P09 | 읽기 모드 체크 변경 | `docId`, `line`, `col`, `expected`, `baseHash` | `TaskSaved{docId, diskHash, text, html, frontmatter, textInfo, version, modifiedAt?}` | §14.2 |
 | `timeline_list` / `timeline_diff` / `timeline_text` | P09 | 변경 기록 | `docId` / `docId`, `fromSeq`, `toSeq` / `docId`, `seq` | `Entry[]` / `{docId, diff}` / `{docId, seq, text}` | §14.1 |
@@ -849,6 +850,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 - **macOS**: Developer ID 서명, 공증, 스테이플 → 깨끗한 Mac에서 첫 실행을 확인한다(P07). 인증서가 없는 개인용·프리릴리스 빌드는 번들 전체를 임시(ad-hoc) 서명한다(`bundle.macOS.signingIdentity: "-"`). 서명을 생략한 번들은 내려받으면 "손상됨"으로 차단되므로 배포하지 않는다.
 - **Windows**: Authenticode 서명(P07). 서명하지 않으면 SmartScreen 경고가 뜬다는 점을 배포 안내에 적는다.
 - **앱 내 설치**: 업데이트 공개 키가 포함된 Windows·macOS 빌드는 Glide의 고정 GitHub 릴리스 매니페스트를 조회한다. 설치 가능한 상위 버전만 창 우측 하단에 안내한다. **지금 업데이트**를 누르면 진행률을 표시하고 서명을 검증한다. 설치 직전 미저장 문서 확인과 탭 세션 저장을 거친다. 취소하면 앱에 남고 받은 파일을 다시 사용할 수 있다. 설치 후 다시 열린 앱의 버전이 설치 대상과 일치할 때 **업데이트 완료**를 한 번 표시한다.
+- **설치 파일 자동 다운로드**: 업데이트 공개 키가 없는 Windows·macOS 빌드는 Glide 공개 GitHub 릴리스에서 현재 OS·아키텍처에 맞는 상위 버전의 설치 파일을 찾는다. 프리릴리스도 포함한다. 파일 크기와 GitHub의 SHA-256을 확인하고, OS의 인터넷 다운로드 표시를 붙인 뒤 다운로드 폴더에 저장한다. 받은 파일을 실행하지 않는다. 같은 파일이 이미 있으면 검증해 재사용하고, 다른 내용의 파일을 덮어쓰지 않는다. 앱 우측 하단에 진행률을 표시하고, 저장이 끝나면 **다운로드 완료**와 **다운로드 폴더 열기**를 표시한다. 실패하면 **다시 시도**할 수 있다.
 - **업데이트 알림 시안**: 디자인 프로토타입 `/preview?update=demo`에서 창 우측 하단, 상태 표시줄 위에 새 버전과 자동 재실행 안내를 표시한다. **지금 업데이트**를 누르면 다운로드 진행률, 설치 중, 업데이트 완료를 순서대로 시연한다. **나중에**로 숨긴 알림은 설정의 **업데이트 확인**으로 다시 띄운다. 모든 단계는 화면 시연용이다.
 - **업데이트 확인 주기**: 마지막 조회 성공 시각을 저장한다. 성공 기록이 없거나 마지막 성공 후 7일이 지나면 앱이 실행 중이고 온라인일 때 백그라운드에서 확인한다. 오프라인 중 확인 시각이 지났으면 연결이 복구될 때 확인한다. 백그라운드 조회에 실패하면 다음 온라인 전환·앱 시작 또는 24시간 뒤 다시 확인한다. 설정에서 언제든 수동으로 확인할 수 있다. **나중에**는 현재 실행에서 해당 버전의 알림을 숨긴다.
 

@@ -52,6 +52,7 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::default())
         .manage(releases::UpdateState::default())
+        .manage(releases::installer::InstallerState::default())
         .manage(watcher::WatchState::default())
         .manage(search::SearchState::default())
         .on_menu_event(native_menu::on_event)
@@ -89,6 +90,8 @@ fn main() {
             releases::check_app_update,
             releases::download_app_update,
             releases::install_app_update,
+            releases::installer::download_release_installer,
+            releases::installer::open_release_download_folder,
             external_editor::open_in_editor,
             timeline::timeline_list,
             timeline::timeline_diff,
