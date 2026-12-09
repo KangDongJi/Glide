@@ -131,6 +131,10 @@ notARealDiagramType
 | A | 10 |
 | B | 20 |
 
+| ID | 분류 | 경로 | 위치 | 작업 설명 | 상태 |
+| --- | --- | --- | --- | --- | --- |
+| T-01 | 결과 조회 | `/reports/monthly/summary.json` | `MonthlyReportService.java:201–218` | 월별 보고서를 읽고 `report_count` 값을 확인합니다. 요약과 집계 결과가 다를 경우 이전 문서와 비교합니다. | 확인 완료 |
+
 ### 하위 절
 
 섹션 끝 문단.
@@ -209,11 +213,22 @@ def main():
 
         tbl = r.get("table") or {}
         runner.check(
-            "⑤ 표 TSV·Markdown 복사 변환 (§4.6)",
+            "⑤ 표 TSV·Markdown 복사 변환 및 도구 위치 (§4.6)",
             tbl.get("hasWrap") is True
+            and tbl.get("toolbarAligned") is True
             and tbl.get("tsv") == "항목\t값\nA\t10\nB\t20"
             and "| :--- | ---: |" in tbl.get("md", ""),
-            repr(tbl.get("tsv")),
+            f"{tbl.get('tsv')!r} toolbarAligned={tbl.get('toolbarAligned')}",
+        )
+        layout = tbl.get("layout") or {}
+        runner.check(
+            "⑤-b 좁은 본문에서 짧은 표 셀 줄바꿈 방지 및 표 내부 가로 스크롤 (§4.6)",
+            layout.get("idLines") == 1
+            and layout.get("statusLines") == 1
+            and layout.get("scrollWidth", 0) > layout.get("clientWidth", 0)
+            and layout.get("clientWidth", 0) <= 360
+            and layout.get("reachedEnd") is True,
+            str(layout),
         )
 
         sec = r.get("section") or {}

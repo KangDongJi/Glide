@@ -1210,6 +1210,31 @@ const SelfTest = (() => {
     const tbl = body.querySelector('.table-wrap table');
     const tableTsv = tbl ? Enhance.tableToTsv(tbl) : '';
     const tableMd = tbl ? Enhance.tableToMarkdown(tbl) : '';
+    const copyBarRight = tbl?.closest('.table-wrap').querySelector('.table-bar').getBoundingClientRect().right;
+    const tableRight = tbl?.closest('.table-scroll').getBoundingClientRect().right;
+    const wideTable = body.querySelectorAll('.table-wrap table')[1];
+    let tableLayout = null;
+    if (wideTable) {
+      const scroll = wideTable.closest('.table-scroll');
+      const row = wideTable.tBodies[0].rows[0];
+      const textLines = (cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return range.getClientRects().length;
+      };
+      scroll.style.maxWidth = '360px';
+      const { clientWidth, scrollWidth } = scroll;
+      scroll.scrollLeft = scrollWidth;
+      tableLayout = {
+        idLines: textLines(row.cells[0]),
+        statusLines: textLines(row.cells[row.cells.length - 1]),
+        clientWidth,
+        scrollWidth,
+        reachedEnd: Math.abs(scroll.scrollLeft - (scrollWidth - clientWidth)) <= 1,
+      };
+      scroll.scrollLeft = 0;
+      scroll.style.removeProperty('max-width');
+    }
 
     // 5. 섹션 복사·앵커·접기
     const h2 = body.querySelector('h2[data-sourcepos]');
@@ -1268,7 +1293,10 @@ const SelfTest = (() => {
           cacheAfterOpposite,
           cacheAfterBack,
         },
-        table: { hasWrap: !!body.querySelector('.table-wrap'), tsv: tableTsv, md: tableMd },
+        table: {
+          hasWrap: !!tbl, tsv: tableTsv, md: tableMd, layout: tableLayout,
+          toolbarAligned: Math.abs(copyBarRight - tableRight) <= 1,
+        },
         section: { md: secMd, anchorId: h2?.id || '', foldedCount: secHiddenCount },
         rightPanel: { tocItems, mmDupIds, mmInert, mmClearedWhenHidden, minimapPref: [minimapPref, savedMinimapPref()] },
         cmLoaded,

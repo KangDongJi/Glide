@@ -391,7 +391,6 @@ button:where(.icon-btn):hover:not(:disabled){color:var(--ui-foreground)}
 .doc tbody tr:hover > td{background:color-mix(in srgb,var(--ui-foreground) 3%,transparent)}
 .doc th{background:var(--doc-table-head-bg);color:var(--doc-text);font-weight:600;font-size:var(--fs-md);vertical-align:bottom}
 .doc tr:last-child td{border-bottom:0}
-.doc td code{white-space:nowrap}
 .doc blockquote{margin:1.3em 0;padding-inline-start:1.15em;border-inline-start:var(--doc-rule-width) solid var(--doc-quote-border);color:var(--doc-text-secondary)}
 .doc blockquote > :first-child{margin-top:0}
 .doc blockquote > :last-child{margin-bottom:0}
@@ -511,6 +510,7 @@ button:where(.icon-btn):hover:not(:disabled){color:var(--ui-foreground)}
 @media (max-width:760px){ .erd-body{grid-template-columns:minmax(0,1fr)} .erd-side{border-left:0;border-top:var(--doc-rule-width) solid var(--doc-border);max-height:280px} }
 
 /* 표 복사 (SPEC §4.6: 표 테두리 바깥 위쪽 우측 플로팅 슬림 바) */
+.table-wrap,.cm-lp-table-frame{width:fit-content;max-width:100%}
 .table-wrap{position:relative;margin:1.8em 0 1.4em}
 .table-scroll{overflow-x:auto;border:var(--doc-rule-width) solid var(--doc-border);border-radius:8px}
 .table-bar{position:absolute;bottom:calc(100% + 4px);right:0;z-index:2;display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--doc-border-strong);border-radius:7px;background:var(--shell-elev);box-shadow:var(--shadow-sm);opacity:0;transform:translateY(2px);pointer-events:none;transition:opacity .12s ease,transform .12s ease}
@@ -520,8 +520,9 @@ button:where(.icon-btn):hover:not(:disabled){color:var(--ui-foreground)}
 .table-bar .blk-btn:hover:not(:disabled){border-color:transparent;background:var(--shell-panel);color:var(--doc-text)}
 .table-bar .blk-btn + .blk-btn{position:relative}
 .table-bar .blk-btn + .blk-btn::before{content:"";position:absolute;left:-1px;top:5px;bottom:5px;width:1px;background:var(--doc-border)}
-.doc .table-wrap table{border:0;border-radius:0;margin:0;width:100%;display:table}
-.doc .table-wrap td:not(:has(code)){max-width:300px}
+.doc .table-wrap table{border:0;border-radius:0;margin:0;width:auto;max-width:none;display:table}
+.table-scroll :is(th,td){box-sizing:content-box;min-width:4.5em;max-width:300px;word-break:keep-all;overflow-wrap:anywhere}
+.table-scroll code{display:inline-block;max-width:100%;white-space:pre-wrap;overflow-wrap:break-word}
 
 /* 섹션 도구·접기 (SPEC §5.4, P3a+ ⑧: 페이드 없음, 누름 영역 24×24 이상, SVG 아이콘) */
 .sec-tools{display:inline-flex;align-items:center;gap:4px;margin-left:10px;vertical-align:middle;opacity:0;transition:none}
@@ -1280,6 +1281,8 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
   .doc pre{font-size:9pt;white-space:pre-wrap;word-break:break-word}
   .doc h1,.doc h2,.doc h3{break-after:avoid}
   .doc p,.doc li{orphans:3;widows:3}
+  .table-scroll :is(th,td){min-width:0}
+  .table-scroll code{overflow-wrap:anywhere}
   pre,table,img,.markdown-alert{break-inside:avoid}
   .doc .anchor{display:none}
 }
@@ -1357,8 +1360,8 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .cm-live .cm-lp-table-tools{position:absolute;inset-inline-end:0;inset-block-end:100%;z-index:1;display:flex;gap:4px;max-width:100%;opacity:0;pointer-events:none}
 .cm-live .cm-lp-table:focus-within .cm-lp-table-tools,.cm-live .cm-lp-table:hover .cm-lp-table-tools{opacity:1;pointer-events:auto}
 .cm-live .cm-lp-table-tools button{min-height:21px;height:21px;padding-inline:5px;font-size:var(--fs-xs);white-space:nowrap}
-.cm-live .cm-lp-table table{border-collapse:separate;border-spacing:0;width:100%;border:var(--doc-rule-width) solid var(--doc-border);border-radius:8px;font-size:var(--fs-lg);overflow:hidden}
-.cm-live .cm-lp-table :is(th,td){position:relative;padding:9px 14px;border-bottom:var(--doc-rule-width) solid var(--doc-border);text-align:left;white-space:pre-wrap;cursor:text;overflow-wrap:anywhere}
+.cm-live .cm-lp-table table{border-collapse:separate;border-spacing:0;font-size:var(--fs-lg);overflow:hidden}
+.cm-live .cm-lp-table :is(th,td){position:relative;padding:9px 14px;border-bottom:var(--doc-rule-width) solid var(--doc-border);text-align:left;white-space:pre-wrap;cursor:text}
 .cm-live .cm-lp-table [data-align="center"]{text-align:center}
 .cm-live .cm-lp-table [data-align="right"]{text-align:right}
 .cm-live .cm-lp-table :is(th,td):focus-visible{outline:1px solid var(--accent);outline-offset:-2px}

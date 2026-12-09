@@ -405,8 +405,8 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .article blockquote[data-callout="warning"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l9.5 17h-19z'/%3E%3Cpath d='M12 10v4M12 17v.01'/%3E%3C/svg%3E"); }
 .article blockquote[data-callout="caution"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 3h8l5 5v8l-5 5H8l-5-5V8z'/%3E%3Cpath d='M12 8v5M12 16v.01'/%3E%3C/svg%3E"); }
 .article blockquote:is([data-callout="warning"], [data-callout="caution"]) > p:first-child > strong { color: var(--caution-ink); }
-.table-wrap { position: relative; margin: 1.8em 0 1.2em; }
-.table-scroll { overflow: auto; border: 1px solid var(--hairline); border-radius: 8px; }
+.table-wrap { position: relative; width: fit-content; max-width: 100%; margin: 1.8em 0 1.2em; }
+.table-scroll { overflow-x: auto; border: 1px solid var(--hairline); border-radius: 8px; }
 .table-bar {
   position: absolute;
   bottom: calc(100% + 4px);
@@ -444,8 +444,9 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .table-btn:hover { background: var(--nav); color: var(--ink); }
 .table-btn + .table-btn { position: relative; }
 .table-btn + .table-btn::before { content: ""; position: absolute; left: -1px; top: 5px; bottom: 5px; width: 1px; background: var(--hairline); }
-.article table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.6; font-variant-numeric: tabular-nums; }
-.article th, .article td { border-bottom: 1px solid var(--hairline); text-align: left; padding: 9px 12px; vertical-align: top; }
+.article table { border-collapse: collapse; font-size: 14px; line-height: 1.6; font-variant-numeric: tabular-nums; }
+.article th, .article td { box-sizing: content-box; min-width: 4.5em; max-width: 300px; border-bottom: 1px solid var(--hairline); text-align: left; padding: 9px 12px; vertical-align: top; word-break: keep-all; overflow-wrap: anywhere; }
+.article table code { display: inline-block; max-width: 100%; white-space: pre-wrap; overflow-wrap: break-word; }
 .article tbody tr:hover > td { background: color-mix(in srgb, var(--ui-foreground) 3%, transparent); }
 .article th { background: var(--table-head); font-weight: 600; font-size: 13px; color: var(--ink); vertical-align: bottom; }
 .article tbody tr:last-child td { border-bottom: 0; }
