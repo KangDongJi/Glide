@@ -76,3 +76,19 @@ try {
 설치기는 `src-tauri/target/release/bundle/nsis/`에 생성된다. 배포 시 Authenticode 서명을 설정하고, 설치·업데이트·제거와 파일 연결 정리, 단일 인스턴스를 확인한다. [Tauri Windows 설치기 안내](https://v2.tauri.app/distribute/windows-installer/)
 
 릴리스 설치기에서 한글·공백 경로의 `.md` 콜드 시작과 `.markdown` 웜 시작을 확인한다. 두 번째 실행은 기존 창의 탭을 열고, 미저장 문서가 있으면 확인을 거친다. [남은 플랫폼 검증](HANDOFF.md#플랫폼-검증-범위)
+
+## 앱 내 업데이트
+
+업데이터를 처음 포함한 설치본을 수동으로 설치한다. 다음 릴리스부터 **지금 업데이트**로 설치할 수 있다. 앱은 Glide의 공개 GitHub 정식 릴리스에서 `latest.json`을 읽는다. 기본 빌드는 공개 키가 비어 있으므로 앱 내 업데이트가 비활성화된다.
+
+1. Tauri 업데이터 공개 키를 릴리스 빌드의 `plugins.updater.pubkey`에 넣고 `bundle.createUpdaterArtifacts`를 `true`로 설정한다. 아래와 같은 JSON을 준비해 `cargo tauri build --bundles nsis --config <설정 파일>`(Windows) 또는 `cargo tauri build --bundles app,dmg --config <설정 파일>`(macOS)로 빌드한다. 공개 키에는 Tauri가 생성한 파일의 내용을 넣는다.
+
+   ```json
+   {
+     "bundle": { "createUpdaterArtifacts": true },
+     "plugins": { "updater": { "pubkey": "업데이터 공개 키 내용" } }
+   }
+   ```
+
+2. 빌드 환경에 같은 키 쌍의 `TAURI_SIGNING_PRIVATE_KEY`와, 암호를 설정했다면 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`를 지정한다. Windows NSIS `.exe`, macOS `.app.tar.gz` 및 각 `.sig`를 해당 릴리스에 올린다. 배포 대상별 설치 파일과 서명이 모두 준비되면 `latest.json`을 같은 릴리스에 첨부하고 공개한다. 매니페스트의 `version`은 앱 버전과 일치해야 한다. `platforms`에는 `windows-x86_64`, `darwin-aarch64`처럼 실제 배포한 대상의 HTTPS 파일 주소와 `.sig` 내용만 넣는다. [Tauri 업데이트 서명과 매니페스트 형식](https://v2.tauri.app/plugin/updater/)
+3. 이전 업데이터 지원 버전에서 새 정식 릴리스 확인, 다운로드, 미저장 문서를 취소한 뒤 다시 설치, 재실행, 버전 변경 및 완료 안내를 확인한다. 확인 주기와 오프라인 복귀는 [개발 검증 절차](VALIDATION.md#앱-내-업데이트)를 참고한다.

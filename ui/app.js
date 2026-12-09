@@ -95,14 +95,28 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'b' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); if (typeof Enhance !== 'undefined') Enhance.setTailFollow(!Enhance.isTailFollow()); }
   else if ((e.key === '.' || e.key === '>') && e.shiftKey) { e.preventDefault(); e.stopPropagation(); DocTree.toggleShowHidden(); }
 }, true);
-function setSidebarHidden(hidden, persist = true) {
+let sidebarHidden = false;
+let emptySidebarHidden = true;
+
+function hasWorkspace() {
+  return !!(state.doc || folderView || workspaceTree);
+}
+
+function syncSidebarVisibility() {
+  const layout = $('#layout');
+  const hidden = hasWorkspace() ? sidebarHidden : emptySidebarHidden;
+  if (layout.classList.contains('no-side') === hidden) return;
   if (hidden && !$('#workspaceMenu').hidden) {
     closePopupMenu();
     $('#btnSidebar').focus({ preventScroll: true });
   }
-  $('#layout').classList.toggle('no-side', !!hidden);
+  layout.classList.toggle('no-side', hidden);
   Enhance.syncRightPanel();
-  if (persist && typeof P4 !== 'undefined') P4.saveSession({ sidebarHidden: !!hidden });
+}
+function setSidebarHidden(hidden, persist = true) {
+  sidebarHidden = !!hidden;
+  syncSidebarVisibility();
+  if (persist && typeof P4 !== 'undefined') P4.saveSession({ sidebarHidden });
 }
 function toggleSidebar() {
   const layout = $('#layout');
@@ -114,12 +128,15 @@ function toggleSidebar() {
     return;
   }
   const hidden = !layout.classList.contains('no-side');
-  setSidebarHidden(hidden, true);
+  if (hasWorkspace()) setSidebarHidden(hidden);
+  else {
+    emptySidebarHidden = hidden;
+    syncSidebarVisibility();
+  }
 }
 
 /* 본문 폭 4단계: 좁게(640px) · 보통(780px) · 넓게(1080px) · 아주 넓게(1360px). 화면·인쇄 같은 규칙, 기기별 저장 (SPEC §6.5, §10 P3a+ ⑥) */
 const DOC_WIDTHS = ['narrow', 'normal', 'wide', 'xwide'];
-const DOC_WIDTH_LABEL = { narrow: '본문 폭: 좁게 (640px)', normal: '본문 폭: 보통 (780px)', wide: '본문 폭: 넓게 (1080px)', xwide: '본문 폭: 아주 넓게 (1360px)' };
 function applyDocWidth(w, persist = true) {
   const next = DOC_WIDTHS.includes(w) ? w : 'normal';
   document.documentElement.dataset.docWidth = next;
@@ -139,6 +156,8 @@ const DOC_FONTS = {
   system: [],
   'nanum-gothic': ['NanumGothic', '나눔고딕'],
   'nanum-square': ['NanumSquare Neo', 'NanumSquare Neo TTF', 'NanumSquare Neo OTF', 'NanumSquare Neo Variable', '나눔스퀘어 네오 TTF'],
+  roboto: ['Roboto'],
+  'noto-sans': ['Noto Sans'],
   'system-serif': ['AppleMyungjo'],
   'nanum-myeongjo': ['NanumMyeongjo', '나눔명조'],
   d2coding: ['D2Coding'],
@@ -216,7 +235,11 @@ function refreshDocFontSettings(installed = measureInstalledDocFonts()) {
     }
   }
   const note = $('#docFontNote');
-  note.hidden = !docFontList.querySelector('[data-install-font]:not([hidden])');
+  const installNote = $('#docFontInstallNote');
+  const downloadNote = $('#docFontDownloadNote');
+  installNote.hidden = !docFontList.querySelector('[data-install-font]:not([hidden])');
+  downloadNote.hidden = !docFontList.querySelector('[data-download-font]:not([hidden])');
+  note.hidden = installNote.hidden && downloadNote.hidden;
   if (note.hidden) docFontList.removeAttribute('aria-describedby');
   else docFontList.setAttribute('aria-describedby', note.id);
   placeDocFontPopup();
@@ -306,6 +329,7 @@ function closeDocFontPopup(restoreFocus = false) {
 }
 
 function openDocFontPopup() {
+  refreshDocFontSettings(measureInstalledDocFonts(true));
   docFontTrigger.scrollIntoView({ block: 'nearest' });
   docFontPopup.hidden = false;
   docFontTrigger.setAttribute('aria-expanded', 'true');
@@ -379,9 +403,10 @@ function initDocFontPicker(panel) {
     const install = option.parentElement.querySelector('[data-install-font]');
     if (install) install.onclick = () => installDocFont(option);
   }
-  $('#downloadD2Coding').onclick = () => invoke('open_external', {
-    url: 'https://github.com/naver/d2-coding-font/releases/latest',
-  }).catch((error) => setStatus(errText(error)));
+  for (const download of docFontList.querySelectorAll('[data-download-font]')) {
+    download.onclick = () => invoke('open_external', { url: download.dataset.downloadFont })
+      .catch((error) => setStatus(errText(error)));
+  }
 }
 
 const DOC_FONT_SIZES = ['small', 'normal', 'large'];
@@ -436,7 +461,6 @@ const nativeMenuActions = new Map([
 
 /* 테마: 시스템(기본) → 라이트 → 다크. 선택은 이 기기에만 저장 */
 const THEMES = ['system', 'light', 'dark'];
-const THEME_LABEL = { system: '테마: 시스템 설정 따름', light: '테마: 라이트', dark: '테마: 다크' };
 function applyTheme(t, persist = true) {
   if (t === 'system') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.dataset.theme = t;
@@ -450,6 +474,15 @@ function applyTheme(t, persist = true) {
     Enhance.updateMinimapViewport();
   }
 }
+const RELEASES_PAGE = 'https://github.com/KangDongJi/Glide/releases';
+
+function refreshAppInfo() {
+  const current = $('#settingsAppVersion');
+  $('#settingsReleaseNotes').hidden = !navigator.onLine;
+  void T.app.getVersion().then((version) => { current.textContent = `v${version}`; })
+    .catch(() => { current.textContent = '현재 버전 확인 불가'; });
+}
+
 function openSettings() {
   const panel = $('#settingsPanel');
   if (panel.open) return;
@@ -468,6 +501,7 @@ function openSettings() {
   updateSettingWidths();
   panel.showModal();
   panel.querySelector('[role="tab"][aria-selected="true"]').focus();
+  void refreshAppInfo();
 }
 
 function updateSettingWidths() {
@@ -477,6 +511,9 @@ function updateSettingWidths() {
 
 function initSettings() {
   const panel = $('#settingsPanel');
+  for (const event of ['online', 'offline']) {
+    window.addEventListener(event, () => { if (panel.open) void refreshAppInfo(); });
+  }
   const tabs = [...$('#settingsCategories').querySelectorAll('[role="tab"]')];
   function selectCategory(selected) {
     for (const tab of tabs) {
@@ -497,6 +534,8 @@ function initSettings() {
     selectCategory(tabs[next]);
   };
   $('#settingsClose').onclick = () => panel.close();
+  $('#settingsReleaseNotes').onclick = () => invoke('open_external', { url: RELEASES_PAGE })
+    .catch((error) => setStatus(errText(error)));
   $('#btnSidebarSettings').onclick = openSettings;
   let backdropPressed = false;
   panel.onpointerdown = (event) => { backdropPressed = event.target === panel; };
@@ -522,6 +561,7 @@ function initSettings() {
     $('#layout').style.setProperty('--side-w', '264px');
     P4.saveSession({ sideWidth: '264px' });
     Enhance.setRightWidth(128, true);
+    Editing.resetSplitWidth();
     Enhance.syncRightPanel();
     updateSettingWidths();
   };
@@ -651,53 +691,31 @@ function renderAppMenu() {
   const menu = $('#appMenu');
   if (!menu) return;
   const hasDoc = !!state.doc;
-  const hasSec = hasDoc && !!Enhance.currentSectionHeading();
-  const curWidth = document.documentElement.dataset.docWidth || 'normal';
-  const curTheme = document.documentElement.dataset.theme || 'system';
   const groups = [
     ['파일', [
+      ['새 문서', () => $('#btnNewDoc').click(), '', $('#btnNewDoc').disabled],
       ['파일 열기', () => invoke('pick_open'), 'O'],
       ['폴더 열기', () => invoke('pick_folder'), '⇧O'],
-      ['외부 편집기에서 열기', () => openInEditor(), '⇧E', !hasDoc || state.missing],
-      [`외부 편집기 선택 · ${EXTERNAL_EDITORS[externalEditor]}`, chooseExternalEditor],
-      ['저장', () => Editing.save(), 'S', !hasDoc],
-      ['다른 이름으로 저장', () => Editing.saveAs(), '⇧S', !hasDoc],
-      ['인쇄 / PDF 저장', printDoc, 'P', !hasDoc],
-      ['단일 HTML로 내보내기', () => P5.exportSingleHtml(), '', !hasDoc],
       ['탭 닫기', () => Editing.exclusive(Tabs.closeActive), 'W', !hasDoc],
-      ['닫은 탭 다시 열기', () => Editing.exclusive(Tabs.reopen), '⇧T'],
-      [Tabs.isAutoOpen() ? '새 문서 자동 열기 끄기' : '새 문서 자동 열기', () => Tabs.setAutoOpen(!Tabs.isAutoOpen(), true)],
-      ['창 닫기', closeAppWindow],
     ]],
     ['편집', [
       ['읽기·편집 전환', () => Editing.changeMode(), 'E', !hasDoc],
-      ['문서에서 찾기', () => Editing.findInDocument(), 'F', !hasDoc],
-      ['파일, 문서 검색', () => P4.openQuickOpen(), 'K'],
+      ['저장', () => Editing.save(), 'S', !hasDoc],
+      [Editing.isSync() ? '스크롤 연동 끄기' : '스크롤 연동 켜기', () => Editing.toggleSync(), '⇧Y', !Editing.isEditing()],
     ]],
     ['보기', [
-      ['파일 트리 표시/숨기기', toggleSidebar, '\\'],
-      [Enhance.isMinimapEnabled() ? '미니맵 숨기기' : '미니맵 표시', () => Enhance.toggleRightPanel(), '⇧\\'],
-      [Editing.isSplitRequested() ? '원문만 보기' : '원문·미리보기 나란히 보기', () => Editing.toggleSplit(), '', !hasDoc],
+      ['미리보기', () => $('#btnRead').click(), '', !hasDoc],
+      ['원문만 보기', () => Editing.showSourceView(false), '', !hasDoc],
+      ['원문·미리보기 나란히 보기', () => Editing.showSourceView(true), '', !hasDoc],
       ['변경 기록', () => {
         $('#timelineDialog').showModal();
         AgentTools.refresh(true);
       }, '', !hasDoc],
-      [DocTree.isShowHidden() ? '숨김 폴더 숨기기' : '숨김 폴더 표시', () => DocTree.toggleShowHidden(), '⇧.'],
-      [`본문 폭 · ${DOC_WIDTH_LABEL[curWidth].replace('본문 폭: ', '')}`, cycleDocWidth, '⇧L'],
-      [`테마 · ${THEME_LABEL[curTheme].replace('테마: ', '')}`, cycleTheme, '⇧D'],
-      [Enhance.isTailFollow() ? '새 내용 따라가기 끄기' : '새 내용 따라가기', () => Enhance.setTailFollow(!Enhance.isTailFollow()), '⇧B', !hasDoc],
-      [Editing.isSync() ? '스크롤 연동 끄기' : '스크롤 연동 켜기', () => Editing.toggleSync(), '⇧Y', !Editing.isEditing()],
     ]],
     ['이동', [
-      ['뒤로', () => P4.goBack(), '', !P4.canGoBack()],
-      ['앞으로', () => P4.goForward(), '', !P4.canGoForward()],
-      ['현재 섹션 접기/펼치기', () => Enhance.toggleCurrentSectionFold(), '', !hasSec],
-      ['현재 섹션을 외부 편집기에서 열기', () => {
-        const heading = Enhance.currentSectionHeading();
-        if (heading) return openInEditor(Viewer.startLine(heading));
-      }, '', !hasSec || state.missing],
-      ['현재 섹션 원문 복사', () => Enhance.copyCurrentSection(), '', !hasSec],
-      ['현재 섹션 앵커 복사', () => Enhance.copyCurrentSectionAnchor(), '', !hasSec],
+      ['파일, 문서 검색', () => P4.openQuickOpen(), 'K'],
+      ['문서에서 찾기', () => Editing.findInDocument(), 'F', !hasDoc],
+      ['관련 링크', () => setLinksOpen(true), '', !hasDoc],
     ]],
   ];
   const categories = document.createElement('div');
@@ -767,6 +785,7 @@ function toggleAppMenu(last = false) {
   const btn = $('#btnMenu');
   if (!menu || !btn) return;
   if (menu.hidden) {
+    setLinksOpen(false);
     renderAppMenu();
     showPopupMenu(menu, btn, { last });
   } else {
@@ -774,16 +793,22 @@ function toggleAppMenu(last = false) {
   }
 }
 
+function placeLinksPane() {
+  const pane = $('#linksPane');
+  if (pane.hidden) return;
+  const left = $('#btnMenu').getBoundingClientRect().left;
+  pane.style.left = `${Math.max(8, Math.min(left, innerWidth - pane.offsetWidth - 8))}px`;
+}
+
 function setLinksOpen(open, restore = false) {
-  const toggle = $('#btnLinks');
   const pane = $('#linksPane');
   pane.hidden = !open;
-  toggle.setAttribute('aria-expanded', String(open));
   if (open) {
-    pane.style.right = `${Math.max(8, innerWidth - toggle.getBoundingClientRect().right)}px`;
+    placeLinksPane();
     P5.onLinksTabActivated();
+    pane.focus({ preventScroll: true });
   }
-  if (restore) toggle.focus();
+  if (restore) $('#btnMenu').focus({ preventScroll: true });
 }
 
 function closeAppWindow() {
@@ -791,11 +816,15 @@ function closeAppWindow() {
 }
 
 function sideMinWidth() {
-  const forward = $('#btnForward');
   const nav = $('.toolbar-nav');
-  if (forward && nav && forward.getClientRects().length) {
-    const pad = parseFloat(getComputedStyle(nav).paddingInlineEnd) || 9;
-    return Math.max(160, Math.ceil(forward.getBoundingClientRect().right + pad));
+  const end = [$('#btnForward'), $('#btnSidebar')].find((item) => item?.getClientRects().length);
+  if (nav && end) {
+    const style = getComputedStyle(nav);
+    const modeWidth = $('#modeTools').getBoundingClientRect().width;
+    // 버튼 묶음의 현재 위치는 패널 너비를 따라가므로 최소 너비에는 필요한 공간만 더한다.
+    const modeSpace = modeWidth ? modeWidth + parseFloat(style.columnGap) : 0;
+    const endOffset = end.getBoundingClientRect().right - nav.getBoundingClientRect().left;
+    return Math.max(160, Math.ceil(endOffset + modeSpace + parseFloat(style.paddingInlineEnd)));
   }
   const macInset = state.platform === 'macos' && !document.documentElement.classList.contains('macos-fullscreen') ? 77 : 0;
   return Math.max(160, 152 + macInset);
@@ -803,9 +832,7 @@ function sideMinWidth() {
 
 function syncToolbarLayout() {
   const layout = $('#layout');
-  const minSide = sideMinWidth();
-  const pref = parseFloat(layout.style.getPropertyValue('--side-w'));
-  if (Number.isFinite(pref) && pref < minSide) layout.style.setProperty('--side-w', `${minSide}px`);
+  if (layout.style.getPropertyValue('--side-min') !== `${sideMinWidth()}px`) Enhance.syncRightPanel();
   const width = layout.classList.contains('compact-side') ? 0 : $('#sidebar').offsetWidth;
   const macInset = state.platform === 'macos' && !document.documentElement.classList.contains('macos-fullscreen')
     ? (innerWidth <= 600 ? 82 : 77)
@@ -813,7 +840,8 @@ function syncToolbarLayout() {
   const navWidth = Math.max((innerWidth <= 600 ? 73 : 152) + macInset, width);
   const toolbar = $('.toolbar');
   toolbar.style.setProperty('--nav-width', navWidth + 'px');
-  toolbar.classList.toggle('compact-search', toolbar.clientWidth - navWidth <= 700);
+  toolbar.classList.toggle('compact-search', toolbar.clientWidth - $('.toolbar-nav').offsetWidth <= 700);
+  placeLinksPane();
 }
 
 function initWindowControls() {
@@ -852,6 +880,16 @@ function initWindowControls() {
 let openSeq = 0;
 let workspaceTree = null;
 let folderView = null;
+let pendingFolderTreeGen = null;
+
+function setFolderTreeLoading(rootGen) {
+  pendingFolderTreeGen = rootGen;
+  const loading = rootGen !== null;
+  $('#folderTreeProgress').hidden = !loading;
+  $('#folderDocProgress').hidden = !loading;
+  if (loading) $('#tree').setAttribute('aria-busy', 'true');
+  else $('#tree').removeAttribute('aria-busy');
+}
 
 function setStartupStatus(message) {
   if (!$('#startupLoading').hidden) $('#startupStatus').textContent = message;
@@ -924,7 +962,11 @@ async function openFolder(args) {
       state.writing = state.missing = false;
       $('#writing').hidden = true;
       folderView = res;
-      if (workspaceTree?.rootGen !== res.rootGen) DocTree.setLoading(res.rootName);
+      syncSidebarVisibility();
+      if (workspaceTree?.rootGen !== res.rootGen) {
+        setFolderTreeLoading(res.rootGen);
+        DocTree.setLoading(res.rootName);
+      }
       showEmpty();
       if (typeof P5 !== 'undefined') P5.onWorkspaceCleared();
     }
@@ -960,6 +1002,7 @@ async function loadDoc(cmd, args, label, opts = {}) {
     if (err.code === 'RootSwitchRequired') throw err;
     if (seq !== openSeq) return false;
     state.lastError = err;
+    opts.onError?.(err);
     if (!opts.quiet) setStatus('열기 실패: ' + errText(err));
     if (state.selftest && !state.p2Case) {
       invoke('debug_report', { report: { phase:'open-error', code:err?.code || null, message:errText(err), hasDoc:!!state.doc } });
@@ -970,6 +1013,7 @@ async function loadDoc(cmd, args, label, opts = {}) {
 
 function showActiveDoc(d, opts = {}) {
   folderView = null;
+  syncSidebarVisibility();
   P4.closeWorkspaceSearch();
   setLinksOpen(false);
   $('#timelineDialog').close();
@@ -1157,6 +1201,10 @@ function emptyState() {
 function updateEmptyMessage() {
   const title = $('#emptyTitle');
   if (!title) return;
+  const loading = pendingFolderTreeGen !== null;
+  $('#folderWaiting').hidden = !loading;
+  $('#emptyView').hidden = loading;
+  if (loading) return;
   const view = emptyState();
   title.textContent = view.title;
   const message = $('#emptyMessage');
@@ -1419,23 +1467,19 @@ function errText(err) { return err && err.message ? err.message : String(err); }
     e.preventDefault();
     if ($('#appMenu').hidden) toggleAppMenu(e.key === 'ArrowUp');
   });
-  $('#btnLinks').onclick = () => setLinksOpen($('#linksPane').hidden);
-  $('#btnLinks').onkeydown = (event) => {
-    if (event.key !== 'Escape' || $('#linksPane').hidden) return;
-    event.preventDefault();
-    setLinksOpen(false, true);
-  };
   $('#linksPane').onkeydown = (event) => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
     setLinksOpen(false, true);
   };
   document.addEventListener('pointerdown', (event) => {
-    if (!$('#linksPane').hidden && !event.target.closest('#linksPane, #btnLinks')) setLinksOpen(false);
+    if (!$('#linksPane').hidden && !event.target.closest('#linksPane')) setLinksOpen(false);
   });
   const toolbarObserver = new ResizeObserver(syncToolbarLayout);
   toolbarObserver.observe($('#sidebar'));
   toolbarObserver.observe($('#layout'));
+  toolbarObserver.observe($('.toolbar-nav'));
+  toolbarObserver.observe($('#modeTools'));
   let savedTheme = 'system';
   try { savedTheme = localStorage.getItem('mdv.theme') || 'system'; } catch {}
   applyTheme(THEMES.includes(savedTheme) ? savedTheme : 'system', false);
@@ -1490,9 +1534,11 @@ function errText(err) { return err && err.message ? err.message : String(err); }
     }),
     listen('workspace://tree', (ev) => {
       const tree = ev.payload;
-      if (tree.rootGen < Math.max(workspaceTree?.rootGen ?? 0, folderView?.rootGen ?? 0)) return;
+      if (tree.rootGen < Math.max(workspaceTree?.rootGen ?? 0, folderView?.rootGen ?? 0, pendingFolderTreeGen ?? 0)) return;
       workspaceTree = tree;
       DocTree.setData(tree);
+      syncSidebarVisibility();
+      if (pendingFolderTreeGen !== null) setFolderTreeLoading(null);
       P4.onTreeRoot(tree.rootName, tree.rootGen);
       updateEmptyMessage();
     }),
@@ -1554,6 +1600,7 @@ function errText(err) { return err && err.message ? err.message : String(err); }
     if (state.p11Case) await reportTabSelftest();
   }
   if (!state.doc && !folderView) showEmpty();
+  if (!state.selftest) AppUpdates.init();
 })().catch((error) => {
   $('#startupLoading').hidden = false;
   $('#startupProgress').hidden = true;

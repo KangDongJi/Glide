@@ -456,6 +456,20 @@ const SelfTest = (() => {
       }
       return $('#findCount').textContent === expected;
     }
+    async function checkHangulFind() {
+      await checkFind('1', '1 / 4');
+      const prefixCount = $('#findCount').textContent;
+      findText.dispatchEvent(new CompositionEvent('compositionstart'));
+      findText.value = '1장';
+      findText.dispatchEvent(new InputEvent('input', { data: '장', isComposing: true }));
+      const composingCount = $('#findCount').textContent;
+      // 마지막 input이 조합 중으로 전달되는 순서를 재현한다.
+      findText.dispatchEvent(new CompositionEvent('compositionend', { data: '장' }));
+      const committedCount = $('#findCount').textContent;
+      const asciiFound = await checkFind('1a', '1 / 1');
+      return { prefixCount, composingCount, committedCount, asciiFound };
+    }
+    const previewHangulFind = await checkHangulFind();
     findRegex.click();
     const findRegexWorks = await checkFind('^P4.+문서$', '1 / 1');
     const invalidRegexShown = await checkFind('[', '정규식 형식이 올바르지 않습니다.') && findText.getAttribute('aria-invalid') === 'true';
@@ -472,8 +486,9 @@ const SelfTest = (() => {
     }
     const menuOpenedEditorFind = !$('#findBar').hidden && document.activeElement === $('#findText');
     const editorRegexWorks = await checkFind('^# P4.+문서$', '1 / 1');
-    await checkFind('', '');
     findRegex.click();
+    const editorHangulFind = await checkHangulFind();
+    await checkFind('', '');
     $('#findClose').click();
     Editor.focus();
     const cmContent = $('#editor .cm-content') || $('#editor');
@@ -566,7 +581,7 @@ const SelfTest = (() => {
           cancelHitCount: searchAfterCancel.hits.length,
         },
         quickOpen: { quickOpenedDoc, menuOpenedQuick, quickMovedSelection },
-        nativeUi: { menuOpenedFind, menuOpenedEditorFind, findRegexWorks, invalidRegexShown, editorRegexWorks, minimapWasEnabled, minimapPref: [minimapPref, savedMinimapPref()], widthBefore, chosenRightWidth },
+        nativeUi: { menuOpenedFind, menuOpenedEditorFind, findRegexWorks, invalidRegexShown, editorRegexWorks, previewHangulFind, editorHangulFind, minimapWasEnabled, minimapPref: [minimapPref, savedMinimapPref()], widthBefore, chosenRightWidth },
         history: { stayedInSecondOnCmdBracket, afterBackDoc, afterForwardDoc },
         cspViolations: state.cspViolations,
       },
@@ -672,7 +687,9 @@ const SelfTest = (() => {
   async function p5LinksReport() {
     window.__p5LinksDone = true;
     await lastRenderTask;
-    $('#btnLinks').click();
+    $('#btnMenu').click();
+    [...$('#appMenu .menu-categories').children].find(item => item.textContent.trim() === '이동').click();
+    [...$('#appMenuActions').children].find(item => item.textContent.trim() === '관련 링크').click();
 
     const blInit = await P5.refreshBacklinks();
     const brokenInit = await P5.runBrokenLinksCheck();
@@ -739,18 +756,40 @@ const SelfTest = (() => {
     await new Promise((r) => setTimeout(r, 80));
 
     const body = $('#docBody');
+    $('#btnGitDiff').click();
+    const markerChecks = ['add', 'mod'].map((kind) => {
+      const block = body.querySelector(`.git-${kind}`);
+      const marker = block?.querySelector(`.git-marker-${kind}`);
+      if (!marker) return null;
+      const blockBefore = block.getBoundingClientRect();
+      const markerBefore = marker.getBoundingClientRect();
+      const gitColor = getComputedStyle(marker, '::before').backgroundColor;
+      block.classList.add(`chg-${kind}`);
+      const blockAfter = block.getBoundingClientRect();
+      const markerAfter = marker.getBoundingClientRect();
+      const shadow = getComputedStyle(block).boxShadow;
+      body.classList.add('diff-off');
+      const hiddenShadow = getComputedStyle(block).boxShadow;
+      body.classList.remove('diff-off');
+      block.classList.remove(`chg-${kind}`);
+      return {
+        sameColor: shadow.includes(gitColor),
+        stableBlock: blockBefore.x === blockAfter.x && blockBefore.width === blockAfter.width
+          && blockBefore.height === blockAfter.height,
+        stableGitMarker: markerBefore.x === markerAfter.x,
+        outsideBlock: markerAfter.right < blockAfter.left,
+        externalHidden: hiddenShadow === 'none',
+      };
+    });
     const trackedUi = {
       toolsVisible: !$('#gitTools').hidden,
       pillText: $('#btnGitDiff').textContent || '',
       gitAddCount: body.querySelectorAll('.git-add').length,
       gitModCount: body.querySelectorAll('.git-mod').length,
       gitDelCount: body.querySelectorAll('.git-del-after, .git-del-top').length,
-      // 외부 변경 하이라이트(--tip/--warning)와 Git 변경 여백(--git-add/--git-mod) 색 분리 확인
-      gitAddColor: getComputedStyle(document.documentElement).getPropertyValue('--git-add').trim(),
-      p3aTipColor: getComputedStyle(document.documentElement).getPropertyValue('--tip').trim(),
-      gitModColor: getComputedStyle(document.documentElement).getPropertyValue('--git-mod').trim(),
-      p3aWarnColor: getComputedStyle(document.documentElement).getPropertyValue('--warning').trim(),
+      markerChecks,
     };
+    $('#btnGitDiff').click();
 
     // 미추적 파일 열기 → "Git: 새 파일" 표시 검증
     await openInRoot('p5-git-untracked.md');
@@ -1380,6 +1419,7 @@ const P2SelfTest = (() => {
       }
       if (test === 'edit_entry') {
         await editEntryCase();
+        await splitResizeCase();
         await report({test, ok:true});
         return;
       }
@@ -1485,12 +1525,17 @@ const P2SelfTest = (() => {
     } catch(e) { await report({test,ok:false,error:errText(e)}); }
   }
   async function editEntryCase() {
-    LivePreview.setSession(true);
     await waitFor(() => $('#docBody table td'), '읽기 화면이 준비되지 않았습니다');
-    for (const selector of ['#docBody > p[data-sourcepos]', '#docBody table td']) {
-      $(selector).dispatchEvent(new MouseEvent('dblclick', {bubbles:true, button:0}));
-      await Editing.exclusive(() => {});
-      if (Editing.isEditing()) throw Error('본문을 더블클릭해 편집 모드가 열렸습니다');
+    await Editor.load();
+    for (const live of [false, true]) {
+      LivePreview.setSession(live);
+      for (const selector of ['#docBody > p[data-sourcepos]', '#docBody table td']) {
+        $(selector).dispatchEvent(new MouseEvent('dblclick', {bubbles:true, button:0}));
+        await Editing.exclusive(() => {});
+        if (Editing.isEditing() || $('.block-editor, #docBody .structured-value-input')) {
+          throw Error('본문을 더블클릭해 편집이 열렸습니다');
+        }
+      }
     }
     $('#btnEdit').click();
     await waitFor(() => Editing.isEditing() && Editor.isCM(), '편집 버튼으로 라이브 프리뷰가 열리지 않았습니다');
@@ -1503,30 +1548,52 @@ const P2SelfTest = (() => {
     await waitFor(() => Editing.isEditing() && Editor.isCM(), '단축키로 라이브 프리뷰가 열리지 않았습니다');
   }
 
-  // 읽기 화면에서 문단 블록과 표 셀을 더블클릭으로 고치고, Rust 렌더링 반영 뒤 저장한다(§3.3, §4.6).
+  async function splitResizeCase() {
+    const layout = $('#layout'), handle = $('#splitResize'), key = 'mdv.editSplitWidth';
+    const savedWidth = localStorage.getItem(key);
+    const layoutWidth = layout.style.width;
+    const wasSplit = Editing.isSplitRequested();
+    const press = (key) => handle.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true}));
+    const width = () => {
+      const source = $('#sourcePane').offsetWidth;
+      return Math.round(source * 100 / (source + $('#content').offsetWidth));
+    };
+    try {
+      layout.style.width = '1200px';
+      Editing.setSplitRequested(true, false);
+      await waitFor(() => !handle.hidden, '분할 경계가 표시되지 않았습니다');
+      press('Home');
+      if (width() !== 30) throw Error('분할 원문 최소 너비가 30%가 아닙니다');
+      press('End');
+      press('ArrowLeft');
+      if (width() !== 66 || localStorage.getItem(key) !== '66') throw Error('분할 너비를 조절하거나 저장하지 못했습니다');
+      layout.style.width = '700px';
+      await waitFor(() => handle.hidden && !$('#content').offsetWidth, '좁은 창에서 원문 단독으로 전환되지 않았습니다');
+      layout.style.width = '1200px';
+      await waitFor(() => !handle.hidden && width() === 66, '분할 너비가 복원되지 않았습니다');
+    } finally {
+      layout.style.width = layoutWidth;
+      Editing.setSplitRequested(wasSplit, false);
+      if (savedWidth === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, savedWidth);
+    }
+  }
+
+  // 읽기 화면에서 F2로 문단을 고치고, Rust 렌더링 반영 뒤 저장한다(§3.3).
   async function blockCase(d) {
-    const dblclick = (target, at = null) => target.dispatchEvent(new MouseEvent('dblclick', {bubbles:true, button:0, ...at}));
     await waitFor(() => $('#docBody > p[data-sourcepos]'), '본문이 렌더링되지 않았습니다');
-    dblclick($('#docBody > p[data-sourcepos]'));
+    const content = $('#content');
+    content.focus();
+    content.dispatchEvent(new KeyboardEvent('keydown', {key:'F2', bubbles:true, cancelable:true}));
     await waitFor(() => document.activeElement?.closest('.block-editor'), '블록 편집기가 열리지 않았습니다');
-    // 좌표 없는 더블클릭은 블록 맨 앞에 커서를 둔다.
     document.execCommand('insertText', false, '블록 ');
     // 편집기는 DOM 입력을 비동기로 읽으므로 문서 버퍼에 들어올 때까지 기다린다.
     await waitFor(() => Editing.value(d).includes('블록 첫 문단'), '블록 입력이 문서 원문에 반영되지 않았습니다');
     const buffered = Editing.dirty(d) && $('#docBody > p[data-sourcepos]').hidden;
     document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
-    // 다시 그리기를 기다리지 않고 바로 셀을 더블클릭해, 렌더링 뒤 같은 위치의 새 셀이 열리는지 확인한다.
-    const cell = $('#docBody table').rows[1].cells[1];
-    const box = cell.getBoundingClientRect();
-    dblclick(cell, {clientX:box.left + box.width / 2, clientY:box.top + box.height / 2});
-    await waitFor(() => $('.structured-value-input') && !d.needsPreview, `표 셀 입력란이 열리지 않았습니다 (원문 반영 ${buffered})`);
-    const rendered = $('#docBody').textContent.includes('블록 첫 문단') && !cell.isConnected;
-    const input = $('.structured-value-input');
-    input.value = '2 | 3';
-    input.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
-    await waitFor(() => !d.needsPreview && $('#docBody table').rows[1].cells[1].textContent === '2 | 3',
-      '표 셀 수정 뒤 본문이 다시 렌더링되지 않았습니다');
-    return buffered && rendered && await Editing.save() && !Editing.isEditing();
+    await waitFor(() => !d.needsPreview && $('#docBody > p[data-sourcepos]')?.textContent.includes('블록 첫 문단'),
+      '블록 수정 뒤 본문이 다시 렌더링되지 않았습니다');
+    return buffered && await Editing.save() && !Editing.isEditing();
   }
   async function waitFor(condition, message = '선택 대화상자가 열리지 않았습니다') {
     for (let i=0;i<200;i++) {

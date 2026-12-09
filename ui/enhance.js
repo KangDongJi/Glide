@@ -581,7 +581,7 @@ const Enhance = (() => {
     group.hidden = count === 0;
     const badge = document.getElementById('btnDiffToggle');
     if (badge) {
-      badge.textContent = diffIdx >= 0 ? `변경 ${diffIdx + 1}/${count}` : `변경 ${count}곳`;
+      badge.textContent = diffIdx >= 0 ? `외부 변경 ${diffIdx + 1}/${count}` : `외부 변경 ${count}곳`;
       badge.setAttribute('aria-pressed', String(diffEnabled));
     }
   }
@@ -642,6 +642,7 @@ const Enhance = (() => {
     const budget = readingBudget();
     const room = layout.clientWidth - budget;
     const minSide = typeof sideMinWidth === 'function' ? sideMinWidth() : 160;
+    layout.style.setProperty('--side-min', `${minSide}px`);
     const wantsMap = !!state.doc && minimapEnabled;
     const reserve = wantsMap && room >= minSide + MIN_RIGHT_WIDTH ? MIN_RIGHT_WIDTH : 0;
     const hidden = layout.classList.contains('no-side');
@@ -843,12 +844,6 @@ const Enhance = (() => {
     if (!showRail) {
       closeOutline();
       return;
-    }
-    if (!isRightVisible()) {
-      const title = list.firstElementChild.firstElementChild._heading;
-      const lineHeight = parseFloat(getComputedStyle(title).lineHeight);
-      const offset = title.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop;
-      rail.style.setProperty('--outline-top', `${Math.max(0, offset + lineHeight / 2 - 9)}px`);
     }
     placeOutline();
   }

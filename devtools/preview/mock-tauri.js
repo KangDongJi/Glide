@@ -17,7 +17,12 @@
     'docs/preview-cases.md': samples[5],
   };
   const architectureRel = 'docs/architecture.md';
-  const initialRel = params.get('sample') === 'cases' ? 'docs/preview-cases.md' : architectureRel;
+  const changeDemo = params.get('demo') === 'changed';
+  const initialRel = !changeDemo && params.get('sample') === 'cases' ? 'docs/preview-cases.md' : architectureRel;
+  const changeDemoLines = changeDemo
+    ? [...new DOMParser().parseFromString(byRel[architectureRel].html, 'text/html')
+      .querySelectorAll('h2[data-sourcepos]')].slice(0, 2).map((heading) => parseInt(heading.dataset.sourcepos, 10))
+    : [];
   const tree = {
     rootName: 'payments-docs',
     rootGen: 1,
@@ -202,6 +207,16 @@
     return background ? { ...disk, html:null, frontmatter:null } : { ...disk };
   }
 
+  const releasesPage = 'https://github.com/KangDongJi/Glide/releases';
+  const demoUpdate = params.get('update') === 'demo';
+  const demoUpdateVersion = '0.1.2';
+  const demoUpdateKey = 'glide.preview.update';
+  let updateChecked = false, updateDownloaded = false, updateFailed = false;
+  let appVersionRequest;
+  const getVersion = () => demoUpdate && sessionStorage.getItem(demoUpdateKey)
+    ? Promise.resolve(demoUpdateVersion)
+    : (appVersionRequest ??= fetch('/src-tauri/tauri.conf.json')
+      .then((response) => response.json()).then((config) => config.version));
   const renderDelay = Number(new URLSearchParams(location.search).get('renderDelay')) || 0;
   async function invoke(cmd, args = {}) {
     select(args.docId ?? activeId);
@@ -256,7 +271,8 @@
         }
         openRequests.delete(args.requestId);
         const snapshot = useFolder(folder);
-        setTimeout(() => emit('workspace://tree', snapshot), 240);
+        const treeDelay = params.has('treeDelay') ? Math.max(0, Number(params.get('treeDelay')) || 0) : 240;
+        setTimeout(() => emit('workspace://tree', snapshot), treeDelay);
         if (switched) { tabs.clear(); activeId = null; }
         return { rootName: snapshot.rootName, rootGen: snapshot.rootGen, switched };
       }
@@ -379,6 +395,19 @@
       case 'reveal_path':
       case 'reveal_recovery':
         return null;
+      case 'copy_tree_item': {
+        if (!activeFolderId || args.rootGen !== workspace.rootGen) {
+          throw {message: '작업 폴더가 변경되었습니다'};
+        }
+        // 브라우저 미리보기에서는 OS 파일 목록 복사를 흉내 낸다.
+        if (!args.asFile) {
+          const relative = `${workspace.rootName}/${args.rel}`;
+          const path = params.get('platform') === 'windows'
+            ? `C:\\Glide\\${relative.replaceAll('/', '\\')}` : `/Glide/${relative}`;
+          await navigator.clipboard.writeText(path);
+        }
+        return null;
+      }
       case 'session_save': {
         const { tabs: savedTabs, tabRootGen, ...preferences } = args.patch;
         if (savedTabs && activeFolderId && tabRootGen === workspace.rootGen) {
@@ -393,8 +422,29 @@
         return { rel: args.rel || current, items: [], indexedDocs: Object.keys(byRel).length };
       case 'check_broken_links':
         return { reqId: args.reqId || 1, cancelled: false, totalDocs: Object.keys(byRel).length, items: [] };
-      case 'git_doc_diff':
+      case 'git_doc_diff': {
+        if (current === architectureRel && changeDemoLines.length === 2) {
+          const [modified, added] = changeDemoLines;
+          const tab = tabs.get(args.docId);
+          if (tab?.version === 0) {
+            // 처음 본문이 열린 뒤 모의 외부 변경 이벤트를 한 번만 전달한다.
+            setTimeout(() => {
+              if (tabs.get(args.docId) !== tab || tab.version !== 0) return;
+              tab.version++;
+              tab.disk.diskHash = `external-${args.docId}`;
+              emit('doc://external-change', {
+                ...tab.disk, version: tab.version, lineMap: null,
+                changedRanges: [{start: modified, len: 1, kind: 'mod'}, {start: added, len: 1, kind: 'add'}],
+              });
+            }, 0);
+          }
+          return {
+            available: true, status: 'modified', deleted: [],
+            modified: [{start: modified, end: modified}], added: [{start: added, end: added}],
+          };
+        }
         return { available: false, status: 'unavailable', added: [], modified: [], deleted: [] };
+      }
       case 'prepare_export_html':
         return {
           html: `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${String(args.title || 'Glide')}</title></head><body><article class="doc">${String(args.bodyHtml || '')}</article></body></html>`,
@@ -403,7 +453,7 @@
         };
       case 'create_doc': {
         if (!args.name || /[\\/]/.test(args.name)) throw { message: '파일 이름을 확인하세요' };
-        const name = /\.(md|markdown)$/i.test(args.name) ? args.name : `${args.name}.md`;
+        const name = /.+\.(md|markdown)$/i.test(args.name) ? args.name : `${args.name}.md`;
         const rel = args.dirRel ? `${args.dirRel}/${name}` : name;
         const findDir = (nodes) => {
           for (const node of nodes) {
@@ -415,7 +465,8 @@
           return null;
         };
         const target = args.dirRel ? findDir(workspace.nodes) : workspace.nodes;
-        if (!target || target.some((node) => node.name === name)) throw { message: '같은 이름의 파일이 있거나 폴더를 찾을 수 없습니다' };
+        if (!target) throw { code: 'NotFound', message: '대상 폴더가 없습니다' };
+        if (target.some((node) => node.name === name)) throw { code: 'AlreadyExists', message: '같은 이름의 파일이 이미 있습니다' };
         byRel[rel] = { html: '', frontmatter: null, text: '', lineCount: 0, textInfo: samples[0].textInfo };
         target.push({ name, rel, dir: false });
         emit('workspace://tree', workspace);
@@ -475,8 +526,41 @@
       case 'mark_edited':
       case 'print_doc':
       case 'set_native_menu_state':
-      case 'open_external':
       case 'debug_report':
+        return null;
+      case 'check_app_update': {
+        if (!demoUpdate) return { enabled: false, version: null, completed: null, nextCheckIn: 0 };
+        const installed = sessionStorage.getItem(demoUpdateKey);
+        const completed = args.mode === 'status' && installed === 'installed' ? demoUpdateVersion : null;
+        if (completed) sessionStorage.setItem(demoUpdateKey, 'shown');
+        if (args.mode !== 'status') updateChecked = true;
+        return { enabled: true, version: !installed && updateChecked ? demoUpdateVersion : null,
+          completed, nextCheckIn: installed || updateChecked ? 7 * 24 * 60 * 60 : 0 };
+      }
+      case 'download_app_update':
+        if (!demoUpdate || args.version !== demoUpdateVersion) throw { code: 'UpdateUnavailable', message: '설치할 업데이트가 바뀌었습니다.' };
+        if (updateDownloaded) return null;
+        for (const percent of [25, 50, 75, 100]) {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          if (params.has('updateError') && !updateFailed && percent === 50) {
+            updateFailed = true;
+            throw { code: 'UpdateDownload', message: '다운로드 또는 업데이트 파일 확인에 실패했습니다.' };
+          }
+          args.progress.onmessage?.(percent);
+        }
+        updateDownloaded = true;
+        return null;
+      case 'install_app_update':
+        if (!updateDownloaded || args.version !== demoUpdateVersion) throw { code: 'UpdateUnavailable', message: '설치할 업데이트가 바뀌었습니다.' };
+        setTimeout(() => {
+          sessionStorage.setItem(demoUpdateKey, 'installed');
+          location.reload();
+        }, 500);
+        return null;
+      case 'open_external':
+        if (args.url === releasesPage || args.url?.startsWith('https://fonts.google.com/specimen/')) {
+          window.open(args.url, '_blank', 'noopener,noreferrer');
+        }
         return null;
       case 'pick_open':
         openRequests.set(++requestSeq, architectureRel);
@@ -508,6 +592,6 @@
     isFullscreen: async () => false,
     toggleMaximize: async () => { maximized = !maximized; },
   };
-  window.__TAURI__ = { core: { invoke }, event: { listen }, window: { getCurrentWindow: () => win } };
+  window.__TAURI__ = { app: { getVersion }, core: { invoke, Channel: class { onmessage = null; } }, event: { listen }, window: { getCurrentWindow: () => win } };
   window.__MOCK__ = { emit, tree };
 })();

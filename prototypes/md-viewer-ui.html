@@ -15,12 +15,16 @@
   --seg-track: #ececec;
   --seg-thumb: #ffffff;
   --seg-thumb-shadow: 0 1px 2px rgb(0 0 0 / .12);
-  --ink: #1d293b;
-  --body: #354359;
-  --muted: #536177;
+  --ui-foreground: #1d293b;
+  --ui-foreground-secondary: #354359;
+  --ui-foreground-muted: #536177;
+  --ink: var(--ui-foreground);
+  --body: var(--ui-foreground-secondary);
+  --muted: var(--ui-foreground-muted);
   --line: #e1e1e1;
   --hairline: #ececec;
   --accent: #2953b5;
+  --link-ink: var(--accent);
   --accent-soft: #e9efff;
   --on-accent: #fff;
   --code: #f3f3f3;
@@ -29,8 +33,8 @@
   --caution-ink: #805218;
   --green: #24664e;
   --danger: #933b35;
-  --git-add: #0d9488;
-  --git-mod: #2563eb;
+  --change-add: #0d9488;
+  --change-mod: #2563eb;
   --git-del: #e11d48;
   --map-bg: #f6f6f6;
   --map-line: #858fa4;
@@ -38,13 +42,14 @@
   --map-code: #8a669e;
   --map-data: #53837c;
   --map-block: #e2e2e2;
-  --map-change: #aa581b;
   --shadow: 0 12px 34px #18274223, 0 2px 7px #18274214;
   --sans: "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
   --mono: "D2Coding", ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, monospace;
   --doc-font-system: "Glide Hangul", var(--sans);
   --doc-font-nanum-gothic: "NanumGothic", "나눔고딕", var(--sans);
   --doc-font-nanum-square: "NanumSquare Neo", "NanumSquare Neo TTF", "NanumSquare Neo OTF", "NanumSquare Neo Variable", "나눔스퀘어 네오 TTF", var(--sans);
+  --doc-font-roboto: "Roboto", var(--doc-font-system);
+  --doc-font-noto-sans: "Noto Sans", var(--doc-font-system);
   --doc-font-system-serif: "AppleMyungjo", serif, var(--sans);
   --doc-font-nanum-myeongjo: "NanumMyeongjo", "나눔명조", var(--sans);
   --doc-font-d2coding: "D2Coding", var(--sans);
@@ -63,9 +68,9 @@
   --seg-track: #323232;
   --seg-thumb: #4a4a4a;
   --seg-thumb-shadow: none;
-  --ink: #edf1f8;
-  --body: #d0d9e8;
-  --muted: #a8b5ca;
+  --ui-foreground: #edf1f8;
+  --ui-foreground-secondary: #d0d9e8;
+  --ui-foreground-muted: #a8b5ca;
   --line: #484848;
   --hairline: #3a3a3a;
   --accent: #a2baff;
@@ -77,8 +82,8 @@
   --caution-ink: #f2c68c;
   --green: #8ed4b4;
   --danger: #f2a9a4;
-  --git-add: #2dd4bf;
-  --git-mod: #60a5fa;
+  --change-add: #2dd4bf;
+  --change-mod: #60a5fa;
   --git-del: #fb7185;
   --map-bg: #2a2a2a;
   --map-line: #68778e;
@@ -86,8 +91,15 @@
   --map-code: #a08bbc;
   --map-data: #719e95;
   --map-block: #434343;
-  --map-change: #f3aa60;
   --shadow: 0 12px 36px #0007;
+}
+@media screen {
+  :root[data-platform="windows"][data-theme="dark"] {
+    --ink: #ccd0d7;
+    --body: #b7beca;
+    --muted: #a4adba;
+    --link-ink: #a3b3d7;
+  }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -116,20 +128,20 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .icon { width: 17px; height: 17px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid transparent; border-radius: 5px; background: transparent; padding: 0 9px; min-height: 31px; white-space: nowrap; }
 .button:hover:not(:disabled), .button[aria-expanded="true"]:not(.sidebar-toggle), .button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
-.icon-button { width: 32px; flex: 0 0 32px; padding: 0; }
+.icon-button { width: 32px; flex: 0 0 32px; padding: 0; color: var(--ui-foreground); }
 .primary, .primary:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
 .outline { border-color: var(--line); }
-.windowbar { grid-area: windowbar; min-height: 44px; display: grid; grid-template-columns: var(--nav-column) minmax(0, 1fr); background: var(--shell); border-bottom: 1px solid var(--line); }
+.windowbar { grid-area: windowbar; min-height: 44px; display: grid; grid-template-columns: minmax(max-content, var(--nav-column)) minmax(0, 1fr); background: var(--shell); border-bottom: 1px solid var(--line); }
 .topbar { container-type: inline-size; min-width: 0; }
 .topbar-row { display: flex; align-items: center; gap: 6px; height: 100%; padding-inline-start: 6px; min-width: 0; }
 .topbar-actions { flex: 0 0 auto; margin-inline-start: auto; display: flex; align-items: center; align-self: stretch; gap: 8px; }
 .navigation-strip { display: flex; align-items: center; gap: 2px; padding: 0 9px; }
-.window-controls { align-self: stretch; display: flex; align-items: center; flex: 0 0 auto; margin-left: 3px; color: var(--muted); }
+.window-controls { align-self: stretch; display: flex; align-items: center; flex: 0 0 auto; margin-left: 3px; color: var(--ui-foreground-muted); }
 .window-control { display: grid; place-items: center; width: 41px; height: 100%; }
 .window-close { border: 0; background: transparent; }
-.window-close:hover { background: var(--selected); color: var(--ink); }
+.window-close:hover { background: var(--selected); color: var(--ui-foreground); }
 .window-control .icon { width: 13px; height: 13px; stroke-width: 1.5; }
-.history, .tools { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.history { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
 .tab-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; transform: translateY(1px); }
 .tab-zone { flex: 1 1 auto; display: flex; align-items: center; gap: 3px; min-width: 0; height: 100%; padding: 0; background: transparent; border-bottom: 0; }
 .doc-tabs { display: flex; flex: 0 1 auto; align-items: center; gap: 3px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px; }
@@ -141,10 +153,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .tab-label { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; align-self: stretch; padding: 0 3px 0 10px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); text-align: left; font-size: 13px; line-height: 1.2; }
 .doc-tab:is(:hover, :focus-within) .tab-label { color: var(--ink); }
 .tab-label[aria-selected="true"] { color: var(--ink); font-weight: 650; }
-.tab-close.button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
+.tab-close.button:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-foreground) 10%, transparent); color: var(--ui-foreground); }
 .tab-label:focus-visible { outline-offset: -3px; }
 .tab-dot { width: 6px; height: 6px; flex: 0 0 6px; background: var(--accent); border-radius: 50%; }
-.tab-close { width: 24px; min-height: 24px; flex-basis: 24px; margin: 0 3px 0 1px; color: var(--muted); visibility: hidden; }
+.tab-close { width: 24px; min-height: 24px; flex-basis: 24px; margin: 0 3px 0 1px; color: var(--ui-foreground-muted); visibility: hidden; }
 .doc-tab:is(:hover, :focus-within, :has([aria-selected="true"])) .tab-close { visibility: visible; }
 .doc-tab { position: relative; user-select: none; }
 .doc-tab.dragging { opacity: .55; }
@@ -153,16 +165,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .doc-tab[data-drop-side="before"]::after { inset-inline-start: 0; }
 .doc-tab[data-drop-side="after"]::after { inset-inline-end: 0; }
 .tab-close .icon { width: 13px; height: 13px; }
-.open-tabs-button { width: 28px; flex-basis: 28px; color: var(--muted); }
-.open-tabs-button.button:hover:not(:disabled), .open-tabs-button.button[aria-expanded="true"] { background: var(--selected); color: var(--ink); }
+.open-tabs-button { width: 28px; flex-basis: 28px; color: var(--ui-foreground-muted); }
+.open-tabs-button.button:hover:not(:disabled), .open-tabs-button.button[aria-expanded="true"] { background: var(--selected); color: var(--ui-foreground); }
 .open-tabs-button .icon { width: 14px; height: 14px; }
-.tools { gap: 4px; }
 /* 문서 모드: 둥근 홈 안에서 선택 칸이 떠 있는 세그먼트 전환 */
-.mode-control { display: flex; align-items: center; gap: 2px; margin-inline-start: 4px; padding: 3px; border-radius: 10px; background: var(--seg-track); }
-.mode-control .mode-choice { width: 34px; height: 27px; min-height: 27px; border-radius: 7px; background: transparent; color: var(--muted); }
-.windowbar .button:not(.tab-close):hover:not(:disabled), .windowbar .button[aria-expanded="true"]:not(.sidebar-toggle) { background: var(--selected); color: var(--ink); }
-.windowbar .mode-control .mode-choice:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
-.windowbar .mode-control .mode-choice[aria-pressed="true"], .windowbar .mode-control .mode-choice[aria-pressed="true"]:hover { background: var(--seg-thumb); color: var(--ink); box-shadow: var(--seg-thumb-shadow); }
+.mode-control { display: flex; flex: none; align-items: center; gap: 2px; margin-inline-start: auto; padding: 3px; border-radius: 10px; background: var(--seg-track); }
+.mode-control .mode-choice { width: 34px; height: 27px; min-height: 27px; border-radius: 7px; background: transparent; color: var(--ui-foreground-muted); }
+.windowbar .button:not(.tab-close):hover:not(:disabled), .windowbar .button[aria-expanded="true"]:not(.sidebar-toggle) { background: var(--selected); color: var(--ui-foreground); }
+.windowbar .mode-control .mode-choice:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-foreground) 6%, transparent); color: var(--ui-foreground); }
+.windowbar .mode-control .mode-choice[aria-pressed="true"], .windowbar .mode-control .mode-choice[aria-pressed="true"]:hover { background: var(--seg-thumb); color: var(--ui-foreground); box-shadow: var(--seg-thumb-shadow); }
 kbd { font: 11px/1.45 var(--mono); color: var(--muted); background: var(--shell); border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; white-space: nowrap; }
 .layout { grid-area: workspace; --map-width: 0px; --outline-width: 0px; --outline-trigger-width: 30px; --outline-scroll-gap: 4px; --reading-height: 0px; --edit: 50%; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .sidebar, .minimap { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -175,9 +186,9 @@ kbd { font: 11px/1.45 var(--mono); color: var(--muted); background: var(--shell)
 .sidebar-actions { display: flex; flex-direction: column; gap: 2px; padding: 2px 8px 8px; margin-bottom: 6px; border-bottom: 1px solid var(--hairline); }
 .sidebar-action { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--body); }
 .sidebar-action:hover:not(:disabled) { background: var(--selected); color: var(--ink); }
-.sidebar-action-ico { display: grid; place-items: center; width: 18px; height: 18px; flex: 0 0 18px; color: var(--muted); }
+.sidebar-action-ico { display: grid; place-items: center; width: 18px; height: 18px; flex: 0 0 18px; color: var(--ui-foreground-muted); }
 .sidebar-action-ico .icon { width: 15px; height: 15px; }
-.sidebar-action:hover:not(:disabled) .sidebar-action-ico { color: var(--ink); }
+.sidebar-action:hover:not(:disabled) .sidebar-action-ico { color: var(--ui-foreground); }
 .sidebar-action span { line-height: 1; padding-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-action kbd { margin-inline-start: auto; border: 0; padding: 0; background: transparent; font: 11px/1.4 var(--sans); color: var(--muted); }
 @container (max-width: 190px) {
@@ -186,10 +197,15 @@ kbd { font: 11px/1.45 var(--mono); color: var(--muted); background: var(--shell)
 .sidebar-footer { flex: none; margin-top: auto; padding: 6px 8px; border-top: 1px solid var(--hairline); }
 .sidebar-settings { display: flex; justify-content: flex-start; width: 100%; min-height: 32px; padding-inline: 8px; font-size: 13px; color: var(--body); }
 .sidebar-settings:hover:not(:disabled) { background: var(--selected); color: var(--ink); }
-.sidebar-settings .icon { width: 15px; height: 15px; color: var(--muted); }
+.sidebar-settings .icon { width: 15px; height: 15px; color: var(--ui-foreground-muted); }
 .sidebar-settings kbd { margin-inline-start: auto; border: 0; padding: 0; background: transparent; font: 11px/1.4 var(--sans); color: var(--muted); }
 input::placeholder { color: var(--muted); opacity: 1; }
 .tree { flex: 1; min-height: 0; overflow: auto; padding: 0 7px 12px; }
+@supports selector(::-webkit-scrollbar) {
+  .tree { scrollbar-width: auto; scrollbar-color: auto; }
+  .tree::-webkit-scrollbar { width: 6px; }
+  .tree::-webkit-scrollbar-thumb { background: var(--line); border-radius: 999px; }
+}
 .tree-group { list-style: none; padding: 0; margin: 0; }
 .tree-group .tree-group { padding-left: 13px; }
 .file-row { position: relative; min-width: 0; display: flex; align-items: center; border-radius: 4px; }
@@ -205,32 +221,43 @@ input::placeholder { color: var(--muted); opacity: 1; }
 /* 폴더는 강조색, 파일은 회색 윤곽으로 둔다. 접힌 폴더만 옅게 채운다. */
 .tree-file .tree-folder { color: var(--accent); }
 .tree-file[aria-expanded="false"] .tree-folder { fill: color-mix(in srgb, var(--accent) 35%, transparent); }
-.tree-file .tree-doc { color: var(--muted); }
-.tree-file:hover .tree-doc, .tree-file[aria-current="page"] .tree-doc { color: var(--body); }
+.tree-file .tree-doc { color: var(--ui-foreground-muted); }
+.tree-file:hover .tree-doc, .tree-file[aria-current="page"] .tree-doc { color: var(--ui-foreground-secondary); }
 .tree-file .indent { width: 12px; flex: 0 0 12px; }
-.tree-file .arrow { width: 12px; transform: rotate(-90deg); }
+.tree-file .arrow { width: 12px; color: var(--ui-foreground-secondary); transform: rotate(-90deg); }
 .tree-file[aria-expanded="true"] .arrow { transform: none; }
 .tree-file[aria-expanded] { font-weight: 600; }
-.row-menu { position: absolute; inset-inline-end: 1px; inset-block-start: 50%; transform: translateY(-50%); visibility: hidden; min-height: 25px; width: 25px; color: var(--muted); }
+.row-menu { position: absolute; inset-inline-end: 1px; inset-block-start: 50%; transform: translateY(-50%); visibility: hidden; min-height: 25px; width: 25px; color: var(--ui-foreground-muted); }
 .file-row:hover .row-menu, .file-row:focus-within .row-menu { visibility: visible; }
 .file-row:hover .tree-file, .file-row:focus-within .tree-file { padding-inline-end: 26px; }
 .tree-empty { color: var(--muted); padding: 6px 9px; font-size: 13px; }
-.separator { width: 9px; z-index: 3; cursor: col-resize; touch-action: none; background: transparent; }
-.separator:not(.panel-grip):is(:hover, :focus-visible, .dragging) { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.tree[aria-busy="true"] { visibility: hidden; }
+.tree-loading { margin-inline: 7px; }
+.tree-loading .tree-empty { margin: 0; }
+.folder-progress { height: 2px; overflow: hidden; background: var(--hairline); }
+.folder-progress::after { content: ""; display: block; width: 25%; height: 100%; background: var(--accent); transform: translateX(150%); }
+@media (prefers-reduced-motion: no-preference) {
+  .folder-progress::after { animation: folder-loading-sweep 1.8s linear -180ms infinite; }
+}
+@keyframes folder-loading-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(400%); }
+}
+.separator { position: relative; width: 9px; z-index: 3; cursor: col-resize; touch-action: none; }
 .panel-grip { position: absolute; inset-block: 0; width: 10px; }
-.panel-grip::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 50%; width: 1px; pointer-events: none; }
-.panel-grip:hover::before { background: var(--muted); opacity: .65; }
-.panel-grip:focus-visible { outline: none; }
-.panel-grip:focus-visible::before { inset-inline-start: calc(50% - 1px); width: 2px; }
-.panel-grip:is(:focus-visible, .dragging)::before { background: var(--muted); opacity: 1; }
+.separator::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 50%; width: 1px; pointer-events: none; }
+.separator:hover::before { background: var(--ui-foreground-muted); opacity: .65; }
+.separator:focus-visible { outline: none; }
+.separator:focus-visible::before { inset-inline-start: calc(50% - 1px); width: 2px; }
+.separator:is(:focus-visible, .dragging)::before { background: var(--ui-foreground-muted); opacity: 1; }
 @media (forced-colors: active) {
-  .panel-grip::before { forced-color-adjust: none; }
-  .panel-grip:is(:hover, :focus-visible, .dragging)::before { background: CanvasText; opacity: 1; }
+  .separator::before { forced-color-adjust: none; }
+  .separator:is(:hover, :focus-visible, .dragging)::before { background: CanvasText; opacity: 1; }
 }
 .left-grip { inset-inline-end: -5px; }
 .navigator-grip { inset-inline-start: -5px; }
 .stage { position: relative; grid-column: 1; min-height: 0; min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
-.search-backdrop { position: fixed; inset: 0; z-index: 7; background: color-mix(in srgb, var(--ink) 18%, transparent); backdrop-filter: blur(1.5px); }
+.search-backdrop { position: fixed; inset: 0; z-index: 7; background: color-mix(in srgb, var(--ui-foreground) 18%, transparent); backdrop-filter: blur(1.5px); }
 .find-bar { position: fixed; z-index: 8; display: grid; grid-template-columns: minmax(0, 1fr) auto; width: min(520px, calc(100vw - 16px)); background: var(--paper); border-radius: 12px; box-shadow: var(--shadow); }
 #workspaceSearch { width: min(560px, calc(100vw - 24px)); border: 1px solid var(--line); }
 .find-search-row, .find-controls, .find-field, .find-workspace, .find-status { display: flex; align-items: center; min-width: 0; }
@@ -238,7 +265,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .find-close { grid-column: -2 / -1; grid-row: 1; align-self: center; margin: 4px 12px 0 0; }
 .find-field { flex: 1; gap: 12px; }
 .find-field:focus-within > .icon { color: var(--accent); }
-.find-field > .icon { width: 20px; height: 20px; color: var(--muted); }
+.find-field > .icon { width: 20px; height: 20px; color: var(--ui-foreground-muted); }
 .find-field input { flex: 1; width: 100%; min-width: 0; min-height: 52px; padding: 0; color: var(--ink); background: transparent; border: 0; font-size: 17px; caret-color: var(--accent); }
 .find-field input::placeholder { color: var(--muted); opacity: 1; }
 .find-field input:focus-visible { outline: 0; }
@@ -249,7 +276,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .find-workspace span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .find-workspace .icon, .find-result .icon { width: 14px; height: 14px; }
 .find-controls .find-count { flex: none; white-space: nowrap; }
-.find-bar .icon-button { width: 30px; flex-basis: 30px; min-height: 30px; color: var(--muted); }
+.find-bar .icon-button { width: 30px; flex-basis: 30px; min-height: 30px; color: var(--ui-foreground-muted); }
 .find-bar .button:hover:not(:disabled) { background: var(--nav); color: var(--ink); }
 .find-status { grid-column: 1 / -1; grid-row: 3; gap: 3px; min-height: 43px; padding: 4px 12px 4px 19px; border-top: 1px solid var(--hairline); }
 .find-status .icon { transform: rotate(90deg); }
@@ -259,7 +286,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .find-list-title:not(:first-child) { margin-top: 14px; }
 .find-result { flex: 0 0 auto; justify-content: flex-start; align-items: flex-start; gap: 10px; min-width: 0; min-height: 39px; padding: 8px 9px; text-align: left; }
 .find-result:focus-visible { outline-offset: -2px; }
-.find-result .icon { margin-top: 3px; color: var(--muted); }
+.find-result .icon { margin-top: 3px; color: var(--ui-foreground-muted); }
 .find-result-copy { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) fit-content(42%); align-items: baseline; min-width: 0; gap: 3px 12px; }
 .find-result-name { font-size: 13px; font-weight: 650; }
 .find-result-name, .find-result small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -299,10 +326,37 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .source-map textarea { scrollbar-width: none; }
 .source-map textarea::-webkit-scrollbar { width: 0; }
 .reading-pane { min-width: 0; min-height: 0; display: grid; }
+.reading-pane > .reading, .reading-pane > .folder-progress { grid-area: 1 / 1; }
+.reading-pane > .folder-progress { align-self: start; z-index: 1; pointer-events: none; }
 .reading { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--map-width) + var(--outline-width)); align-items: start; overflow: auto; scrollbar-gutter: stable; min-width: 0; min-height: 0; background: var(--paper); }
 .reading.has-minimap { scrollbar-width: none; scrollbar-gutter: auto; }
 .reading.has-minimap::-webkit-scrollbar { display: none; }
 .reading-content { grid-column: 1; min-width: 0; }
+.reading-content:has(> .document-loading:not([hidden])) { align-self: stretch; display: grid; place-items: center; }
+.document-loading { display: grid; justify-items: center; gap: 10px; padding: 16px; color: var(--muted); text-align: center; }
+.document-loading p { margin: 0; }
+.loading-character-scene { position: relative; display: grid; place-items: center; width: 184px; max-width: 100%; height: 84px; overflow: hidden; }
+.loading-character { position: relative; display: block; }
+.loading-headwind {
+  position: absolute; inset-block-start: 27px; inset-inline-start: 50%;
+  width: 36px; height: 2px; border-radius: 2px; opacity: 0;
+  background: linear-gradient(90deg, transparent, #8965df 48%, #c89cf6 76%, transparent);
+}
+.loading-headwind-lower { inset-block-start: 60px; width: 24px; --wind-delay: 145ms; }
+@media (prefers-reduced-motion: no-preference) {
+  .loading-character { animation: loading-character-float 1s ease-in-out; }
+  .loading-headwind { animation: loading-headwind-pass 850ms linear var(--wind-delay, 0ms) both; }
+}
+@keyframes loading-character-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+@keyframes loading-headwind-pass {
+  0% { opacity: 0; transform: translateX(52px) scaleX(.65); }
+  18% { opacity: .88; }
+  72% { opacity: .74; }
+  100% { opacity: 0; transform: translateX(-86px) scaleX(1); }
+}
 @font-face {
   font-family: "Glide Hangul";
   src: local("Apple SD Gothic Neo"), local("Malgun Gothic");
@@ -311,6 +365,8 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .article { --doc-width: 780px; --doc-fs: 16px; --doc-lh: 1.76; --doc-gutter: 44px; width: min(100%, var(--doc-width)); padding: 27px var(--doc-gutter) 110px; margin: 0 auto; color: var(--ink); font-size: var(--doc-fs); line-height: var(--doc-lh); word-break: keep-all; overflow-wrap: anywhere; }
 .article[data-doc-font="nanum-gothic"] { --doc-font: var(--doc-font-nanum-gothic); }
 .article[data-doc-font="nanum-square"] { --doc-font: var(--doc-font-nanum-square); }
+.article[data-doc-font="roboto"] { --doc-font: var(--doc-font-roboto); }
+.article[data-doc-font="noto-sans"] { --doc-font: var(--doc-font-noto-sans); }
 .article[data-doc-font="system-serif"] { --doc-font: var(--doc-font-system-serif); }
 .article[data-doc-font="nanum-myeongjo"] { --doc-font: var(--doc-font-nanum-myeongjo); }
 .article[data-doc-font="d2coding"] { --doc-font: var(--doc-font-d2coding); }
@@ -329,8 +385,8 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .article ol > li::marker { font-variant-numeric: tabular-nums; }
 .article .task { list-style: none; margin-left: -21px; }
 .article .task input { margin: 0 8px 0 0; accent-color: var(--accent); }
-.article a { color: var(--accent); text-decoration: underline 1px color-mix(in srgb, var(--accent) 35%, transparent); text-underline-offset: .24em; }
-.article a:hover { text-decoration-color: var(--accent); }
+.article a { color: var(--link-ink); text-decoration: underline 1px color-mix(in srgb, var(--link-ink) 35%, transparent); text-underline-offset: .24em; }
+.article a:hover { text-decoration-color: var(--link-ink); }
 .article code, .article pre { font-family: var(--mono); }
 .article code { background: var(--code); padding: .12em .36em; border-radius: 4px; font-size: .875em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .article pre { overflow: auto; background: var(--code); padding: 16px 18px; border: 1px solid var(--hairline); margin: 1.4em 0; border-radius: 8px; font-size: 13px; line-height: 1.7; tab-size: 4; }
@@ -390,11 +446,14 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .table-btn + .table-btn::before { content: ""; position: absolute; left: -1px; top: 5px; bottom: 5px; width: 1px; background: var(--hairline); }
 .article table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.6; font-variant-numeric: tabular-nums; }
 .article th, .article td { border-bottom: 1px solid var(--hairline); text-align: left; padding: 9px 12px; vertical-align: top; }
-.article tbody tr:hover > td { background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.article tbody tr:hover > td { background: color-mix(in srgb, var(--ui-foreground) 3%, transparent); }
 .article th { background: var(--table-head); font-weight: 600; font-size: 13px; color: var(--ink); vertical-align: bottom; }
 .article tbody tr:last-child td { border-bottom: 0; }
 .article [data-heading] { scroll-margin-top: 20px; }
-.article [data-heading].external-change { padding-inline-start: 9px; border-inline-start: 1px solid var(--accent); }
+.layout:not(.external-changes-off) .article .external-change { box-shadow: -6px 0 var(--paper), -9px 0 var(--external-change-color); }
+.article .external-change-mod { --external-change-color: var(--change-mod); }
+.article .external-change-add { --external-change-color: var(--change-add); }
+.layout:not(.external-changes-off) .article .external-change-focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .article [data-heading].arrived { --arrive-bg: color-mix(in srgb, var(--accent) 11%, transparent); background: var(--arrive-bg); border-radius: 4px; margin-inline: -6px; padding-inline: 6px; animation: heading-arrive 1.2s ease-out forwards; }
 :root[data-theme="dark"] .article [data-heading].arrived { --arrive-bg: color-mix(in srgb, var(--accent) 16%, transparent); }
 @keyframes heading-arrive { 0%, 35% { background: var(--arrive-bg); } 100% { background: transparent; } }
@@ -416,15 +475,15 @@ details[open] summary .chev { transform: rotate(180deg); }
 .article-meta dd { margin: 0; color: var(--ink); }
 .toc-list { display: grid; gap: 2px; max-height: 15rem; overflow: auto; margin-bottom: 9px; }
 .toc-link { text-align: left; color: var(--body); border: 0; background: transparent; border-radius: 4px; padding: 4px 7px; padding-left: calc(7px + var(--level) * 13px); min-height: 27px; }
-.toc-link:hover, .toc-link[aria-current] { color: var(--accent); background: var(--accent-soft); }
-.document-nav { grid-column: 2; grid-row: 1; position: sticky; top: 0; display: flex; align-self: start; min-width: 0; height: var(--reading-height); }
-.outline-trigger { display: flex; flex-direction: column; gap: 3px; flex: 0 0 var(--outline-trigger-width); align-self: flex-start; margin-top: var(--outline-top, 40px); margin-inline-end: var(--outline-scroll-gap); min-height: 31px; padding: 8px 5px; border: 0; border-radius: 5px; background: transparent; }
+.toc-link:hover, .toc-link[aria-current] { color: var(--link-ink); background: var(--accent-soft); }
+.document-nav { --outline-top: 40px; grid-column: 2; grid-row: 1; position: sticky; top: 0; display: flex; align-self: start; min-width: 0; height: var(--reading-height); }
+.outline-trigger { display: flex; flex-direction: column; gap: 3px; flex: 0 0 var(--outline-trigger-width); align-self: flex-start; margin-top: var(--outline-top); margin-inline-end: var(--outline-scroll-gap); min-height: 31px; padding: 8px 5px; border: 0; border-radius: 5px; background: transparent; }
 .outline-trigger:hover { background: var(--nav); }
 .outline-trigger:focus-visible { outline-offset: -2px; }
-.outline-trigger.outline-trigger-icon { align-items: center; justify-content: center; padding: 0; color: var(--muted); }
+.outline-trigger.outline-trigger-icon { align-items: center; justify-content: center; padding: 0; color: var(--ui-foreground-muted); }
 .outline-trigger-icon .icon { width: 15px; height: 15px; }
-.outline-trigger-icon:is(:hover, [aria-expanded="true"]) { color: var(--ink); }
-.outline-hint { display: none; position: absolute; z-index: 2; inset-inline-end: calc(100% + 5px); top: var(--outline-top, 8px); padding: 3px 7px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 4px; font-size: 12px; white-space: nowrap; pointer-events: none; }
+.outline-trigger-icon:is(:hover, [aria-expanded="true"]) { color: var(--ui-foreground); }
+.outline-hint { display: none; position: absolute; z-index: 2; inset-inline-end: calc(100% + 5px); top: var(--outline-top); padding: 3px 7px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 4px; font-size: 12px; white-space: nowrap; pointer-events: none; }
 .document-nav:has(:is(.outline-trigger, .map-outline-trigger):focus-visible[aria-expanded="false"]) .outline-hint { display: block; }
 .reading.has-minimap .outline-hint { top: 8px; }
 .outline-mark { --depth: 0; display: flex; align-items: center; height: 4px; }
@@ -432,13 +491,13 @@ details[open] summary .chev { transform: rotate(180deg); }
 .outline-mark[data-depth="2"] { --depth: 2; }
 .outline-mark[data-depth="3"] { --depth: 3; }
 .outline-mark:not([hidden]):not([data-depth="1"]) + .outline-mark[data-depth="1"] { margin-block-start: 2px; }
-.outline-mark::before { content: ""; width: calc(14px - var(--depth) * 3px); height: 2px; margin-inline-start: calc(var(--depth) * 3px); border-radius: 1px; background: var(--muted); opacity: .66; }
+.outline-mark::before { content: ""; width: calc(14px - var(--depth) * 3px); height: 2px; margin-inline-start: calc(var(--depth) * 3px); border-radius: 1px; background: var(--ui-foreground-muted); opacity: .66; }
 .outline-mark[aria-current]::before { opacity: 1; }
 .outline-mark[aria-current]::after { content: ""; width: 4px; height: 4px; margin-inline-start: auto; border-radius: 50%; background: var(--accent); }
 .outline-trigger-sections .outline-mark { justify-content: center; height: 7px; border-radius: 3px; }
 .outline-trigger-sections .outline-mark::before { width: 10px; height: 1px; }
 .outline-trigger-sections .outline-mark[aria-current] { background: var(--selected); }
-.outline-trigger-sections .outline-mark[aria-current]::before { height: 2px; background: var(--ink); }
+.outline-trigger-sections .outline-mark[aria-current]::before { height: 2px; background: var(--ui-foreground); }
 .outline-trigger-sections .outline-mark[aria-current]::after { content: none; }
 .popup.outline-popup { --anchor-gap: 4px; display: flex; flex-direction: column; width: max-content; min-width: 180px; max-width: min(380px, calc(100vw - 44px)); max-height: min(60dvh, 380px); overflow: visible; padding: 0; border: 1px solid var(--line); }
 .outline-popup::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 100%; width: calc(var(--anchor-gap) + 2px); }
@@ -458,25 +517,28 @@ details[open] summary .chev { transform: rotate(180deg); }
 .map-viewport { position: absolute; top: 6px; border: 1px solid color-mix(in srgb, var(--accent) 53%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 2px; pointer-events: none; }
 .map-marker { width: 100%; height: 18px; position: absolute; left: 0; transform: translateY(-50%); background: transparent; border: 0; display: flex; align-items: center; justify-content: center; padding: 0; pointer-events: auto; }
 .map-marker:focus-visible { outline-offset: -2px; }
-.map-marker::before { content: ""; width: min(var(--mark-width, 12px), 12px); height: 2px; background: var(--muted); opacity: .58; border-radius: 1px; }
-.map-marker[data-changed]::before { background: var(--map-change); opacity: 1; }
+.map-marker::before { content: ""; width: min(var(--mark-width, 12px), 12px); height: 2px; background: var(--ui-foreground-muted); opacity: .58; border-radius: 1px; }
+.layout:not(.external-changes-off) .map-marker[data-change="add"]::before { background: var(--change-add); opacity: 1; }
+.layout:not(.external-changes-off) .map-marker[data-change="mod"]::before { background: var(--change-mod); opacity: 1; }
 .map-marker:hover::before, .map-marker[aria-current]::before { background: var(--accent); opacity: 1; }
 .statusbar { grid-area: statusbar; min-width: 0; min-height: 27px; display: flex; align-items: center; gap: clamp(5px, 1vw, 12px); padding: 0 clamp(8px, 1vw, 12px); background: var(--shell); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .statusbar span { white-space: nowrap; }
 .status-controls, .change-tools { display: flex; align-items: center; min-width: 0; gap: 4px; }
+.statusbar #changeLabel { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.statusbar #changeLabel[aria-pressed="true"] { background: var(--nav); color: var(--ink); }
 .statusbar #fileState:empty, .statusbar #status:empty, .statusbar .status-controls:not(:has(#fileState:not(:empty), .change-tools:not([hidden]), #gitTools:not([hidden]))) { position: absolute; }
 .statusbar :is(#fileState, #status, #changeLabel) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .git-tools { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .git-pill { display: inline-flex; align-items: center; gap: 5px; min-height: 22px; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--muted); background: transparent; }
 .git-pill .icon { width: 12px; height: 12px; }
 .git-pill:hover { color: var(--ink); background: var(--nav); }
-.git-pill[aria-pressed="true"] { border-color: color-mix(in srgb, var(--git-mod) 45%, transparent); color: var(--git-mod); background: color-mix(in srgb, var(--git-mod) 10%, transparent); }
+.git-pill[aria-pressed="true"] { border-color: color-mix(in srgb, var(--change-mod) 45%, transparent); color: var(--change-mod); background: color-mix(in srgb, var(--change-mod) 10%, transparent); }
 .git-legend { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-size: 11px; color: var(--muted); }
 .git-chip { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .git-chip b { font-weight: 650; color: var(--ink); }
 .git-chip i { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
-.git-chip-add i { background: var(--git-add); }
-.git-chip-mod i { background: var(--git-mod); }
+.git-chip-add i { background: var(--change-add); }
+.git-chip-mod i { background: var(--change-mod); }
 .git-chip-del i { background: var(--git-del); }
 .git-nav-sep { width: 1px; height: 12px; background: var(--line); }
 .git-pos { min-width: 24px; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
@@ -485,14 +547,13 @@ details[open] summary .chev { transform: rotate(180deg); }
 .git-legend .icon-button .icon { width: 13px; height: 13px; }
 .article > .git-add, .article > .git-mod, .article > .git-del-after, .article > .git-del-top { position: relative; }
 .article.git-off .git-marker { display: none; }
-.article:not(.git-off) > .git-add { background: color-mix(in srgb, var(--git-add) 5%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--git-add) 5%, transparent); border-radius: 4px; }
-.article:not(.git-off) > .git-mod { background: color-mix(in srgb, var(--git-mod) 5%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--git-mod) 5%, transparent); border-radius: 4px; }
-.article:not(.git-off) > .git-focus { outline: 2px solid color-mix(in srgb, var(--git-mod) 55%, transparent); outline-offset: 4px; border-radius: 4px; }
-.git-marker { position: absolute; left: -18px; top: 0; bottom: 0; width: 12px; cursor: default; z-index: 2; }
-.article > .external-change > .git-marker { left: -24px; }
+.article:not(.git-off) > .git-add { background-color: color-mix(in srgb, var(--change-add) 5%, transparent); }
+.article:not(.git-off) > .git-mod { background-color: color-mix(in srgb, var(--change-mod) 5%, transparent); }
+.article:not(.git-off) > .git-focus { outline: 2px solid color-mix(in srgb, var(--change-mod) 55%, transparent); outline-offset: 4px; border-radius: 4px; }
+.git-marker { position: absolute; left: -18px; top: 0; bottom: 0; width: 9px; cursor: default; z-index: 2; }
 .git-marker::before { content: ""; position: absolute; left: 4px; top: 0; bottom: 0; width: 3px; border-radius: 2px; transition: width .12s ease, left .12s ease; }
-.git-marker-add::before { background: var(--git-add); }
-.git-marker-mod::before { background: var(--git-mod); }
+.git-marker-add::before { background: var(--change-add); }
+.git-marker-mod::before { background: var(--change-mod); }
 .git-marker:is(.git-marker-add, .git-marker-mod):hover::before { width: 4px; left: 3.5px; }
 .git-marker:is(.git-marker-add, .git-marker-mod)::after {
   content: attr(data-git-label);
@@ -512,8 +573,8 @@ details[open] summary .chev { transform: rotate(180deg); }
   transition: opacity .12s ease, transform .12s ease;
   z-index: 6;
 }
-.git-marker-add::after { color: var(--git-add); border-color: color-mix(in srgb, var(--git-add) 35%, var(--line)); }
-.git-marker-mod::after { color: var(--git-mod); border-color: color-mix(in srgb, var(--git-mod) 35%, var(--line)); }
+.git-marker-add::after { color: var(--change-add); border-color: color-mix(in srgb, var(--change-add) 35%, var(--line)); }
+.git-marker-mod::after { color: var(--change-mod); border-color: color-mix(in srgb, var(--change-mod) 35%, var(--line)); }
 .git-marker:is(.git-marker-add, .git-marker-mod):hover::after { opacity: 1; transform: translateX(0); }
 .git-marker-del-after, .git-marker-del-top {
   left: 0; right: 0; width: auto; height: 18px;
@@ -546,8 +607,8 @@ details[open] summary .chev { transform: rotate(180deg); }
   background: color-mix(in srgb, var(--git-del) 10%, var(--paper));
   border-color: color-mix(in srgb, var(--git-del) 60%, transparent);
 }
-.article:not(.git-off) > :has(> .git-marker-add:hover) { background: color-mix(in srgb, var(--git-add) 10%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--git-add) 10%, transparent); }
-.article:not(.git-off) > :has(> .git-marker-mod:hover) { background: color-mix(in srgb, var(--git-mod) 10%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--git-mod) 10%, transparent); }
+.article:not(.git-off) > :has(> .git-marker-add:hover) { background-color: color-mix(in srgb, var(--change-add) 10%, transparent); }
+.article:not(.git-off) > :has(> .git-marker-mod:hover) { background-color: color-mix(in srgb, var(--change-mod) 10%, transparent); }
 .statusbar #fileState[data-tone="alert"] { color: var(--danger); font-weight: 650; }
 .statusbar #fileState[data-tone="dirty"] { color: var(--caution-ink); font-weight: 650; }
 .statusbar .button { min-height: 24px; }
@@ -592,7 +653,7 @@ details[open] summary .chev { transform: rotate(180deg); }
 .cascade-pane { min-width: 0; max-height: min(72dvh, 530px); overflow: auto; padding: 6px; }
 .cascade-categories { display: flex; flex-direction: column; background: var(--nav); border-inline-end: 1px solid var(--hairline); }
 .cascade-menu button.cascade-category { display: flex; justify-content: flex-start; gap: 8px; width: 100%; padding-inline: 8px; font-size: 13px; }
-.cascade-category .icon { width: 15px; height: 15px; color: var(--muted); }
+.cascade-category .icon { width: 15px; height: 15px; color: var(--ui-foreground-muted); }
 .cascade-category .cascade-chevron { width: 12px; height: 12px; margin-inline-start: auto; transform: rotate(-90deg); }
 .cascade-menu .button:hover:not(:disabled) { background: var(--nav); color: var(--ink); }
 .cascade-menu .cascade-category:is(:hover, [aria-expanded="true"]) { background: var(--selected); color: var(--ink); }
@@ -605,7 +666,7 @@ details[open] summary .chev { transform: rotate(180deg); }
   inset: 0;
   margin: auto;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(648px, calc(100vw - 24px));
   height: min(680px, calc(100dvh - 32px));
   max-height: none;
@@ -614,15 +675,41 @@ details[open] summary .chev { transform: rotate(180deg); }
 }
 .settings-header { display: flex; align-items: center; justify-content: space-between; min-height: 54px; padding-inline: 18px 14px; border-bottom: 1px solid var(--hairline); }
 .settings-popup .settings-header h2 { margin: 0; font-size: 16px; font-weight: 650; }
-.settings-header .icon-button { color: var(--muted); }
+.settings-header .icon-button { color: var(--ui-foreground-muted); }
 .settings-header .icon { width: 15px; height: 15px; }
 .settings-layout { display: grid; grid-template-columns: 144px minmax(0, 1fr); min-height: 0; }
+.settings-about { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 9px 16px; border-top: 1px solid var(--hairline); font-size: 12px; color: var(--body); }
+.settings-about-copy { min-width: 0; overflow-wrap: anywhere; }
+.settings-about strong { margin-inline-end: 4px; color: var(--ink); }
+.settings-about-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.settings-about .button { flex: none; min-height: 28px; padding-inline: 9px; font-size: 12px; }
+.update-preview {
+  position: fixed; z-index: 5; inset: auto min(24px, 4vw) 43px auto;
+  width: min(326px, calc(100vw - 24px)); padding: 15px;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 9px; box-shadow: var(--shadow);
+}
+.update-preview h2 { margin: 0; font-size: 14px; font-weight: 650; }
+.update-preview p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+.update-preview-actions { display: flex; justify-content: flex-end; gap: 5px; margin-block-start: 13px; }
+.update-preview-actions .button { min-height: 30px; font-size: 12px; }
+.update-preview-actions .primary { padding-inline: 11px; font-weight: 650; }
+.update-preview-progress { display: flex; align-items: center; gap: 10px; margin-block-start: 12px; }
+.update-preview-progress progress {
+  appearance: none; flex: 1; min-width: 0; height: 4px;
+  border: 0; border-radius: 4px; overflow: hidden; background: var(--selected); color: var(--accent);
+}
+.update-preview-progress progress::-webkit-progress-bar { background: var(--selected); }
+.update-preview-progress progress::-webkit-progress-value { background: var(--accent); }
+.update-preview-progress progress::-moz-progress-bar { background: var(--accent); }
+.update-preview-progress span { flex: none; min-width: 3ch; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; text-align: end; }
+@media print { .update-preview { display: none !important; } }
 .settings-categories { overflow: auto; padding: 12px 8px; background: var(--nav); }
 .settings-categories .button { display: flex; align-items: center; justify-content: flex-start; width: 100%; min-height: 34px; padding: 2px 9px 0; font-size: 13px; line-height: 1; text-align: left; }
 .settings-categories .button + .button { margin-block-start: 2px; }
 .settings-categories .button:hover { background: var(--shell); color: var(--ink); }
 .settings-categories .button[aria-selected="true"] { background: var(--selected); color: var(--ink); font-weight: 650; }
-.settings-categories .icon { width: 15px; height: 15px; color: var(--muted); transform: translateY(-1px); }
+.settings-categories .icon { width: 15px; height: 15px; color: var(--ui-foreground-muted); transform: translateY(-1px); }
 .settings-group { --setting-option-height: 30px; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 22px 20px; }
 .settings-group h3 { margin: 0 0 8px; font-size: 16px; font-weight: 650; }
 .setting-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 50px; padding-block: 6px; border-top: 1px solid var(--hairline); font-size: 13px; }
@@ -651,6 +738,8 @@ details[open] summary .chev { transform: rotate(180deg); }
 .doc-font-sample[data-font="system"] { font-family: var(--doc-font-system); }
 .doc-font-sample[data-font="nanum-gothic"] { font-family: var(--doc-font-nanum-gothic); }
 .doc-font-sample[data-font="nanum-square"] { font-family: var(--doc-font-nanum-square); }
+.doc-font-sample[data-font="roboto"] { font-family: var(--doc-font-roboto); }
+.doc-font-sample[data-font="noto-sans"] { font-family: var(--doc-font-noto-sans); }
 .doc-font-sample[data-font="system-serif"] { font-family: var(--doc-font-system-serif); }
 .doc-font-sample[data-font="nanum-myeongjo"] { font-family: var(--doc-font-nanum-myeongjo); }
 .doc-font-sample[data-font="d2coding"] { font-family: var(--doc-font-d2coding); }
@@ -670,8 +759,9 @@ details[open] summary .chev { transform: rotate(180deg); }
 .doc-font-result:empty { position: absolute; }
 .doc-font-result[data-error] { color: var(--danger); }
 .doc-font-popup .doc-font-note { margin: 4px 0 0; padding: 5px 3px 1px; border-block-start: 1px solid var(--hairline); color: var(--muted); font-size: 11px; word-break: keep-all; overflow-wrap: anywhere; }
+.doc-font-note span:not([hidden]) { display: block; }
 .setting-row .button { min-height: 28px; font-size: 12px; }
-.settings-popup .setting-toggle { appearance: none; display: flex; align-items: center; justify-content: flex-start; flex: 0 0 40px; width: auto; height: 24px; margin: 0; padding: 3px; border: 1px solid var(--muted); border-radius: 12px; background: var(--shell); color: var(--muted); cursor: pointer; }
+.settings-popup .setting-toggle { appearance: none; display: flex; align-items: center; justify-content: flex-start; flex: 0 0 40px; width: auto; height: 24px; margin: 0; padding: 3px; border: 1px solid var(--ui-foreground-muted); border-radius: 12px; background: var(--shell); color: var(--ui-foreground-muted); cursor: pointer; }
 .setting-toggle::before { content: ""; flex: 0 0 14px; height: 14px; border-radius: 50%; background: currentColor; }
 .settings-popup .setting-toggle:checked { justify-content: flex-end; border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 @media (forced-colors: active) {
@@ -699,10 +789,29 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 .dialog-results { display: grid; max-height: 42dvh; margin: 8px 0; gap: 3px; overflow: auto; }
 .dialog-results .button { justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+#newDialog { width: min(380px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); background: var(--shell); }
+#newForm { display: grid; gap: 16px; padding: 20px; }
+.new-header { display: grid; gap: 7px; min-width: 0; }
+.new-header h2 { margin: 0; line-height: 1.4; }
+.new-location { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
+.new-location .icon, .new-location span { flex: none; }
+.new-location .icon { width: 15px; height: 15px; }
+.new-location bdi { min-width: 0; overflow-wrap: anywhere; color: var(--body); }
+.new-field { display: grid; gap: 6px; min-width: 0; }
+.new-field label { font-size: 13px; font-weight: 600; color: var(--body); }
+#newName { min-width: 0; height: 36px; padding: 0 10px; border-radius: 6px; background: var(--paper); }
+#newName:focus { border-color: var(--accent); outline: none; }
+#newForm :is(#newHint, #newError) { margin: 0; overflow-wrap: anywhere; }
+#newError { color: var(--danger); }
+#newName[aria-invalid="true"] { border-color: var(--danger); }
+#newForm .dialog-actions { margin: 0; gap: 8px; }
+#newForm .dialog-actions .button { min-width: 64px; min-height: 32px; }
+#newForm .dialog-actions .primary { min-width: 86px; }
+@media (forced-colors: active) { #newName:focus { outline: 2px solid Highlight; outline-offset: 1px; } }
 .confirm-dialog { width: min(446px, calc(100vw - 24px)); padding: 19px 20px 16px; }
 .confirm-dialog h2 { margin-bottom: 7px; }
 .confirm-dialog .confirm-file { display: flex; align-items: baseline; gap: 7px; margin: 0; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
-.confirm-file .icon { width: 14px; height: 14px; flex: none; align-self: start; margin-top: 3px; color: var(--muted); }
+.confirm-file .icon { width: 14px; height: 14px; flex: none; align-self: start; margin-top: 3px; color: var(--ui-foreground-muted); }
 .confirm-dialog .confirm-detail { margin: 7px 0 0; word-break: keep-all; }
 .confirm-dialog .dialog-actions { flex-wrap: wrap; gap: 6px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--hairline); }
 .confirm-dialog .dialog-actions .button { min-height: 32px; }
@@ -725,10 +834,9 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   .tab-label { padding-left: 7px; font-size: 12px; }
   .tab-zone { gap: 0; }
   .open-tabs-button { width: 24px; padding-inline: 0; flex-basis: 24px; }
-  .tools { gap: 0; }
-  .tools .icon-button { min-width: 27px; width: auto; padding-inline: 5px; flex-basis: 27px; }
+  .mode-control .icon-button { min-width: 27px; width: auto; padding-inline: 5px; flex-basis: 27px; }
   .change-label { display: none; }
-  .mode-control { gap: 0; margin-inline-start: 2px; }
+  .mode-control { gap: 0; }
   .article { --doc-gutter: 22px; padding-block: 21px 65px; }
 }
 @media (max-width: 425px) {
@@ -795,6 +903,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     <button type="button" class="button icon-button" id="back" aria-label="뒤로" title="뒤로"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
     <button type="button" class="button icon-button" id="forward" aria-label="앞으로" title="앞으로"><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
   </nav>
+  <div class="mode-control" id="modeControl" role="group" aria-label="문서 모드" hidden>
+    <button type="button" class="button icon-button mode-choice" id="readMode" aria-label="미리보기" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+    <button type="button" class="button icon-button mode-choice" id="editMode" aria-label="Markdown 편집" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg></button>
+  </div>
  </div>
  <div class="topbar">
  <div class="topbar-row">
@@ -803,13 +915,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     <button type="button" class="button icon-button open-tabs-button" id="openTabsButton" aria-label="열린 탭 목록" aria-haspopup="menu" aria-controls="openTabsMenu" aria-expanded="false" title="열린 탭 목록" hidden><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
   </div>
   <div class="topbar-actions">
-  <div class="tools">
-    <div class="mode-control" id="modeControl" role="group" aria-label="문서 모드" hidden>
-      <button type="button" class="button icon-button mode-choice" id="readMode" aria-label="미리보기" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
-      <button type="button" class="button icon-button mode-choice" id="editMode" aria-label="Markdown 편집" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg></button>
-    </div>
-    <button type="button" class="button icon-button" id="linksButton" aria-label="관련 링크" aria-controls="linksPopup" aria-expanded="false" title="관련 링크"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></button>
-  </div>
   <div class="window-controls" id="windowControls">
     <span class="window-control" title="최소화 · 위치 예시" aria-hidden="true"><svg class="icon"><use href="#i-window-min"/></svg></span>
     <span class="window-control" title="최대화 · 위치 예시" aria-hidden="true"><svg class="icon"><use href="#i-window-max"/></svg></span>
@@ -827,6 +932,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   <div class="sidebar-actions">
     <button type="button" class="button sidebar-action" id="newFile" title="작업 폴더에 새 문서 만들기"><i class="sidebar-action-ico" aria-hidden="true"><svg class="icon"><use href="#i-add"/></svg></i><span>새로 만들기</span></button>
     <button type="button" class="button sidebar-action" id="workspaceSearchButton" aria-label="파일, 문서 검색" aria-controls="workspaceSearch" aria-expanded="false"><i class="sidebar-action-ico" aria-hidden="true"><svg class="icon"><use href="#i-search"/></svg></i><span>검색</span><kbd id="workspaceSearchShortcut" aria-hidden="true"></kbd></button>
+  </div>
+  <div id="treeLoading" class="tree-loading" hidden>
+    <div class="folder-progress" role="progressbar" aria-labelledby="treeLoadingStatus"></div>
+    <p id="treeLoadingStatus" class="tree-empty">문서 목록을 불러오는 중…</p>
   </div>
   <nav id="tree" class="tree" aria-label="작업 폴더 파일"></nav>
   <div class="sidebar-footer">
@@ -881,12 +990,21 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       </section>
       <div id="editGrip" class="separator" tabindex="0" role="separator" aria-label="편집 영역 너비" aria-orientation="vertical" aria-valuemin="30" aria-valuemax="70" hidden></div>
       <div id="readingPane" class="reading-pane">
+        <div id="documentProgress" class="folder-progress" aria-hidden="true" hidden></div>
         <section id="reading" class="reading" aria-label="문서 보기" tabindex="0">
           <div class="reading-content">
             <article id="article" class="article"></article>
+            <div id="documentLoading" class="document-loading" hidden>
+              <div class="loading-character-scene" aria-hidden="true">
+                <span class="loading-headwind"></span>
+                <span class="loading-headwind loading-headwind-lower"></span>
+                <img class="loading-character" src="../packaging/icon/character/character.png" alt="" width="74" height="74">
+              </div>
+              <p role="status">문서 목록을 불러오는 중…</p>
+            </div>
             <div id="empty" class="empty" hidden>
-              <h1>Markdown 문서 열기</h1>
-              <p>샘플 파일을 열거나 작업 폴더에서 문서를 선택하세요.</p>
+              <h1 id="emptyTitle"></h1>
+              <p id="emptyHint"></p>
               <div>
                 <button type="button" id="emptyFile" class="button primary">파일 열기</button>
                 <button type="button" id="emptyFolder" class="button outline">폴더 열기</button>
@@ -920,11 +1038,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     <span id="fileState" role="status"></span>
     <kbd id="saveShortcut" title="저장 단축키" hidden></kbd>
     <button type="button" class="button" id="resolveConflict" aria-label="충돌 해결" hidden>해결</button>
-    <div id="changeTools" class="change-tools" role="group" aria-label="외부 변경점" hidden>
-      <span id="changeLabel" role="status"></span>
-      <button id="previousChange" type="button" class="button icon-button" aria-label="이전 변경점" title="이전 변경점"><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
-      <button id="nextChange" type="button" class="button icon-button" aria-label="다음 변경점" title="다음 변경점"><svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
-    </div>
     <div id="gitTools" class="git-tools" role="group" aria-label="Git 변경 표시">
       <button id="btnGitDiff" type="button" class="button git-pill" aria-pressed="false" title="Git HEAD 대비 변경 표시 켜기">
         <svg class="icon" aria-hidden="true"><use href="#i-git"/></svg>
@@ -940,10 +1053,28 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
         <button id="btnGitNext" type="button" class="button icon-button" aria-label="다음 Git 변경" title="다음 Git 변경"><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
       </div>
     </div>
+    <div id="changeTools" class="change-tools" role="group" aria-label="외부 변경 표시" hidden>
+      <button id="changeLabel" type="button" class="button" aria-pressed="true" title="외부 변경 표시 켜기/끄기 (청록은 추가, 파랑은 수정)">외부 변경 0곳</button>
+      <button id="previousChange" type="button" class="button icon-button" aria-label="이전 외부 변경점" title="이전 외부 변경점 (Shift+F7)"><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
+      <button id="nextChange" type="button" class="button icon-button" aria-label="다음 외부 변경점" title="다음 외부 변경점 (F7)"><svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
+    </div>
   </div>
   <span id="status" role="status"></span>
   <time id="modifiedStatus" title="마지막 수정 시각" hidden></time>
 </footer>
+<section class="update-preview" id="updatePreview" aria-labelledby="updatePreviewTitle" hidden>
+  <h2 id="updatePreviewTitle">새 버전 v0.1.2</h2>
+  <p id="updatePreviewStatus" role="status">설치 후 Glide가 자동으로 다시 열립니다.</p>
+  <div class="update-preview-progress" id="updatePreviewProgress" hidden>
+    <progress id="updatePreviewBar" aria-label="업데이트 다운로드 진행률" max="100" value="0"></progress>
+    <span id="updatePreviewPercent" aria-hidden="true">0%</span>
+  </div>
+  <div class="update-preview-actions" id="updatePreviewActions">
+    <button type="button" class="button" id="updatePreviewLater">나중에</button>
+    <button type="button" class="button primary" id="updatePreviewInstall">지금 업데이트</button>
+    <button type="button" class="button outline" id="updatePreviewDone" hidden>확인</button>
+  </div>
+</section>
 <dialog id="settingsPanel" class="settings-popup" aria-labelledby="settingsTitle">
   <header class="settings-header">
     <h2 id="settingsTitle">설정</h2>
@@ -1005,6 +1136,20 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
                 <button type="button" class="button outline doc-font-action" aria-label="나눔스퀘어 네오 설치">설치</button>
                 <span class="doc-font-result" id="docFontNanumSquareResult" role="status"></span>
               </div>
+              <div class="doc-font-row" role="presentation">
+                <div class="doc-font-option" id="docFontRoboto" role="option" data-font="roboto" aria-selected="false" aria-disabled="true">
+                  <span class="doc-font-sample" data-font="roboto">Roboto</span>
+                  <svg class="icon doc-font-check" aria-hidden="true"><use href="#i-check"/></svg>
+                </div>
+                <a class="button outline doc-font-action" href="https://fonts.google.com/specimen/Roboto" target="_blank" rel="noopener" aria-label="Roboto 내려받기">내려받기 ↗</a>
+              </div>
+              <div class="doc-font-row" role="presentation">
+                <div class="doc-font-option" id="docFontNotoSans" role="option" data-font="noto-sans" aria-selected="false" aria-disabled="true">
+                  <span class="doc-font-sample" data-font="noto-sans">Noto Sans</span>
+                  <svg class="icon doc-font-check" aria-hidden="true"><use href="#i-check"/></svg>
+                </div>
+                <a class="button outline doc-font-action" href="https://fonts.google.com/specimen/Noto+Sans" target="_blank" rel="noopener" aria-label="Noto Sans 내려받기">내려받기 ↗</a>
+              </div>
               <div class="doc-font-divider" aria-hidden="true"></div>
               <div class="doc-font-row" role="presentation">
                 <div class="doc-font-option" id="docFontSystemSerif" role="option" data-font="system-serif" aria-selected="false" aria-disabled="true" aria-describedby="docFontSystemSerifResult">
@@ -1030,7 +1175,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
                 <a class="button outline doc-font-action" href="https://github.com/naver/d2-coding-font/releases/latest" target="_blank" rel="noopener" aria-label="D2Coding 내려받기">내려받기 ↗</a>
               </div>
             </div>
-            <p class="doc-font-note" id="docFontNote">나눔 글꼴은 네이버 공식 배포본을 받아 이 계정에만 설치해요.</p>
+            <p class="doc-font-note" id="docFontNote">
+              <span id="docFontInstallNote">나눔 글꼴은 네이버 공식 배포본을 받아 이 계정에만 설치해요.</span>
+              <span id="docFontDownloadNote">내려받은 글꼴을 OS에 설치한 뒤 이 목록을 다시 열어 주세요.</span>
+            </p>
           </div>
         </div>
       </div>
@@ -1077,7 +1225,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
         <input type="checkbox" role="switch" class="setting-toggle" id="settingSyncScroll" checked>
       </div>
       <div class="setting-row">
-        <label for="settingInlineEdit">본문 직접 편집<span class="setting-detail">문서 속성과 라이브 프리뷰를 끈 상태의 본문을 직접 편집합니다</span></label>
+        <label for="settingInlineEdit">본문 직접 편집<span class="setting-detail">문서 속성을 편집하고, 라이브 프리뷰를 끈 상태에서는 F2로 본문 블록을 편집합니다</span></label>
         <input type="checkbox" role="switch" class="setting-toggle" id="settingInlineEdit" checked>
       </div>
     </section>
@@ -1089,6 +1237,15 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       </div>
     </section>
   </div>
+  <footer class="settings-about" aria-label="앱 정보">
+    <div class="settings-about-copy">
+      <strong>Glide</strong> <span id="settingsAppVersion">버전 확인 중…</span>
+    </div>
+    <div class="settings-about-actions">
+      <a class="button outline" id="settingsReleaseNotes" href="https://github.com/KangDongJi/Glide/releases" target="_blank" rel="noopener" hidden>릴리스 노트 ↗</a>
+      <button type="button" class="button outline" id="settingsUpdatePreview" hidden>업데이트 확인</button>
+    </div>
+  </footer>
 </dialog>
 <div id="menu" class="popup" hidden></div>
 <div id="openTabsMenu" class="popup open-tabs-menu" role="menu" aria-label="열린 탭" hidden></div>
@@ -1111,10 +1268,17 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   <form method="dialog" class="dialog-actions"><button type="submit" class="button outline">닫기</button></form>
 </dialog>
 <dialog id="newDialog" aria-labelledby="newTitle">
-  <form id="newForm">
-    <h2 id="newTitle">새 문서</h2>
-    <p id="newLocation"></p>
-    <input id="newName" aria-label="파일 이름" placeholder="파일 이름 (.md 생략 가능)" required>
+  <form id="newForm" novalidate>
+    <header class="new-header">
+      <h2 id="newTitle">새 문서</h2>
+      <p class="new-location"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>만들 위치</span><bdi id="newLocation"></bdi></p>
+    </header>
+    <div class="new-field">
+      <label for="newName">파일 이름</label>
+      <input id="newName" aria-describedby="newHint newError" autocomplete="off" spellcheck="false" required>
+      <p id="newHint">확장자를 생략하면 .md가 붙습니다.</p>
+      <p id="newError" role="alert" hidden></p>
+    </div>
     <div class="dialog-actions"><button type="button" class="button outline" id="cancelNew">취소</button><button type="submit" class="button primary">만들기</button></div>
   </form>
 </dialog>
@@ -1306,6 +1470,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     system: [],
     'nanum-gothic': ['NanumGothic', '나눔고딕'],
     'nanum-square': ['NanumSquare Neo', 'NanumSquare Neo TTF', 'NanumSquare Neo OTF', 'NanumSquare Neo Variable', '나눔스퀘어 네오 TTF'],
+    roboto: ['Roboto'],
+    'noto-sans': ['Noto Sans'],
     'system-serif': windows ? ['Batang', '바탕'] : ['AppleMyungjo'],
     'nanum-myeongjo': ['NanumMyeongjo', '나눔명조'],
     d2coding: ['D2Coding'],
@@ -1430,7 +1596,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   let newFolder = '';
   let statusTimer = 0;
   let jumpTimer = 0;
-  let syncing = true;
   let scrollGuard = false;
   let linkResultsExpanded = false;
   let nextTabId = 0;
@@ -1775,6 +1940,17 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     reading.scrollTop += box.top - reading.getBoundingClientRect().top + anchor.position * box.height;
   }
 
+  function renderEmptyDocument() {
+    const loading = !state.file && Boolean(treeLoadingTimer);
+    $('documentLoading').hidden = !loading;
+    $('empty').hidden = Boolean(state.file) || loading;
+    if (state.file || loading) return;
+    const hasFiles = visiblePaths().length > 0;
+    $('emptyTitle').textContent = hasFiles ? '문서를 선택하세요' : '이 폴더에 문서가 없어요';
+    $('emptyHint').textContent = hasFiles ? '왼쪽 목록에서 고르거나 파일, 문서 검색으로 찾으세요.' : '새 Markdown 문서를 만들거나 다른 폴더를 여세요.';
+    renderRecents();
+  }
+
   function renderDocument(anchor = null) {
     const metadataOpen = article.querySelector('.article-meta')?.open;
     const tocOpen = inlineToc?.open;
@@ -1782,11 +1958,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     currentHeadings = [];
     inlineToc = null;
     article.hidden = !state.file;
-    $('empty').hidden = Boolean(state.file);
-    if (!state.file) {
-      renderRecents();
-      return;
-    }
+    renderEmptyDocument();
+    if (!state.file) return;
     const { metadata, lines } = splitMarkdown(state.draft);
     const blocks = renderBlocks(lines);
     const titleIndex = blocks.findIndex((node) => node.tagName === 'H1');
@@ -1824,7 +1997,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     currentHeadings = [...article.querySelectorAll('h1, h2, h3, h4, h5, h6')];
     currentHeadings.forEach((heading, index) => { heading.dataset.heading = String(index); heading.tabIndex = -1; });
     if (state.demo === 'changed') {
-      for (const heading of changedHeadings()) heading.classList.add('external-change');
+      const [modified, added] = changedHeadings();
+      modified?.classList.add('external-change', 'external-change-mod');
+      added?.classList.add('external-change', 'external-change-add');
+      changedHeadings()[state.changeIndex]?.classList.add('external-change-focus');
     }
     applyPreviewGitMarkers();
     buildHeadingControls();
@@ -1835,6 +2011,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     renderDiagrams();
   }
 
+  let externalChangesEnabled = true;
   let gitDiffEnabled = false;
   let gitChangeNodes = [];
   let gitChangeIndex = -1;
@@ -1887,7 +2064,11 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const blocks = [...article.children].filter((el) =>
       !el.matches('.doc-path, .article-meta, .inline-toc, .doc-alert, h1') && el.tagName !== 'HR'
     );
-    const sample = [
+    const [modified, added] = changedHeadings();
+    const sample = state.demo === 'changed' ? [
+      [modified, 'mod', 'Git 수정됨'],
+      [added, 'add', 'Git 추가됨'],
+    ] : [
       [blocks[0], 'mod', 'Git 수정됨'],
       [blocks[2], 'add', 'Git 추가됨'],
       [blocks[4], 'mod', 'Git 수정됨'],
@@ -1902,7 +2083,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       if (kind === 'add') addCount++;
       else modCount++;
     }
-    if (blocks[3]) {
+    if (blocks[3] && state.demo !== 'changed') {
       blocks[3].classList.add('git-del-after');
       appendGitMarker(blocks[3], 'del-after', 'Git: HEAD 대비 2줄 삭제됨', '− 2줄 삭제');
       delCount++;
@@ -1942,7 +2123,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       node.title = text;
     } else {
       node.setAttribute('aria-label', text);
-      node.toggleAttribute('data-changed', heading.classList.contains('external-change'));
+      if (heading.classList.contains('external-change-add')) node.dataset.change = 'add';
+      if (heading.classList.contains('external-change-mod')) node.dataset.change = 'mod';
     }
     return node;
   }
@@ -2220,11 +2402,33 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     return group;
   }
 
+  let treeLoadingTimer = 0;
+
+  function showTreeLoading() {
+    const loading = $('treeLoading');
+    const documentProgress = $('documentProgress');
+    const tree = $('tree');
+    tree.setAttribute('aria-busy', 'true');
+    loading.hidden = false;
+    documentProgress.hidden = false;
+    clearTimeout(treeLoadingTimer);
+    // 샘플 목록은 메모리에 있으므로 프리뷰에서만 모션을 볼 수 있도록 스캔 대기를 재현한다.
+    treeLoadingTimer = setTimeout(() => {
+      treeLoadingTimer = 0;
+      renderTree();
+      tree.removeAttribute('aria-busy');
+      loading.hidden = true;
+      documentProgress.hidden = true;
+      renderEmptyDocument();
+    }, 1250);
+  }
+
   function renderTree(focusPath) {
+    $('folderName').textContent = state.folder;
+    if (treeLoadingTimer) return;
     const tree = $('tree');
     const paths = visiblePaths();
     const top = tree.scrollTop;
-    $('folderName').textContent = state.folder;
     tree.replaceChildren(paths.length ? treeRows(makeTree(paths)) : element('p', 'Markdown 파일이 없습니다.', 'tree-empty'));
     tree.scrollTop = top;
     if (focusPath) [...tree.querySelectorAll('[data-path]')].find((node) => node.dataset.path === focusPath)?.focus();
@@ -2343,7 +2547,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   function menuCommand([text, action, shortcut, disabled]) {
     const item = button('', () => { closePopup(true); action(); });
     item.dataset.menuAction = '';
-    item.disabled = Boolean(disabled);
+    item.disabled = Boolean(disabled) || !action;
+    if (!action) item.title = '실제 앱에서 사용할 수 있어요.';
     item.append(element('span', text));
     if (shortcut) item.append(element('kbd', shortcut));
     return item;
@@ -2392,19 +2597,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
         item.setAttribute('aria-expanded', String(i === index));
         item.tabIndex = i === index ? 0 : -1;
       }
-      const entries = groups[index][1];
       actions.setAttribute('aria-labelledby', categoryButtons[index].id);
-      actions.replaceChildren(...entries.map((entry) => {
-        if (!entry) {
-          const divider = element('hr');
-          divider.setAttribute('role', 'separator');
-          return divider;
-        }
+      actions.replaceChildren(...groups[index][1].map((entry) => {
         const item = menuCommand(entry);
-        const checked = entry[4];
-        item.setAttribute('role', checked === undefined ? 'menuitem' : 'menuitemradio');
-        if (checked !== undefined) item.setAttribute('aria-checked', String(checked));
-        if (checked) item.append(icon('check'));
+        item.setAttribute('role', 'menuitem');
         item.tabIndex = -1;
         return item;
       }));
@@ -2736,7 +2932,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     $('modeControl').hidden = !state.file;
     $('readMode').setAttribute('aria-pressed', String(!editing));
     $('editMode').setAttribute('aria-pressed', String(editing));
-    $('linksButton').disabled = !state.file;
     $('back').disabled = state.historyIndex <= 0;
     $('forward').disabled = state.historyIndex >= state.history.length - 1;
     renderStatusbar();
@@ -2759,8 +2954,11 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     $('saveShortcut').hidden = !unsaved;
     $('resolveConflict').hidden = !state.file || state.demo !== 'conflict';
     $('changeTools').hidden = !changedCount;
-    const changeLabel = changedCount ? '외부 변경 ' + changedCount + '곳' : '';
+    const changeLabel = state.changeIndex >= 0
+      ? `외부 변경 ${state.changeIndex + 1}/${changedCount}` : `외부 변경 ${changedCount}곳`;
     if ($('changeLabel').textContent !== changeLabel) $('changeLabel').textContent = changeLabel;
+    $('changeLabel').setAttribute('aria-pressed', String(externalChangesEnabled));
+    layout.classList.toggle('external-changes-off', !externalChangesEnabled);
     for (const id of ['encoding', 'eol']) $(id).hidden = !state.file;
     const modifiedStatus = $('modifiedStatus');
     const modifiedAt = modifiedTimes[state.folder].get(state.file);
@@ -2808,7 +3006,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     return true;
   }
 
-  function changedHeadings() { return currentHeadings.filter((heading) => heading.tagName === 'H2').slice(1, 3); }
+  function changedHeadings() { return currentHeadings.filter((heading) => heading.tagName === 'H2').slice(0, 2); }
 
   function stepChange(direction) {
     const headings = changedHeadings();
@@ -2816,7 +3014,13 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     if (reading.hidden) setMode('read');
     const from = state.changeIndex < 0 ? (direction > 0 ? -1 : 0) : state.changeIndex;
     state.changeIndex = (from + direction + headings.length) % headings.length;
-    jumpTo(headings[state.changeIndex]);
+    externalChangesEnabled = true;
+    for (const heading of headings) heading.classList.remove('external-change-focus');
+    const target = headings[state.changeIndex];
+    target.classList.add('external-change-focus');
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    renderStatusbar();
+    scheduleNavigation();
   }
 
   function setDemo(demo) {
@@ -2977,6 +3181,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       state.recentFolders = [folder, ...state.recentFolders.filter((entry) => entry !== folder)].slice(0, recentLimit);
       storePreferences();
       const restored = restoreTabs(folder);
+      showTreeLoading();
       if (!path) { displayTab(restored ?? null, historyIndex); return true; }
       const existing = state.tabs.find((tab) => tab.path === path);
       if (existing) { displayTab(existing, historyIndex); return true; }
@@ -3010,13 +3215,31 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     if (entry) openFile(entry.file, entry.folder, { historyIndex: next });
   }
 
+  function setNewFileError(message) {
+    const error = $('newError');
+    error.textContent = message;
+    error.hidden = !message;
+    if (message) $('newName').setAttribute('aria-invalid', 'true');
+    else $('newName').removeAttribute('aria-invalid');
+  }
+
+  function updateNewFileHint() {
+    const name = $('newName').value.trim();
+    $('newHint').textContent = name && !/.+\.(md|markdown)$/i.test(name)
+      ? `만들 파일 · ${name}.md`
+      : '확장자를 생략하면 .md가 붙습니다.';
+  }
+
   function openNewFile(folder) {
     newFolder = folder;
     $('newLocation').textContent = state.folder + (folder ? '/' + folder : '');
-    $('newName').value = '';
-    $('newName').setCustomValidity('');
+    const input = $('newName');
+    input.value = 'untitled.md';
+    setNewFileError('');
+    updateNewFileHint();
     $('newDialog').showModal();
-    $('newName').focus();
+    input.focus();
+    input.setSelectionRange(0, input.value.length - 3);
   }
 
   function setMode(mode) {
@@ -3096,7 +3319,11 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       status.title = restart ? '앱을 다시 시작하면 적용돼요' : error ? '네트워크 오류로 글꼴을 내려받지 못했어요.' : '';
     }
     const note = $('docFontNote');
-    note.hidden = !docFontList.querySelector('button.doc-font-action:not([hidden])');
+    const installNote = $('docFontInstallNote');
+    const downloadNote = $('docFontDownloadNote');
+    installNote.hidden = !docFontList.querySelector('button.doc-font-action:not([hidden])');
+    downloadNote.hidden = !docFontList.querySelector('a.doc-font-action:not([hidden])');
+    note.hidden = installNote.hidden && downloadNote.hidden;
     if (note.hidden) docFontList.removeAttribute('aria-describedby');
     else docFontList.setAttribute('aria-describedby', note.id);
     placeDocFontPopup();
@@ -3153,6 +3380,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   }
 
   function openDocFontPopup() {
+    if (refreshDocFontSettings()) applyLayout();
     docFontTrigger.scrollIntoView({ block: 'nearest' });
     docFontPopup.hidden = false;
     docFontTrigger.setAttribute('aria-expanded', 'true');
@@ -3190,6 +3418,66 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     }
   }
 
+  let appVersionRequest;
+  function refreshReleaseNotes() {
+    $('settingsReleaseNotes').hidden = !navigator.onLine;
+  }
+
+  function initUpdatePreview() {
+    if (previewQuery.get('update') !== 'demo') return;
+    const panel = $('updatePreview');
+    const status = $('updatePreviewStatus');
+    const progress = $('updatePreviewProgress');
+    const actions = $('updatePreviewActions');
+    const later = $('updatePreviewLater');
+    const install = $('updatePreviewInstall');
+    const done = $('updatePreviewDone');
+    const check = $('settingsUpdatePreview');
+    const idleStatus = status.textContent;
+    let busy = false;
+
+    function show() {
+      status.textContent = idleStatus;
+      done.hidden = true;
+      later.hidden = install.hidden = false;
+      panel.hidden = false;
+    }
+
+    later.onclick = done.onclick = () => { panel.hidden = true; };
+    check.onclick = () => {
+      settingsPanel.close();
+      if (!busy) show();
+    };
+    install.onclick = async () => {
+      if (busy) return;
+      const moveFocus = document.activeElement === install;
+      busy = true;
+      actions.hidden = true;
+      const bar = $('updatePreviewBar');
+      const percent = $('updatePreviewPercent');
+      bar.value = 0;
+      percent.textContent = '0%';
+      progress.hidden = false;
+      status.textContent = '다운로드 중…';
+      // 시안 전용 진행률이며 실제 파일은 받지 않는다.
+      for (const value of [12, 28, 43, 56, 72, 86, 100]) {
+        await new Promise((resolve) => setTimeout(resolve, 260));
+        bar.value = value;
+        percent.textContent = `${value}%`;
+      }
+      status.textContent = '설치 중…';
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      status.textContent = '업데이트 완료';
+      progress.hidden = true;
+      later.hidden = install.hidden = true;
+      done.hidden = actions.hidden = false;
+      if (moveFocus && document.activeElement === document.body && !document.querySelector('dialog[open]')) done.focus();
+      busy = false;
+    };
+    check.hidden = false;
+    show();
+  }
+
   function openSettings() {
     if (settingsPanel.open) return;
     closePopup(true);
@@ -3208,6 +3496,11 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     showPanelWidths();
     settingsPanel.showModal();
     settingsTabs.find((tab) => tab.tabIndex === 0)?.focus({ preventScroll: true });
+    refreshReleaseNotes();
+    appVersionRequest ??= fetch('../src-tauri/tauri.conf.json').then((response) => response.json());
+    appVersionRequest.then(({version}) => {
+      $('settingsAppVersion').textContent = `v${version}`;
+    }).catch(() => { $('settingsAppVersion').textContent = '현재 버전 확인 불가'; });
   }
 
   function selectSettingsTab(selected) {
@@ -3228,11 +3521,14 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   }
 
   function leftMinWidth() {
-    const forward = $('forward');
     const strip = document.querySelector('.navigation-strip');
-    if (forward && strip && forward.getClientRects().length) {
-      const pad = parseFloat(getComputedStyle(strip).paddingInlineEnd) || 9;
-      return Math.max(limits.left.min, Math.ceil(forward.getBoundingClientRect().right + pad));
+    const end = [$('forward'), $('sidebarToggle')].find((item) => item.getClientRects().length);
+    if (end && strip) {
+      const style = getComputedStyle(strip);
+      const modeWidth = $('modeControl').getBoundingClientRect().width;
+      const modeSpace = modeWidth ? modeWidth + parseFloat(style.columnGap) : 0;
+      const endOffset = end.getBoundingClientRect().right - strip.getBoundingClientRect().left;
+      return Math.max(limits.left.min, Math.ceil(endOffset + modeSpace + parseFloat(style.paddingInlineEnd)));
     }
     return limits.left.min;
   }
@@ -3313,12 +3609,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     article.style.setProperty('--doc-fs', docFontSizes[state.fontSize]);
     article.style.setProperty('--doc-lh', docLineHeights[state.lineHeight]);
     if (inlineToc) inlineToc.hidden = Boolean(outlineWidth || navigator) || currentHeadings.length <= 1;
-    if (outlineWidth && !sourceOnly) {
-      const title = currentHeadings[0];
-      const lineHeight = parseFloat(getComputedStyle(title).lineHeight);
-      const titleOffset = title.getBoundingClientRect().top - reading.getBoundingClientRect().top + reading.scrollTop;
-      layout.style.setProperty('--outline-top', Math.max(0, titleOffset + lineHeight / 2 - 9) + 'px');
-    }
     mapContent = null;
     if (anchor) restoreReading(anchor);
     revealActiveTab();
@@ -3809,7 +4099,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     showFindMatch(true);
   }
 
-  const pickerTitles = { tab: '새 탭에서 열기', folder: '작업 폴더 열기' };
+  const pickerTitles = { tab: '파일 열기', folder: '작업 폴더 열기' };
   let pickerType = 'folder';
 
   function openPicker(type) {
@@ -3895,9 +4185,25 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     if (popupAnchor) placePopup($('linksPopup'), popupAnchor);
   }
 
+  function setShowHidden(on) {
+    state.showHidden = on;
+    storePreferences();
+    renderTree();
+    resetChecks();
+  }
+
+  function appShortcut(key) {
+    if (windows) key = key.replace('\\', '\\(₩)');
+    return mac && !windows ? `⌘${key}` : `Ctrl+${key.replace('⇧', 'Shift+')}`;
+  }
+
   function showFolderMenu(event) {
     const menu = $('workspaceFolderMenu');
-    const open = menuCommand(['폴더 열기…', () => openPicker('folder'), modLabel + '+Shift+O']);
+    const open = menuCommand(['폴더 열기…', () => openPicker('folder'), appShortcut('⇧O')]);
+    const toggleHidden = menuCommand([
+      state.showHidden ? '숨김 폴더 숨기기' : '숨김 폴더 표시',
+      () => setShowHidden(!state.showHidden), appShortcut('⇧.'),
+    ]);
     const recent = element('div', undefined, 'recent-folders');
     const list = element('div');
     recent.setAttribute('role', 'group');
@@ -3908,7 +4214,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       const choose = menuCommand([folder, () => openFile(null, folder)]);
       const remove = button('', () => {
         const neighbor = row.nextElementSibling ?? row.previousElementSibling;
-        if (row.contains(document.activeElement)) (neighbor?.firstElementChild ?? open).focus();
+        if (row.contains(document.activeElement)) (neighbor?.firstElementChild ?? toggleHidden).focus();
         state.recentFolders = state.recentFolders.filter((entry) => entry !== folder);
         storePreferences();
         row.remove();
@@ -3921,63 +4227,55 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       list.append(row);
     }
     recent.hidden = !list.childElementCount;
-    menu.replaceChildren(open, recent);
+    menu.replaceChildren(open, recent, toggleHidden);
     for (const item of menu.querySelectorAll('button')) item.setAttribute('role', 'menuitem');
     showPopup(menu, $('folderMenu'), event.detail === 0);
   }
 
   function showAppMenu(event) {
+    const hasDoc = Boolean(state.file);
     const editing = state.mode === 'edit';
-    const split = stage.classList.contains('split');
+    const showSourceView = (view) => {
+      state.editView = view;
+      storePreferences();
+      if (editing) applyLayout();
+      else setMode('edit');
+    };
     cascadeFor($('appMenuButton'), [
       ['파일', [
-        ['새 문서…', () => openNewFile('')],
-        ['파일 열기…', openWorkspaceSearch, modLabel + '+O'],
-        ['새 탭에서 열기…', () => openPicker('tab')],
-        ['폴더 열기…', () => openPicker('folder'), modLabel + '+Shift+O'],
-        null,
-        [state.tabs.length > 1 ? '현재 탭 닫기' : '문서 닫기', () => openFile(null), '', !state.file],
-      ], 'file'],
+        ['새 문서', () => openNewFile('')],
+        ['파일 열기', () => openPicker('tab'), appShortcut('O')],
+        ['폴더 열기', () => openPicker('folder'), appShortcut('⇧O')],
+        ['탭 닫기', () => closeTab(state.tabs.find((tab) => tab.path === state.file), null, true), appShortcut('W'), !hasDoc],
+      ], 'folder'],
       ['편집', [
-        [editing ? '읽기로 전환' : '편집으로 전환', () => setMode(editing ? 'read' : 'edit'), modLabel + '+E', !state.file],
-        ['저장', saveFile, modLabel + '+S', !dirty()],
-        [syncing ? '스크롤 연동 끄기' : '스크롤 연동 켜기', () => {
-          syncing = !syncing;
-          notify(syncing ? '스크롤 연동 켜짐' : '스크롤 연동 꺼짐');
-        }, '', !editing],
+        ['읽기·편집 전환', () => setMode(editing ? 'read' : 'edit'), appShortcut('E'), !hasDoc],
+        ['저장', saveFile, appShortcut('S'), !hasDoc],
+        [state.syncScroll ? '스크롤 연동 끄기' : '스크롤 연동 켜기', () => {
+          state.syncScroll = !state.syncScroll;
+          storePreferences();
+        }, appShortcut('⇧Y'), !editing],
       ], 'code'],
       ['보기', [
-        ['미리보기', () => setMode('read'), '', !state.file, Boolean(state.file && !editing)],
-        ['코드 보기', () => {
-          setMode('edit');
-          state.editView = 'source';
-          applyLayout();
-        }, '', !state.file, editing && !split],
-        ['원문·미리보기 나란히 보기', () => {
-          setMode('edit');
-          state.editView = 'split';
-          applyLayout();
-        }, '', !state.file || document.body.clientWidth - layoutWidths().left < 780, split],
+        ['미리보기', () => setMode('read'), '', !hasDoc],
+        ['원문만 보기', () => showSourceView('source'), '', !hasDoc],
+        ['원문·미리보기 나란히 보기', () => showSourceView('split'), '', !hasDoc],
+        ['변경 기록', null],
       ], 'eye'],
       ['이동', [
-        ['파일, 문서 검색…', openWorkspaceSearch, modLabel + '+K'],
-        ['문서에서 찾기…', openDocumentFind, modLabel + '+F', !state.file],
-        null,
-        ['뒤로', () => navigateHistory(-1), '', $('back').disabled],
-        ['앞으로', () => navigateHistory(1), '', $('forward').disabled],
+        ['파일, 문서 검색', openWorkspaceSearch, appShortcut('K')],
+        ['문서에서 찾기', openDocumentFind, appShortcut('F'), !hasDoc],
+        ['관련 링크', () => {
+          linkResultsExpanded = false;
+          renderLinks();
+          showPopup($('linksPopup'), $('appMenuButton'));
+        }, '', !hasDoc],
       ], 'arrow-right'],
-      ['상태 미리보기', [
-        ['평상시', () => setDemo('idle'), '', !state.file],
-        ['외부에서 작성 중', () => setDemo('writing'), '', !state.file],
-        ['외부 변경점', () => setDemo('changed'), '', !state.file],
-        ['저장 실패', () => setDemo('save-error'), '', !state.file],
-        ['충돌', () => setDemo('conflict'), '', !state.file],
-      ], 'state'],
     ], event.detail === 0);
   }
 
   function syncScroll(from, to) {
-    if (!syncing || scrollGuard || !stage.classList.contains('split')) return;
+    if (!state.syncScroll || scrollGuard || !stage.classList.contains('split')) return;
     const max = from.scrollHeight - from.clientHeight;
     scrollGuard = true;
     to.scrollTop = max > 0 ? from.scrollTop / max * Math.max(0, to.scrollHeight - to.clientHeight) : 0;
@@ -4122,6 +4420,11 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     resolution?.scrollIntoView({ block: 'nearest' });
     resolution?.focus({ preventScroll: true });
   });
+  $('changeLabel').addEventListener('click', () => {
+    externalChangesEnabled = !externalChangesEnabled;
+    renderStatusbar();
+    scheduleNavigation();
+  });
   $('previousChange').addEventListener('click', () => stepChange(-1));
   $('nextChange').addEventListener('click', () => stepChange(1));
   $('btnGitDiff').addEventListener('click', () => {
@@ -4133,6 +4436,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   $('folderMenu').addEventListener('click', showFolderMenu);
   $('appMenuButton').addEventListener('click', showAppMenu);
   $('settingsClose').addEventListener('click', () => settingsPanel.close());
+  window.addEventListener('online', refreshReleaseNotes);
+  window.addEventListener('offline', refreshReleaseNotes);
   settingsPanel.addEventListener('close', () => closeDocFontPopup());
   let settingsBackdropPressed = false;
   settingsPanel.addEventListener('pointerdown', (event) => {
@@ -4235,12 +4540,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     state.inlineEdit = event.currentTarget.checked;
     storePreferences();
   });
-  $('settingHiddenFolders').addEventListener('change', (event) => {
-    state.showHidden = event.currentTarget.checked;
-    storePreferences();
-    renderTree();
-    resetChecks();
-  });
+  $('settingHiddenFolders').addEventListener('change', (event) => setShowHidden(event.currentTarget.checked));
   $('resetPanelWidths').addEventListener('click', () => {
     state.left = limits.left.defaultWidth;
     state.navigator = limits.navigator.defaultWidth;
@@ -4248,28 +4548,26 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     applyLayout();
     showPanelWidths();
   });
-  $('linksButton').addEventListener('click', () => {
-    linkResultsExpanded = false;
-    renderLinks();
-    showPopup($('linksPopup'), $('linksButton'));
-  });
   $('linkCheck').addEventListener('click', findBrokenLinks);
   $('newFile').addEventListener('click', () => openNewFile(''));
   $('cancelNew').addEventListener('click', () => $('newDialog').close());
-  $('newName').addEventListener('input', () => $('newName').setCustomValidity(''));
+  $('newName').addEventListener('input', () => {
+    setNewFileError('');
+    updateNewFileHint();
+  });
   $('newForm').addEventListener('submit', async (event) => {
     event.preventDefault();
     const input = $('newName');
     const name = input.value.trim();
     if (!name || /[\\/:*?"<>|]/.test(name) || name === '.' || name === '..') {
-      input.setCustomValidity('사용할 수 있는 파일 이름을 입력하세요.');
-      input.reportValidity();
+      setNewFileError(name ? '올바르지 않은 파일 이름입니다.' : '파일 이름을 입력하세요.');
+      input.focus();
       return;
     }
-    const path = (newFolder ? newFolder + '/' : '') + (/\.(md|markdown)$/i.test(name) ? name : name + '.md');
+    const path = (newFolder ? newFolder + '/' : '') + (/.+\.(md|markdown)$/i.test(name) ? name : name + '.md');
     if (Object.hasOwn(files(), path)) {
-      input.setCustomValidity('같은 이름의 파일이 있습니다.');
-      input.reportValidity();
+      setNewFileError('같은 이름의 파일이 이미 있습니다.');
+      input.focus();
       return;
     }
     $('newDialog').close();
@@ -4366,7 +4664,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       else if (key === 'h' && !event.shiftKey) openDocumentFind(true);
       else if (key === 'f' && event.altKey) openDocumentFind(true);
       else if (key === 'f' && !event.shiftKey) openDocumentFind(false);
-      else if (key === 'o' && event.shiftKey) openPicker('folder');
+      else if (key === 'o') openPicker(event.shiftKey ? 'folder' : 'tab');
       else openWorkspaceSearch();
     }
   });
@@ -4445,10 +4743,17 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   });
   surfaceObserver.observe(reading);
   surfaceObserver.observe(source);
+  const demo = previewQuery.get('demo');
   let firstTab = restoreTabs(state.folder);
   if (firstTab === undefined) {
     firstTab = makeTab(initialFile);
     state.tabs = [firstTab];
+  }
+  if (demo === 'changed') {
+    firstTab = state.tabs.find((tab) => tab.path === initialFile) || makeTab(initialFile);
+    if (!state.tabs.includes(firstTab)) state.tabs.push(firstTab);
+    firstTab.mode = 'read';
+    firstTab.readScroll = 0;
   }
   // 비교용 주소에서만 두 번째 샘플 탭을 미리 열어 둔다.
   if (previewQuery.get('tabs') === 'demo') {
@@ -4463,6 +4768,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   }
   refreshDocFontSettings();
   displayTab(firstTab, 0);
+  initUpdatePreview();
+  if (firstTab && ['writing', 'changed', 'save-error', 'conflict'].includes(demo)) setDemo(demo);
 })();
 </script>
 </body>
