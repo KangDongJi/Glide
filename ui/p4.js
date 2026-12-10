@@ -26,11 +26,12 @@ const P4 = (() => {
 
   /* ---------- 1. 상태 바 통계·시각 포맷 (SPEC §8.2) ---------- */
   const WORD_RE = /[\p{L}\p{N}_'-]+/gu;
-  let lastWordText = '';
-  let lastWordCount = 0;
-  function countWords(text) {
+  const wordCounts = new WeakMap();
+  function countWords(doc) {
+    const text = doc.previewText ?? doc.text;
     if (!text) return 0;
-    if (text === lastWordText) return lastWordCount;
+    const cached = wordCounts.get(doc);
+    if (cached?.text === text) return cached.count;
     let start = 0;
     if (text.startsWith('---')) {
       const end = text.indexOf('---', 3);
@@ -39,8 +40,7 @@ const P4 = (() => {
     WORD_RE.lastIndex = start;
     let count = 0;
     while (WORD_RE.exec(text) !== null) count++;
-    lastWordText = text;
-    lastWordCount = count;
+    wordCounts.set(doc, {text, count});
     return count;
   }
 

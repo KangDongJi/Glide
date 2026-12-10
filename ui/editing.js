@@ -888,8 +888,8 @@ const Editing = (() => {
         void openInline(Viewer.blockAtOrAfter(Viewer.captureAnchor()?.line || 1));
       }
     }, true);
-    $('#docBody').addEventListener('dblclick',e => {
-      if (!visible) return;
+    $('#doc').addEventListener('dblclick',e => {
+      if (!visible || !e.target.closest('#docBody')) return;
       const block = e.target.closest('[data-sourcepos]');
       if (block) Editor.revealLine(Viewer.startLine(block),true);
     });
@@ -923,7 +923,9 @@ const Editing = (() => {
       pasteAtCursor(e.clipboardData.getData('text/plain'));
     };
     $('#editor').addEventListener('paste', onPaste, true);
-    $('#docBody').addEventListener('paste', onPaste, true);
+    $('#doc').addEventListener('paste', e => {
+      if (e.target.closest('#docBody')) onPaste(e);
+    }, true);
     await T.window.getCurrentWindow().onCloseRequested(e => {
       e.preventDefault();
       exclusive(async () => {

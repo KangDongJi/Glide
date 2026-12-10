@@ -1034,7 +1034,7 @@ function showActiveDoc(d, opts = {}) {
     renderStatusbar();
     if (typeof AgentTools !== 'undefined') AgentTools.refresh();
   } else {
-    renderDoc(null, { resetDiff:true });
+    renderDoc(null, { resetDiff:true, reuseBody:opts.reuseBody });
   }
   if (opts.fragment && typeof Enhance !== 'undefined') {
       let sourceJumped = false;
@@ -1129,31 +1129,34 @@ function renderDoc(anchorInfo, opts = {}) {
   const d = state.doc;
   if (d) d._bodyDeferred = false;
   Editing.closeInline(false);
-  Editing.refresh();
-
-  // template에서 먼저 파싱: 이미지가 잘못된 주소로 먼저 요청되지 않도록 src를 바꾼 뒤 삽입
-  const tpl = document.createElement('template');
-  tpl.innerHTML = d.html;
-  const remote = rewriteImages(tpl.content, d);
-  renderBanners(remote);
-
-  const body = $('#docBody');
+  const {node:body, hit} = Viewer.activateBody(d, opts.reuseBody);
+  if (!hit) Editing.refresh();
   const toc = $('#docToc');
   refreshDocMeta(!!anchorInfo);
   printDisclosure = null;
   if (typeof Diagram !== 'undefined') Diagram.cleanup();
-  body.replaceChildren(tpl.content);
-  // 문서 정보는 제목 위에 고정하고(§4.2), 본문 목차는 제목 아래에 둔다.
-  const title = d.frontmatter?.entries?.find(([key, value]) => key.toLowerCase() === 'title' && typeof value === 'string')?.[1];
-  if (title && !body.querySelector('h1')) {
-    const heading = document.createElement('h1');
-    heading.textContent = title;
-    body.prepend(heading);
+  let remote = 0;
+  if (!hit) {
+    // 이미지가 잘못된 주소로 먼저 요청되지 않도록 template에서 주소를 바꾼 뒤 삽입한다.
+    const tpl = document.createElement('template');
+    tpl.innerHTML = d.html;
+    remote = rewriteImages(tpl.content, d);
+    body.replaceChildren(tpl.content);
+    // 문서 정보는 제목 위에 고정하고(§4.2), 본문 목차는 제목 아래에 둔다.
+    const title = d.frontmatter?.entries?.find(([key, value]) => key.toLowerCase() === 'title' && typeof value === 'string')?.[1];
+    if (title && !body.querySelector('h1')) {
+      const heading = document.createElement('h1');
+      heading.textContent = title;
+      body.prepend(heading);
+    }
   }
+  renderBanners(remote);
+  Viewer.rememberBody(d, body);
   if (body.firstElementChild?.tagName === 'H1') body.firstElementChild.after(toc);
   else body.before(toc);
   if (typeof Enhance !== 'undefined') {
-    lastRenderTask = Enhance.apply($('#docBody'), {
+    lastRenderTask = Enhance.apply(body, {
+      reuseBody: hit,
       doc: d,
       isWriting: state.writing,
       changedRanges: opts.changedRanges || null,
@@ -1249,6 +1252,7 @@ function showEmpty() {
   toc.hidden = true;
   toc.open = false;
   $('#docBanners').after(meta, toc);
+  $('#docBody').classList.remove('doc-body-retained');
   $('#docBody').replaceChildren($('#emptyTemplate').content.cloneNode(true));
   renderEmptyHint();
   updateEmptyMessage();
@@ -1277,7 +1281,7 @@ function renderStatusbar() {
   add(ti.eol === 'mixed' ? '개행 혼합' : ti.eol === 'none' ? '개행 없음' : ti.eol, ti.eol === 'mixed' ? 'warn' : '');
   if (ti.readOnly) add('읽기 전용', 'warn');
   if (typeof P4 !== 'undefined') {
-    const words = P4.countWords(d.previewText ?? d.text ?? '');
+    const words = P4.countWords(d);
     add(`${words.toLocaleString()}단어`, null, reading);
     add(P4.formatReadTime(words), null, reading);
   }

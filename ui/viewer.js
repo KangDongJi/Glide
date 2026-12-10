@@ -4,6 +4,60 @@
 const Viewer = (() => {
   const content = () => document.getElementById('content');
   const body = () => document.getElementById('docBody');
+  const canParkBody = 'inert' in HTMLElement.prototype;
+  const parkedBodies = new Map();
+  let rendered = null;
+
+  function dropBody(doc) {
+    parkedBodies.get(doc)?.node.remove();
+    parkedBodies.delete(doc);
+    if (rendered?.doc === doc) rendered = null;
+  }
+
+  function activateBody(doc, reuse) {
+    const current = body();
+    const cached = parkedBodies.get(doc);
+    const hit = reuse && cached && cached.html === doc.html && !doc.writing;
+    if (rendered?.doc === doc) return { node:current, hit:false };
+    if (cached && !hit) dropBody(doc);
+    // 다시 열 때 재구성이 필요한 도구·미디어와 사용자가 접어 둔 본문은 기존 렌더링을 사용한다.
+    const park = rendered && rendered.html === rendered.doc.html && !rendered.doc.writing &&
+      !current.querySelector('img, .img-missing, .mermaid-card, .erd-card, .code-more, .table-wrap, ' +
+        '.math-deferred, .math-show-source, .sec-folded, .chg-add, .chg-mod');
+    if (!park && !hit) return { node:current, hit:false };
+
+    // 폭을 유지한 채 화면에서 빼면 다음에 켤 때 본문 줄바꿈과 레이아웃을 재사용할 수 있다.
+    const width = park ? getComputedStyle(current).width : '';
+    const toc = document.getElementById('docToc');
+    current.before(toc);
+    current.removeAttribute('id');
+    if (park) {
+      const ids = [...current.querySelectorAll('[id]')].map(node => [node, node.id]);
+      for (const [node] of ids) node.removeAttribute('id');
+      current.style.width = width;
+      current.inert = true;
+      parkedBodies.set(rendered.doc, { ...rendered, node:current, ids });
+    } else {
+      current.remove();
+    }
+    const next = hit ? cached.node : document.createElement('div');
+    next.id = 'docBody';
+    next.classList.add('doc-body');
+    next.inert = false;
+    next.style.removeProperty('width');
+    if (hit) {
+      for (const [node, id] of cached.ids) node.id = id;
+      parkedBodies.delete(doc);
+    } else toc.after(next);
+    return { node:next, hit:!!hit };
+  }
+
+  function rememberBody(doc, node) {
+    // 작은 본문은 교체 비용이 낮으므로 큰 본문의 레이아웃만 보관한다.
+    const retain = canParkBody && (doc.html?.length ?? 0) >= 512 * 1024;
+    node.classList.toggle('doc-body-retained', retain);
+    rendered = retain ? { doc, html:doc.html } : null;
+  }
 
   /** 본문 최상위 블록 목록 (data-sourcepos가 있는 직계 자식) */
   function blocks() {
@@ -182,5 +236,5 @@ const Viewer = (() => {
   /** 새 문서를 열 때: 진행 중인 보정을 모두 무효화 */
   function resetAnchor() { generation++; clearTimeout(restoreTimer); }
 
-  return { captureAnchor, restoreAnchor, resetAnchor, mapLine, blocks, startLine, frontmatterNode, scrollToBlock, blockAtOrAfter };
+  return { activateBody, rememberBody, dropBody, captureAnchor, restoreAnchor, resetAnchor, mapLine, blocks, startLine, frontmatterNode, scrollToBlock, blockAtOrAfter };
 })();

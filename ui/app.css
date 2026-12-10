@@ -916,9 +916,16 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 :root[data-doc-font="system-serif"]{--doc-font:var(--doc-font-system-serif)}
 :root[data-doc-font="nanum-myeongjo"]{--doc-font:var(--doc-font-nanum-myeongjo)}
 :root[data-doc-font="d2coding"]{--doc-font:var(--doc-font-d2coding)}
-:where(#docBody) :is(.mermaid-card,.empty){--doc-font:var(--doc-font-system)}
-:where(#docBody) :is(p,li,th,td,dd,blockquote):not(.inline-toc *,.erd-card *){font-family:var(--doc-font)}
-:where(:root[data-doc-font]:not([data-doc-font="system"]) #docBody) :is(h1,h2,h3,h4,h5,h6):not(.inline-toc *,.erd-card *,.mermaid-card *,.empty *){font-family:var(--doc-font)}
+:where(.doc-body) :is(.mermaid-card,.empty){--doc-font:var(--doc-font-system)}
+:where(.doc-body) :is(p,li,th,td,dd,blockquote):not(.inline-toc *,.erd-card *){font-family:var(--doc-font)}
+:where(:root[data-doc-font]:not([data-doc-font="system"]) .doc-body) :is(h1,h2,h3,h4,h5,h6):not(.inline-toc *,.erd-card *,.mermaid-card *,.empty *){font-family:var(--doc-font)}
+@media screen{
+  .doc-body-retained{position:relative;contain:layout style}
+  .doc-body[inert]{position:fixed;top:0;left:0;opacity:0;pointer-events:none}
+}
+@media print{
+  .doc-body[inert]{display:none}
+}
 :where(:root[data-doc-font]:not([data-doc-font="system"]) #docMeta) .props dd{font-family:var(--doc-font)}
 .doc .doc-path{margin:0 0 8px;line-height:1.55;color:var(--doc-text-muted);font-size:var(--fs-sm);overflow-wrap:anywhere}
 .startup-loading{

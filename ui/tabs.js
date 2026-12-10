@@ -66,6 +66,7 @@ const Tabs = (() => {
   }
 
   function reset(nextRoot) {
+    for (const doc of documents) Viewer.dropBody(doc);
     documents = [];
     closed = [];
     rootGen = nextRoot ?? null;
@@ -74,6 +75,7 @@ const Tabs = (() => {
   }
 
   function remove(doc, rememberClosed = true) {
+    Viewer.dropBody(doc);
     documents = documents.filter(item => item !== doc);
     if (doc.editorState) {
       Editor.detachIfState(doc.editorState);
@@ -97,6 +99,7 @@ const Tabs = (() => {
   function trimCache() {
     const cached = [...documents].sort((a, b) => b.lastActive - a.lastActive);
     for (const inactive of cached.slice(CACHE_SIZE)) {
+      Viewer.dropBody(inactive);
       inactive.html = null;
       inactive.frontmatter = null;
       if (clean(inactive) && inactive.previewText === inactive.text) inactive.previewText = null;
@@ -169,7 +172,7 @@ const Tabs = (() => {
     await prepare(doc);
     if (!contains(doc)) return;
     if (doc.pendingExternal && doc.html == null && !unsaved(doc)) await prepare(doc);
-    reveal(doc, true, opts);
+    reveal(doc, true, { ...opts, reuseBody:true });
     if (doc.conflict && !opts.skipConflict) void Editing.exclusive(() => Editing.resolve(doc));
   }
 
@@ -238,6 +241,7 @@ const Tabs = (() => {
       doc.version = ch.version;
       doc.conflict = { version: ch.version, diskHash: ch.diskHash };
     } else {
+      Viewer.dropBody(doc);
       doc.pendingExternal = { version: ch.version, modifiedAt: ch.modifiedAt };
       doc.html = null;
       doc.frontmatter = null;
