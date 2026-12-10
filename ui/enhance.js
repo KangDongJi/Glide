@@ -139,8 +139,9 @@ const Enhance = (() => {
   }
 
   /* ---------- 1. 코드 블록 도구 (SPEC §4.5) ---------- */
-  function enhanceCodeBlocks(root) {
+  function enhanceCodeBlocks(root, doc) {
     const pendingHighlight = [];
+    let sourceLines;
     for (const pre of [...root.querySelectorAll('pre')]) {
       const code = pre.querySelector(':scope > code');
       if (!code || code.classList.contains('language-mermaid')) continue;
@@ -176,9 +177,17 @@ const Enhance = (() => {
       bar.className = 'blk-bar';
       const metaGroup = document.createElement('div');
       metaGroup.className = 'blk-meta';
-      const langLabel = document.createElement('span');
-      langLabel.className = 'blk-lang';
+      const [line, col] = (pre.dataset.sourcepos || '').split(/[:-]/).map(Number);
+      if (doc && line && col) sourceLines ??= (doc.previewText ?? doc.text ?? '').split('\n');
+      const hasFence = !!StructuredEdit.codeFenceLanguage(sourceLines?.[line - 1], col);
+      const langLabel = document.createElement(hasFence ? 'button' : 'span');
+      langLabel.className = hasFence ? 'blk-btn blk-lang blk-lang-edit' : 'blk-lang';
       langLabel.textContent = lang || 'text';
+      if (hasFence) {
+        langLabel.type = 'button';
+        langLabel.setAttribute('aria-label', `코드 언어 변경 (${langLabel.textContent})`);
+        langLabel.setAttribute('aria-haspopup', 'dialog');
+      }
       metaGroup.appendChild(langLabel);
       if (filename) {
         const fnEl = document.createElement('span');
@@ -1311,7 +1320,7 @@ const Enhance = (() => {
     const blocks = [...root.children].filter((el) => el.dataset && el.dataset.sourcepos);
     const lastBlock = blocks[blocks.length - 1] || null;
 
-    const hljsPromise = enhanceCodeBlocks(root);
+    const hljsPromise = enhanceCodeBlocks(root, opts.doc);
     const mathPromise = enhanceMath(root, { isWriting, lastBlock });
     enhanceTables(root);
     enhanceSections(root, opts.doc);

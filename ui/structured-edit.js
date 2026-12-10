@@ -4,6 +4,19 @@ const StructuredEdit = (() => {
   const yamlLimit = 64 * 1024;
   let active, pending;
 
+  function codeFenceLanguage(line, column) {
+    if (!line || column < 1) return null;
+    let start = column - 1;
+    if (/[^\x00-\x7f]/.test(line.slice(0, start))) {
+      // sourcepos의 열은 UTF-8 바이트이고 JS 문자열은 UTF-16이다.
+      start = new TextDecoder().decode(new TextEncoder().encode(line).subarray(0, start)).length;
+    }
+    const fence = /^(`{3,}|~{3,})[ \t\f\v]*([^ \t\f\v]*)/.exec(line.slice(start));
+    if (!fence) return null;
+    const to = start + fence[0].length;
+    return {from:to - fence[2].length, to, tag:fence[2]};
+  }
+
   function frontmatterRange(text) {
     const prefix = text.slice(0, yamlLimit + 8);
     const start = /^---[ \t]*\n/.exec(prefix);
@@ -177,6 +190,6 @@ const StructuredEdit = (() => {
     input.select();
   }
 
-  return {frontmatterRange, properties, yamlValue, tableLine, openField,
+  return {frontmatterRange, properties, yamlValue, tableLine, codeFenceLanguage, openField,
     busy:() => !!active, idle:() => !active && !pending, flush:() => active?.finish() ?? pending ?? Promise.resolve(true), cancel:() => active?.finish(true)};
 })();

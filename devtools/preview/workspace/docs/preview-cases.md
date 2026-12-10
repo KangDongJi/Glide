@@ -87,6 +87,16 @@ display:
 
 파일명 라벨, 구문 강조, 줄 번호와 복사를 확인합니다.
 
+아래 블록의 `text` 라벨을 누르고 **Java → 저장**을 선택합니다. `PaymentStatus.java`와 코드 내용은 유지되고 구문 강조가 적용됩니다. 원문에서 여는 펜스의 `text`가 `java`로 바뀐 것을 볼 수 있습니다.
+
+```text title="PaymentStatus.java"
+public final class PaymentStatus {
+    public String label() {
+        return "APPROVED";
+    }
+}
+```
+
 ```rust title="preview.rs"
 fn main() {
     let title = "Glide";

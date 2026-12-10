@@ -391,6 +391,13 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .article code { background: var(--code); padding: .12em .36em; border-radius: 4px; font-size: .875em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .article pre { overflow: auto; background: var(--code); padding: 16px 18px; border: 1px solid var(--hairline); margin: 1.4em 0; border-radius: 8px; font-size: 13px; line-height: 1.7; tab-size: 4; }
 .article pre code { background: transparent; padding: 0; font-size: inherit; }
+.preview-code-card { margin: 1.4em 0; border: 1px solid var(--hairline); border-radius: 8px; background: var(--code); }
+.preview-code-header { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--hairline); }
+.preview-code-language { min-height: 24px; padding: 0 8px; font: 600 12px var(--mono); }
+.preview-code-filename { color: var(--muted); font: 12px var(--mono); overflow-wrap: anywhere; }
+.article .preview-code-card pre { margin: 0; border: 0; background: transparent; }
+.preview-code-card :is(.hljs-keyword,.hljs-literal,.hljs-number,.hljs-string) { color: var(--accent); font-weight: 600; }
+.preview-code-card .hljs-comment { color: var(--muted); }
 .article .diagram { margin: 16px 0; }
 .article .diagram > svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .article .diagram-error { color: var(--muted); font-size: 13px; }
@@ -790,6 +797,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 .dialog-results { display: grid; max-height: 42dvh; margin: 8px 0; gap: 3px; overflow: auto; }
 .dialog-results .button { justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+#codeLanguageDialog { width: min(380px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line); }
+#codeLanguageSelect { width: 100%; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
 #newDialog { width: min(380px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); background: var(--shell); }
 #newForm { display: grid; gap: 16px; padding: 20px; }
 .new-header { display: grid; gap: 7px; min-width: 0; }
@@ -1295,7 +1304,22 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     </div>
   </form>
 </dialog>
+<dialog id="codeLanguageDialog" aria-labelledby="codeLanguageTitle">
+  <form method="dialog">
+    <h2 id="codeLanguageTitle">코드 언어 변경</h2>
+    <div class="new-field">
+      <label for="codeLanguageSelect">언어</label>
+      <select id="codeLanguageSelect" autofocus></select>
+    </div>
+    <div class="dialog-actions">
+      <button type="submit" class="button outline" value="cancel">취소</button>
+      <button type="submit" class="button primary" id="codeLanguageSave" value="save">저장</button>
+    </div>
+  </form>
+</dialog>
 <script src="../ui/find-pattern.js"></script>
+<script src="../ui/structured-edit.js"></script>
+<script src="../ui/vendor/highlight/highlight.min.js"></script>
 <script>
 (() => {
   'use strict';
@@ -1361,6 +1385,14 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
         '    }',
         '    let approval = pg.approve(&req).await?;',
         '    ledger.record(&req, &approval).await',
+        '}',
+        fence,
+        '',
+        fence + 'text title="PaymentStatus.java"',
+        'public final class PaymentStatus {',
+        '    public String label() {',
+        '        return "APPROVED";',
+        '    }',
         '}',
         fence,
         '',
@@ -1694,6 +1726,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   function splitMarkdown(text) {
     const lines = text.replace(/\r\n/g, '\n').split('\n');
     const metadata = [];
+    let lineOffset = 0;
     if (lines[0] === '---') {
       const end = lines.indexOf('---', 1);
       if (end > 0) {
@@ -1701,10 +1734,11 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
           const field = /^([^:]+):\s*(.*)$/.exec(line);
           if (field) metadata.push([field[1], field[2]]);
         }
-        lines.splice(0, end + 1);
+        lineOffset = end + 1;
+        lines.splice(0, lineOffset);
       }
     }
-    return { metadata, lines };
+    return { metadata, lines, lineOffset };
   }
 
   function documentTitle(text) {
@@ -1827,33 +1861,103 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     });
   }
 
-  function renderBlocks(lines) {
+  function canChangeCodeLanguage() {
+    return state.mode === 'read' && !dirty() && !['writing', 'conflict', 'save-error'].includes(state.demo);
+  }
+
+  function chooseCodeLanguage(lineIndex, range, label) {
+    const dialog = $('codeLanguageDialog');
+    if (!canChangeCodeLanguage() || dialog.open) return;
+    const { folder, file, draft } = state;
+    const select = $('codeLanguageSelect');
+    const save = $('codeLanguageSave');
+    const plain = hljs.getLanguage('plaintext');
+    const language = range.tag.toLowerCase();
+    const current = !language || (plain && hljs.getLanguage(language) === plain) ? 'text' : language;
+    const supported = hljs.listLanguages().filter(id => id !== 'plaintext' && id !== 'text').sort();
+    select.replaceChildren(new Option('text (일반 텍스트)', 'text'),
+      ...supported.map(id => new Option(hljs.getLanguage(id).name || id, id)));
+    if (current !== 'text' && !supported.includes(current)) select.add(new Option(current, current));
+    select.value = current;
+    save.disabled = true;
+    select.onchange = () => { save.disabled = select.value === current; };
+    dialog.returnValue = '';
+    dialog.addEventListener('close', () => {
+      if (dialog.returnValue !== 'save' || select.value === current || state.folder !== folder ||
+          state.file !== file || state.draft !== draft || !canChangeCodeLanguage()) return;
+      const lines = draft.split('\n');
+      const line = lines[lineIndex];
+      lines[lineIndex] = line.slice(0, range.from) + select.value + line.slice(range.to);
+      state.draft = lines.join('\n');
+      if (!saveFile()) {
+        state.draft = draft;
+        notify('코드 언어를 브라우저에 저장하지 못했습니다.');
+        return;
+      }
+      source.value = state.draft;
+      renderDocument(readingAnchor());
+      article.querySelector(`.preview-code-language[data-code-line="${lineIndex}"]`)?.focus({ preventScroll: true });
+      notify('코드 언어를 저장했습니다.');
+    }, { once: true });
+    label.focus({ preventScroll: true });
+    dialog.showModal();
+  }
+
+  function renderCodeCard(pre, code, line, lineIndex, range) {
+    const language = range.tag.toLowerCase() || 'text';
+    if (hljs.getLanguage(language)) {
+      code.classList.add('language-' + language);
+      hljs.highlightElement(code);
+    }
+    const card = element('div', undefined, 'preview-code-card');
+    const header = element('div', undefined, 'preview-code-header');
+    const label = button(language, (event) => chooseCodeLanguage(lineIndex, range, event.currentTarget),
+      'button outline preview-code-language');
+    label.dataset.codeLine = String(lineIndex);
+    label.setAttribute('aria-label', `코드 언어 변경 (${language})`);
+    label.setAttribute('aria-haspopup', 'dialog');
+    label.title = '코드 언어 변경';
+    header.append(label);
+    const filename = /\btitle="([^"]+)"/.exec(line.slice(range.to))?.[1];
+    if (filename) header.append(element('span', filename, 'preview-code-filename'));
+    card.append(header, pre);
+    return card;
+  }
+
+  function renderBlocks(lines, lineOffset) {
     const elements = [];
-    const isBlock = (line) => /^#{1,6}\s|^>\s?|^\s*\||^\s*(?:-|\d+\.)\s|^\x60{3}/.test(line);
+    const openingFence = /^( {0,3})(\x60{3,}|~{3,})/;
+    const isBlock = (line) => /^#{1,6}\s|^>\s?|^\s*\||^\s*(?:-|\d+\.)\s/.test(line) || openingFence.test(line);
     let at = 0;
     while (at < lines.length) {
       const line = lines[at++];
       if (!line.trim()) continue;
       const heading = /^(#{1,6})\s+(.+)$/.exec(line);
       const list = /^(\s*)(-|\d+\.)\s+(.+)$/.exec(line);
+      const opening = openingFence.exec(line);
       if (heading) {
         const node = element('h' + heading[1].length);
         appendInline(node, heading[2]);
         elements.push(node);
-      } else if (line.startsWith(fence)) {
+      } else if (opening) {
+        const lineIndex = at - 1 + lineOffset;
+        const range = StructuredEdit.codeFenceLanguage(line, opening[1].length + 1);
+        const marker = opening[2];
+        const closing = new RegExp(`^ {0,3}${marker[0]}{${marker.length},}[ \\t]*$`);
         const pre = element('pre');
-        const code = [];
-        while (at < lines.length && !lines[at].startsWith(fence)) code.push(lines[at++]);
+        const body = [];
+        while (at < lines.length && !closing.test(lines[at])) body.push(lines[at++]);
         if (at < lines.length) at++;
-        pre.append(element('code', code.join('\n')));
-        if (line.slice(fence.length).trim() === 'mermaid') {
+        const code = element('code', body.join('\n'));
+        pre.append(code);
+        if (range.tag === 'mermaid') {
           const diagram = element('div', undefined, 'diagram');
           const error = element('p', '다이어그램을 표시할 수 없습니다. 아래 원문을 확인하세요.', 'diagram-error');
           error.hidden = true;
           diagram.append(error, pre);
           elements.push(diagram);
         } else {
-          elements.push(pre);
+          elements.push(renderCodeCard(pre, code, line, lineIndex, range));
         }
       } else if (line.trimStart().startsWith('|') && /^\s*\|[\s:|-]+\|\s*$/.test(lines[at] || '')) {
         const rows = [line];
@@ -1961,8 +2065,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     article.hidden = !state.file;
     renderEmptyDocument();
     if (!state.file) return;
-    const { metadata, lines } = splitMarkdown(state.draft);
-    const blocks = renderBlocks(lines);
+    const { metadata, lines, lineOffset } = splitMarkdown(state.draft);
+    const blocks = renderBlocks(lines, lineOffset);
     const titleIndex = blocks.findIndex((node) => node.tagName === 'H1');
     const title = titleIndex >= 0 ? blocks.splice(titleIndex, 1)[0] : element('h1', documentTitle(state.draft) || fileName(state.file));
     if (state.demo === 'save-error' || state.demo === 'conflict') {
@@ -2930,6 +3034,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 
   function renderToolbar() {
     const editing = state.mode === 'edit';
+    for (const label of article.querySelectorAll('.preview-code-language')) label.disabled = !canChangeCodeLanguage();
     $('modeControl').hidden = !state.file;
     $('readMode').setAttribute('aria-pressed', String(!editing));
     $('editMode').setAttribute('aria-pressed', String(editing));

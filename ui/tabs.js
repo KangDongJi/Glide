@@ -15,7 +15,7 @@ const Tabs = (() => {
   const contains = doc => documents.includes(doc);
   const find = id => documents.find(doc => doc.docId === id);
   const unsaved = doc => Editing.dirty(doc) || !!doc.conflict || !!doc.confirmOverwrite;
-  const clean = doc => !unsaved(doc) && !doc.saving && !doc.taskToggle && !doc.modeChanging && !doc.pastes?.size;
+  const clean = doc => !unsaved(doc) && !doc.saving && !doc.readEdit && !doc.modeChanging && !doc.pastes?.size;
   const name = doc => doc.name.replace(/\.(?:md|markdown)$/i, '');
 
   function tabLabel(doc) {
@@ -174,7 +174,7 @@ const Tabs = (() => {
   }
 
   async function confirm(doc, closingWindow = false, updating = false) {
-    if (doc.taskToggle) await doc.taskToggle;
+    if (doc.readEdit) await doc.readEdit;
     if (doc.saving) await doc.saving;
     if (!unsaved(doc)) return true;
     if (closingWindow && doc.conflict) {

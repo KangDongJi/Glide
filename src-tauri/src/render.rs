@@ -94,6 +94,18 @@ pub(crate) fn is_task_item(markdown: &str, line: usize, col: usize, checked: boo
     false
 }
 
+/// 저장 요청이 들여쓰기 코드가 아닌 실제 여는 펜스를 가리키는지 확인한다 (SPEC §4.5).
+pub(crate) fn is_code_fence(markdown: &str, line: usize, col: usize) -> bool {
+    let arena = Arena::new();
+    let root = parse_document(&arena, markdown, options());
+    root.descendants().any(|node| {
+        let data = node.data.borrow();
+        let start = data.sourcepos.start;
+        start.line == line && start.column == col
+            && matches!(&data.value, NodeValue::CodeBlock(block) if block.fenced)
+    })
+}
+
 fn strip_delimiters(raw: &str) -> String {
     let lines: Vec<&str> = raw.lines().collect();
     let body = lines

@@ -159,6 +159,8 @@ python3 -I devtools/preview/serve.py
 
 `/app-preview?sample=cases`를 열거나 파일 트리에서 `docs/preview-cases.md`를 선택하면 [종합 샘플](../devtools/preview/workspace/docs/preview-cases.md)을 볼 수 있다. 문서의 목차에서 서식·이미지·링크·표·수식·다이어그램·편집 케이스로 이동한다. 문서 끝의 P01~P11 표에는 디버그 앱에서 확인하는 항목을 모아 둔다.
 
+코드 언어 변경은 [디자인 프리뷰](http://localhost:8766/preview)의 **3. 결제 승인 흐름** 또는 [앱 프리뷰](http://localhost:8766/app-preview?sample=cases)의 **코드와 수식**에서 시연한다. `PaymentStatus.java` 블록의 `text` 라벨을 눌러 **Java → 저장**을 선택하고, 구문 강조와 원문의 언어 태그를 확인한다. 디자인 프리뷰는 브라우저에, 앱 프리뷰는 현재 모의 세션에 샘플 원문을 저장한다. 실제 `.md` 저장은 디버그 앱에서 샘플 복사본으로 확인한다.
+
 샘플 문서나 렌더링 결과를 갱신할 때는 `src-tauri/`에서 아래 명령을 실행한다. 앱과 같은 렌더러가 출력한 JSON을 확인한 뒤 [미리보기 샘플](../devtools/preview/sample-docs.json)에 반영한다.
 
 ```sh

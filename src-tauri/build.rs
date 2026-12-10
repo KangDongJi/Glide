@@ -41,6 +41,7 @@ fn main() {
             "timeline_diff",
             "timeline_text",
             "toggle_task",
+            "set_code_language",
             "close_doc",
             "activate_doc",
             "print_doc",

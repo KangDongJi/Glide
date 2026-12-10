@@ -123,6 +123,16 @@
       if (marker) checkbox.toggleAttribute('checked', marker[1] !== ' ');
     }
     const originals = s.text.split('\n');
+    for (const code of body.querySelectorAll('pre[data-sourcepos] > code')) {
+      const [line, col] = code.parentElement.dataset.sourcepos.split(/[:-]/).map(Number);
+      const original = StructuredEdit.codeFenceLanguage(originals[line - 1], col);
+      const next = StructuredEdit.codeFenceLanguage(lines[line - 1], col);
+      if (!original || !next || original.tag === next.tag) continue;
+      for (const name of [...code.classList]) {
+        if (name.startsWith('language-')) code.classList.remove(name);
+      }
+      if (next.tag && !/\s/.test(next.tag)) code.classList.add('language-' + next.tag);
+    }
     for (const table of body.querySelectorAll('table[data-sourcepos]')) {
       const [from, to] = table.dataset.sourcepos.split('-').map(part => Number.parseInt(part, 10));
       const before = originals.slice(from - 1, to).join('\n');
@@ -346,6 +356,31 @@
         saveVersion();
         record('self');
         return {...disk, version: docVersion, modifiedAt: Date.now() / 1000};
+      }
+      case 'set_code_language': {
+        if (args.docId !== docId) throw {code:'CodeLanguageUnavailable', message:'활성 문서를 찾을 수 없습니다'};
+        if (args.baseHash !== disk.diskHash) throw {code:'ConflictDisk', message:'디스크의 문서가 변경되었습니다'};
+        if (!/^[a-z0-9_+#.\-]{1,48}$/i.test(args.language)) {
+          throw {code:'InvalidCodeLanguage', message:'코드 언어 태그가 올바르지 않습니다'};
+        }
+        const lines = disk.text.split('\n');
+        const line = lines[args.line - 1];
+        const tag = StructuredEdit.codeFenceLanguage(line, args.col);
+        const body = new DOMParser().parseFromString(disk.html, 'text/html');
+        const position = `${args.line}:${args.col}-`;
+        if (!tag || ![...body.querySelectorAll('pre[data-sourcepos] > code')]
+          .some(code => code.parentElement.dataset.sourcepos.startsWith(position))) {
+          throw {code:'CodeFenceMismatch', message:'코드 블록의 위치가 바뀌었습니다'};
+        }
+        lines[args.line - 1] = line.slice(0, tag.from) + args.language + line.slice(tag.to);
+        disk.text = lines.join('\n');
+        disk.html = renderSample(disk.text);
+        disk.diskHash = 'saved-' + (++docVersion);
+        disk.modifiedAt = Math.floor(Date.now() / 1000);
+        savedDocuments.set(disk.rel, {...disk});
+        saveVersion();
+        record('self');
+        return {...disk, version:docVersion};
       }
       case 'open_in_editor':
         if (args.docId !== docId || !['system', 'vscode', 'cursor', 'zed'].includes(args.editor)) {

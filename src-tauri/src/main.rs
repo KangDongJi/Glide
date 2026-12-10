@@ -97,6 +97,7 @@ fn main() {
             timeline::timeline_diff,
             timeline::timeline_text,
             task::toggle_task,
+            task::set_code_language,
             tabs::close_doc,
             tabs::activate_doc,
             commands::print_doc,

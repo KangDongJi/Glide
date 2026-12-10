@@ -46,6 +46,7 @@
     "allow-timeline-diff",
     "allow-timeline-text",
     "allow-toggle-task",
+    "allow-set-code-language",
     "allow-close-doc",
     "allow-activate-doc",
     "allow-print-doc",

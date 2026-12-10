@@ -1,4 +1,4 @@
-// 외부 변경 기록과 읽기 모드 작업 항목 (SPEC §14.1, §14.2).
+// 외부 변경 기록과 읽기 모드 저장 도구 (SPEC §4.5, §14.1, §14.2).
 'use strict';
 
 const AgentTools = (() => {
@@ -16,6 +16,7 @@ const AgentTools = (() => {
   let diffRequest = 0;
   let renderedBody;
   let previousTaskReason;
+  let previousCodeReason;
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -24,20 +25,21 @@ const AgentTools = (() => {
     return node;
   }
 
-  function taskReason(d) {
+  function readEditReason(d, task = false) {
     if (!d || state.missing) return '파일을 찾을 수 없습니다';
     if (state.writing) return '파일이 외부에서 작성 중입니다';
     if (d.textInfo.readOnly) return d.textInfo.readOnly;
-    if (d.textInfo.eol === 'mixed') return '혼합 개행 문서입니다';
+    if (task && d.textInfo.eol === 'mixed') return '혼합 개행 문서입니다';
     if (d.modeChanging) return '문서 모드를 바꾸고 있습니다';
-    if (Editing.isEditing()) return '읽기 모드에서 체크할 수 있습니다';
+    if (Editing.isEditing()) return '읽기 모드에서 사용할 수 있습니다';
     if (d.rev !== d.savedRev || d.conflict || d.confirmOverwrite || d.saving) return '변경 내용을 먼저 저장하세요';
-    if (d.taskToggle) return '체크 상태를 저장하고 있습니다';
+    if (d.readEdit) return '변경 내용을 저장하고 있습니다';
     return '';
   }
 
-  function refreshTasks() {
-    const reason = taskReason(state.doc);
+  function refreshReadControls() {
+    const reason = readEditReason(state.doc, true);
+    const codeReason = readEditReason(state.doc);
     const body = $('#docBody');
     const rebuilt = body.firstChild !== renderedBody;
     if (rebuilt) for (const input of body.querySelectorAll('li > input[type="checkbox"]:disabled, li > p > input[type="checkbox"]:disabled')) {
@@ -67,6 +69,13 @@ const AgentTools = (() => {
         control.setAttribute('aria-disabled', String(!!reason));
       }
     }
+    if (rebuilt || codeReason !== previousCodeReason) {
+      previousCodeReason = codeReason;
+      for (const control of body.querySelectorAll('.blk-lang-edit')) {
+        control.disabled = !!codeReason;
+        control.title = codeReason || '코드 언어 변경';
+      }
+    }
     if (undo) {
       const same = state.doc === undo.doc && state.doc.diskHash === undo.diskHash;
       if (!same) hideUndo();
@@ -92,7 +101,7 @@ const AgentTools = (() => {
     if (!control || (event.type === 'keydown' && event.key !== ' ')) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.repeat || taskReason(state.doc)) return;
+    if (event.repeat || readEditReason(state.doc, true)) return;
     const target = {line:Number(control.dataset.line), col:Number(control.dataset.col),
       expected:control.getAttribute('aria-checked') === 'true'};
     toggleTask(target, event.type === 'keydown');
@@ -100,31 +109,84 @@ const AgentTools = (() => {
 
   function toggleTask(target, keyboard = false) {
     const d = state.doc;
-    if (taskReason(d)) return;
+    if (readEditReason(d, true)) return;
     hideUndo();
+    return saveReadEdit(d, 'toggle_task', target, (saved) => {
+      showUndo(d, saved.diskHash, {...target, expected:!target.expected});
+      if (keyboard) {
+        requestAnimationFrame(() => {
+          if (d === state.doc) {
+            $('#docBody').querySelector('.mdv-task-toggle[data-line="' + target.line +
+              '"][data-col="' + target.col + '"]')?.focus({preventScroll:true});
+          }
+        });
+      }
+    });
+  }
+
+  function saveReadEdit(d, command, target, onSaved) {
     const operation = (async () => {
       try {
-        const saved = await invoke('toggle_task', {docId:d.docId, baseHash:d.diskHash, ...target});
-        if (!Editing.applyTask(d, saved)) return;
-        showUndo(d, saved.diskHash, {...target, expected:!target.expected});
-        if (keyboard) {
-          requestAnimationFrame(() => {
-            if (d === state.doc) {
-              $('#docBody').querySelector('.mdv-task-toggle[data-line="' + target.line +
-                '"][data-col="' + target.col + '"]')?.focus({preventScroll:true});
-            }
-          });
-        }
+        const saved = await invoke(command, {docId:d.docId, baseHash:d.diskHash, ...target});
+        if (Editing.applyReadEdit(d, saved) && d === state.doc) onSaved(saved);
       } catch (error) {
         if (d === state.doc) setStatus(errText(error));
       }
     })().finally(() => {
-      if (d.taskToggle === operation) d.taskToggle = null;
+      if (d.readEdit === operation) d.readEdit = null;
       refresh();
     });
-    d.taskToggle = operation;
+    d.readEdit = operation;
     refresh();
     return operation;
+  }
+
+  async function chooseCodeLanguage(event) {
+    const label = event.target.closest('.blk-lang-edit');
+    const d = state.doc;
+    const dialog = $('#codeLanguageDialog');
+    if (!label || dialog.open || readEditReason(d)) return;
+    const hash = d.diskHash;
+    const sourcepos = label.closest('.code-card').dataset.sourcepos;
+    const [line, col] = sourcepos.split(/[:-]/).map(Number);
+    let hljs;
+    try {
+      hljs = await Vendor.highlight();
+    } catch (error) {
+      if (d === state.doc) setStatus(errText(error));
+      return;
+    }
+    if (d !== state.doc || hash !== d.diskHash || !label.isConnected || modalOpen() || readEditReason(d)) return;
+
+    const select = $('#codeLanguageSelect');
+    const saveButton = $('#codeLanguageSave');
+    const plain = hljs.getLanguage('plaintext');
+    const current = plain && hljs.getLanguage(label.textContent) === plain ? 'text' : label.textContent;
+    const supported = hljs.listLanguages().filter(id => id !== 'plaintext' && id !== 'text').sort();
+    select.replaceChildren(new Option('text (일반 텍스트)', 'text'),
+      ...supported.map(id => new Option(hljs.getLanguage(id).name || id, id)));
+    if (current !== 'text' && !supported.includes(current)) select.add(new Option(current, current));
+    select.value = current;
+    saveButton.disabled = true;
+    select.onchange = () => { saveButton.disabled = select.value === current; };
+    dialog.returnValue = '';
+    dialog.addEventListener('close', () => {
+      const language = select.value;
+      if (dialog.returnValue !== 'save' || language === current || d !== state.doc) return;
+      if (hash !== d.diskHash || !label.isConnected || readEditReason(d)) {
+        setStatus('문서가 변경되었습니다. 코드 언어를 다시 선택하세요');
+        return;
+      }
+      void saveReadEdit(d, 'set_code_language', {line, col, language}, () => {
+        setStatus('코드 언어를 저장했습니다');
+        requestAnimationFrame(() => {
+          if (d === state.doc) $('#docBody').querySelector(
+            `.code-card[data-sourcepos^="${line}:${col}-"] .blk-lang-edit`
+          )?.focus({preventScroll:true});
+        });
+      });
+    }, {once:true});
+    dialog.showModal();
   }
 
   function renderEntries() {
@@ -224,7 +286,7 @@ const AgentTools = (() => {
       loadedVersion = d.version;
       void reload(d);
     }
-    refreshTasks();
+    refreshReadControls();
     updateRestore();
   }
 
@@ -270,6 +332,7 @@ const AgentTools = (() => {
     toast.append(message, undoButton);
     document.body.append(toast);
     for (const type of ['click','keydown']) $('#docBody').addEventListener(type, checkboxEvent);
+    $('#docBody').addEventListener('click', chooseCodeLanguage);
     $('#timelineDialog')?.addEventListener('close', () => {
       diffRequest++;
       diff.textContent = '';

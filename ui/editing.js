@@ -177,7 +177,7 @@ const Editing = (() => {
       inlineRequest++;
       closeInline(false);
       if (typeof AgentTools !== 'undefined') AgentTools.refresh();
-      if (d.taskToggle) await d.taskToggle;
+      if (d.readEdit) await d.readEdit;
       if (state.doc !== d || (!visible && live() && d.missing)) return;
       if (!visible && d.textInfo.readOnly) {
         if (!['UTF-16LE','UTF-16BE'].includes(d.textInfo.encoding)) { setStatus(d.textInfo.readOnly); return; }
@@ -370,7 +370,7 @@ const Editing = (() => {
         StructuredEdit.busy()) return;
     const request = ++inlineRequest, version = d.version;
     try {
-      if (d.taskToggle) await d.taskToggle;
+      if (d.readEdit) await d.readEdit;
       await Editor.load();
       // 렌더링이 원문보다 늦으면 data-sourcepos 줄 번호를 믿을 수 없다.
       if (d.needsPreview && !await ensurePreview(d)) return;
@@ -426,7 +426,7 @@ const Editing = (() => {
   async function editProperty(d, key, index, expected, next) {
     if (!inlineEditEnabled || d !== state.doc || d.textInfo.readOnly || state.missing) return false;
     closeInline(false);
-    if (d.taskToggle) await d.taskToggle;
+    if (d.readEdit) await d.readEdit;
     await Editor.load();
     if (d !== state.doc || d.textInfo.readOnly || state.missing) return false;
     if (!mounted) { Editor.setValue(d.text, d.editorState); mounted = true; }
@@ -644,7 +644,7 @@ const Editing = (() => {
 
   function saveDraft(as, options, d) {
     if (!open(d)) return Promise.resolve(false);
-    if (d.taskToggle) return d.taskToggle.then(() => open(d) && save(as, options, d));
+    if (d.readEdit) return d.readEdit.then(() => open(d) && save(as, options, d));
     const job = {rev:d.rev,text:value(d),as,options};
     const done = new Promise(resolve => job.finish = resolve);
     if (d.pendingSave) d.pendingSave.finish(false);
@@ -679,29 +679,34 @@ const Editing = (() => {
     Editor.revealLine(line);
   }
 
-  function applyTask(d, saved) {
-    if (d !== state.doc || saved.docId !== d.docId || saved.version <= d.version || dirty(d)) return false;
-    closeInline(false);
-    const anchor = Viewer.captureAnchor();
+  function applyReadEdit(d, saved) {
+    if (!open(d) || saved.docId !== d.docId || saved.version <= d.version || dirty(d)) return false;
+    const active = d === state.doc;
+    const anchor = active ? Viewer.captureAnchor() : d.anchor;
+    if (active) closeInline(false);
     d.savedRev = ++d.rev;
     d.savedHere = true;
     d.saveError = null;
-    renderSaveError();
     Object.assign(d, {
       version:saved.version, diskHash:saved.diskHash, html:saved.html, frontmatter:saved.frontmatter,
       needsPreview:false, text:saved.text, baseText:saved.text, previewText:saved.text, textInfo:saved.textInfo,
       modifiedAt:saved.modifiedAt ?? d.modifiedAt,
     });
-    if (mounted) Editor.replaceValue(saved.text, {silent:true});
-    renderDoc({anchor, lineMap:null});
-    if (typeof P5 !== 'undefined') P5.onDocSaved();
+    if (active) {
+      if (mounted) Editor.replaceValue(saved.text, {silent:true});
+      renderDoc({anchor, lineMap:null});
+      if (typeof P5 !== 'undefined') P5.onDocSaved();
+    } else {
+      d.editorState = null;
+      Tabs.render();
+    }
     return true;
   }
 
   function restoreTimeline(d, text) {
     return exclusive(async () => {
       if (d !== state.doc || state.writing || d.textInfo.readOnly) return false;
-      if (d.taskToggle) await d.taskToggle;
+      if (d.readEdit) await d.readEdit;
       if (d.saving) await d.saving;
       if (dirty(d) && await ask('변경 기록을 편집본에 적용할까요?', '현재 편집 내용을 바꿉니다.',
         [['restore','이 시점으로 되돌리기'],['','취소']]) !== 'restore') return false;
@@ -991,7 +996,7 @@ const Editing = (() => {
       await exclusive(async () => {
         if (state.doc !== d || d.textInfo?.readOnly || state.missing) return;
         closeInline(false);
-        if (d.taskToggle) await d.taskToggle;
+        if (d.readEdit) await d.readEdit;
         await Editor.load();
         if (state.doc !== d || d.textInfo?.readOnly || state.missing) return;
         if (!mounted) { Editor.setValue(d.text, d.editorState); mounted = true; }
@@ -1252,5 +1257,5 @@ const Editing = (() => {
       }
     };
   }
-  return {init,adopt,refresh,toggle,changeMode,showSourceView,setSplitRequested,isSplitRequested:()=>splitRequested,resetSplitWidth:()=>setSplitWidth(defaultSplitWidth,true),save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyTask,restoreTimeline,revealSource,pasteAtCursor,value,ask,ensurePreview,closeInline,editProperty,updateModeButtons,syncAvailability,viewAnchor,isEditing:()=>visible || !!inline,isInlineEditEnabled:()=>inlineEditEnabled,setInlineEditEnabled,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>setSync(!sync,true),setSync,isSync:()=>sync};
+  return {init,adopt,refresh,toggle,changeMode,showSourceView,setSplitRequested,isSplitRequested:()=>splitRequested,resetSplitWidth:()=>setSplitWidth(defaultSplitWidth,true),save,saveAs,findInDocument:()=>findInDocument(),closeFind,refreshFind,external,exclusive,dirty,resolve,renderSaveError,reloadFromDisk,applySaved,applyReadEdit,restoreTimeline,revealSource,pasteAtCursor,value,ask,ensurePreview,closeInline,editProperty,updateModeButtons,syncAvailability,viewAnchor,isEditing:()=>visible || !!inline,isInlineEditEnabled:()=>inlineEditEnabled,setInlineEditEnabled,claimPreviewScroll:()=>{scrollOwner='preview';},toggleSync:()=>setSync(!sync,true),setSync,isSync:()=>sync};
 })();

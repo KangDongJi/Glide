@@ -419,6 +419,7 @@ button:where(.icon-btn):hover:not(:disabled){color:var(--ui-foreground)}
 .blk-btn.icon-sm{width:24px;padding:0}
 .blk-btn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:var(--icon-stroke);stroke-linecap:round;stroke-linejoin:round}
 .blk-btn:hover:not(:disabled){border-color:var(--accent-line);background:var(--accent-soft);color:var(--doc-text)}
+.blk-lang-edit:disabled{background:transparent;border-color:transparent;color:var(--doc-text-muted)}
 .blk-btn[aria-pressed="true"]{border-color:var(--accent-line);color:var(--accent);background:var(--accent-soft)}
 
 /* 코드 블록 (SPEC §4.5) */
@@ -717,9 +718,9 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 #timelineTitle{margin:0;font-size:var(--fs-xl)}
 .p4-modal::backdrop{background:var(--backdrop);backdrop-filter:blur(2px)}
 .p4-modal[open]{display:flex;flex-direction:column}
-:is(#createDocDialog,#formatLinkDialog){width:min(380px,calc(100vw - 32px));overflow:auto}
-:is(#createDocDialog,#formatLinkDialog):focus{outline:none}
-:is(#createDocDialog,#formatLinkDialog)::backdrop{backdrop-filter:none}
+:is(#createDocDialog,#formatLinkDialog,#codeLanguageDialog){width:min(380px,calc(100vw - 32px));overflow:auto}
+:is(#createDocDialog,#formatLinkDialog,#codeLanguageDialog):focus{outline:none}
+:is(#createDocDialog,#formatLinkDialog,#codeLanguageDialog)::backdrop{backdrop-filter:none}
 .create-doc-form{display:grid;gap:16px;padding:20px}
 .create-doc-form h2{margin:0;font-size:var(--fs-xl);line-height:1.4}
 .create-doc-header{display:grid;gap:7px;min-width:0}
@@ -729,8 +730,8 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .create-doc-location bdi{min-width:0;overflow-wrap:anywhere;color:var(--doc-text-secondary)}
 .create-doc-field{display:grid;gap:6px;min-width:0}
 .create-doc-field label{font-size:var(--fs-md);font-weight:600;color:var(--doc-text-secondary)}
-:is(#createDocName,#formatLinkUrl){width:100%;min-width:0;height:36px;padding:0 10px;border:1px solid var(--doc-border-strong);border-radius:6px;background:var(--doc-bg);color:var(--doc-text);font:inherit}
-:is(#createDocName,#formatLinkUrl):focus{border-color:var(--accent);outline:none}
+:is(#createDocName,#formatLinkUrl,#codeLanguageSelect){width:100%;min-width:0;height:36px;padding:0 10px;border:1px solid var(--doc-border-strong);border-radius:6px;background:var(--doc-bg);color:var(--doc-text);font:inherit}
+:is(#createDocName,#formatLinkUrl,#codeLanguageSelect):focus{border-color:var(--accent);outline:none}
 .create-doc-hint,.create-doc-error{margin:0;font-size:var(--fs-sm);overflow-wrap:anywhere}
 .create-doc-hint{color:var(--doc-text-muted)}
 .create-doc-error{color:var(--caution)}
@@ -738,7 +739,7 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .create-doc-actions{display:flex;justify-content:flex-end;gap:8px}
 .create-doc-actions .pill{min-width:64px;min-height:32px}
 #createDocSubmit{min-width:86px}
-@media(forced-colors:active){:is(#createDocName,#formatLinkUrl):focus{outline:2px solid Highlight;outline-offset:1px}}
+@media(forced-colors:active){:is(#createDocName,#formatLinkUrl,#codeLanguageSelect):focus{outline:2px solid Highlight;outline-offset:1px}}
 .p4-modal-list{flex:1;overflow-y:auto;padding:6px}
 .modal-empty{padding:18px 12px;text-align:center;font-size:var(--fs-md)}
 .qo-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:7px 10px;border-radius:6px;text-align:left;color:var(--doc-text)}
