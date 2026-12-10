@@ -113,23 +113,26 @@ const LivePreview = (() => {
       }
     }
     class Table extends WidgetType {
-      constructor(model) { super(); this.model = model; }
-      eq(other) { return other.model.from === this.model.from && other.model.source === this.model.source; }
+      constructor(model, widthKey) { super(); this.model = model; this.widthKey = widthKey; }
+      eq(other) {
+        return other.model.from === this.model.from && other.model.source === this.model.source &&
+          other.widthKey === this.widthKey;
+      }
       toDOM(view) {
-        const editor = new TableEditor(view, this.model);
+        const editor = new TableEditor(view, this.model, this.widthKey);
         tableEditors.set(editor.dom, editor);
         return editor.dom;
       }
       updateDOM(dom) {
         const editor = tableEditors.get(dom);
         if (editor.model.from !== this.model.from && editor.model.source !== this.model.source) return false;
-        editor.render(this.model);
+        editor.render(this.model, this.widthKey);
         return true;
       }
     }
 
     class TableEditor {
-      constructor(view, model) {
+      constructor(view, model, widthKey) {
         this.view = view;
         this.row = this.col = 0;
         this.dom = document.createElement('div');
@@ -159,12 +162,14 @@ const LivePreview = (() => {
         button('열 추가', 'addColumn');
         this.deleteColumn = button('열 삭제', 'deleteColumn');
         frame.append(tools, scroller);
+        this.setWidthKey = TableWidth.mount(frame, state.doc?.viewKey, () => view.requestMeasure());
         this.dom.append(frame);
         this.dom.addEventListener('keydown', e => this.keydown(e));
-        this.render(model);
+        this.render(model, widthKey);
       }
 
-      render(model) {
+      render(model, widthKey) {
+        this.setWidthKey(widthKey);
         const old = this.model;
         const rebuild = !old || old.rows.length !== model.rows.length || old.cols !== model.cols;
         this.model = model;
@@ -593,6 +598,7 @@ const LivePreview = (() => {
       const {doc, selection} = state;
       const ranges = [];
       const listLines = new Map();
+      const tableHeaders = blocks ? new Map() : null;
       const add = blocks ? () => {} : r => ranges.push(r);
       const addBlock = blocks ? r => ranges.push(r) : () => {};
       // 편집기에 포커스가 없으면(문서를 막 연 직후 등) 커서 위치의 기호도 숨겨 읽기 화면처럼 보인다.
@@ -831,7 +837,8 @@ const LivePreview = (() => {
               if (!tableModels.has(from)) tableModels.set(from, tableModel(doc, node.node));
               const model = tableModels.get(from);
               if (model) {
-                const range = Decoration.replace({widget:new Table(model), block:true}).range(from, to);
+                const key = TableWidth.key(model.rows[0].line.text, tableHeaders);
+                const range = Decoration.replace({widget:new Table(model, key), block:true}).range(from, to);
                 addBlock(range);
                 tables.push(range);
               }

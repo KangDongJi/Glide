@@ -205,7 +205,7 @@
     docVersion = 0;
     const parts = current.split('/');
     disk = {
-      docId, rootGen:workspace.rootGen, replacedDocId,
+      docId, viewKey: JSON.stringify([activeFolderId, current]), rootGen:workspace.rootGen, replacedDocId,
       name: parts[parts.length - 1], rel: current, dirRel: parts.slice(0, -1).join('/'),
       grant: 'preview', html: s.html, frontmatter: s.frontmatter, diskHash: 'h' + docId,
       text: s.text, textInfo: { ...s.textInfo }, lineCount: s.lineCount, modifiedAt: s.modifiedAt,

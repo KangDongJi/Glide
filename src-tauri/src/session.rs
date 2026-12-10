@@ -246,7 +246,7 @@ fn save_disk(dir: &Path, data: &SessionDisk) -> Result<(), CmdError> {
     Ok(())
 }
 
-fn id_for_path(path: &Path) -> String {
+pub(crate) fn id_for_path(path: &Path) -> String {
     blake3::hash(path.to_string_lossy().as_bytes()).to_hex()[..16].to_string()
 }
 

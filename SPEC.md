@@ -198,7 +198,7 @@ Glide/
 - **문서 열기**(`open_doc`, `open_in_root`, `open_link`): JS가 열기·탭 전환을 직렬화하고 `openSeq`로 늦은 응답을 판별한다. 응답의 `docId`를 새 탭에 넣거나 기존 탭을 선택한다. 세션 복원과 새 문서 자동 열기는 배경 탭으로 열 수 있다. 배경 열기의 HTML과 frontmatter는 null이며 첫 활성화 때 렌더링한다.
 - **기존 문서 갱신**(`render_preview`, `save_doc`, `resolve_conflict`, `paste_image`, `doc://*` 이벤트): `docId`가 들어가며, JS는 열린 탭의 `docId`로 응답과 이벤트를 보낸다. 닫힌 탭의 응답은 버린다. 편집 미리보기·저장은 JS 편집 순번 `rev`, 디스크 상태 갱신은 Rust 단조 순번 `version`으로 늦은 응답을 걸러낸다(§2.7).
 - **취소 가능한 검색 작업**(`search_workspace`, `cancel_search`): JS가 `reqId`를 부여하며, 새 요청이 시작되거나 취소되면 이전 `reqId`의 결과는 버린다.
-- `DocLoaded` = `{docId, rootGen, replacedDocId?, name, rel, dirRel, grant, html, frontmatter, diskHash, text, textInfo, lineCount, modifiedAt?}`. `Opened`는 `DocLoaded` 또는 `{docId, alreadyOpen: true}`다. 전체 경로는 UI에 주지 않는다.
+- `DocLoaded` = `{docId, viewKey, rootGen, replacedDocId?, name, rel, dirRel, grant, html, frontmatter, diskHash, text, textInfo, lineCount, modifiedAt?}`. `Opened`는 `DocLoaded` 또는 `{docId, alreadyOpen: true}`다. 전체 경로는 UI에 주지 않는다. `viewKey`는 같은 파일의 표시 설정을 복원하는 경로 기반 불투명 ID다.
 - `RecoveryItem` = `{id, name, date}`. 복구 목록과 오류 응답에는 전체 파일 경로를 넣지 않는다.
 - `dialog`·`opener` 플러그인은 JS에서 직접 부르지 않고 **Rust 명령 내부에서만** 호출한다.
 - 오류는 `{ code, message }` 형식이다. `code`: `ConflictDisk`, `EncodingUnrepresentable`, `MixedEol`, `ReadOnly`, `Superseded`, `PathDenied`, `NotFound`, `TooLarge`, `AlreadyExists`, `Cancelled`, `ClipboardUnavailable`, `InvalidInput`, `InvalidChoice`, `InvalidDialect`, `NoTables`, `ReplacePartial`, `RootSwitchRequired`, `TabLimit`, `TaskMismatch`, `TaskUnavailable`, `EditorOpenFailed`, `MenuError`, `IoError`.
@@ -509,7 +509,10 @@ DocSession (Rust, Inner.docs[docId]의 값) {
 
 ### 4.6 표
 - 가로 스크롤 컨테이너(`.table-scroll`)에 넣고, 호버·포커스 시 표 테두리 바깥 위쪽 우측에 슬림 플로팅 바로 "TSV 복사"와 "Markdown 복사"를 제공해 표 헤더를 가리지 않는다.
-- 화면의 표는 내용에 맞춰 너비를 잡고, 각 셀의 내용 영역에 최소 4.5em을 확보한다. 전체 열이 화면에 들어가지 않으면 표 컨테이너 안에서 가로로 스크롤한다.
+- 화면의 표는 내용에 맞춰 너비를 잡고, 각 셀의 내용 영역을 4.5em 이상으로 유지한다. 긴 내용은 셀 안에서 줄바꿈하고, 좁은 본문이나 표에서는 기본 열 너비를 유지한 채 표 안에서 가로로 스크롤한다.
+- 읽기·분할 미리보기·라이브 프리뷰에서 표 오른쪽 손잡이를 끌어 표 전체의 표시 너비를 조절한다. 손잡이에 포커스를 둔 채 좌우 방향키로 너비를 바꾸고, 더블클릭이나 Home으로 자동 너비를 복원한다. 표시 너비는 본문을 넘지 않으며, 창을 다시 넓히면 기억한 너비로 돌아온다.
+- 너비는 문서와 머리글별로 현재 기기에 저장한다. 머리글이 같은 표는 문서 안의 순서로 구분한다. 인쇄와 HTML 내보내기는 자동 너비를 사용한다.
+- 디자인 프로토타입(`/preview`)의 읽기·분할 화면과 앱 미리보기(`/app-preview`)에서도 같은 손잡이와 가로 스크롤을 사용한다. 미리보기의 너비는 각 화면에서 브라우저에 저장한다.
 - 설명과 긴 URL이 있는 셀의 최대 너비는 300px로 두고, 인라인 코드는 셀에 들어갈 때 한 줄을 유지한다. 셀보다 긴 코드는 셀 안에서 줄바꿈한다. 라이브 프리뷰의 편집 표도 같은 규칙을 적용한다.
 
 ### 4.7 ERD 뷰어

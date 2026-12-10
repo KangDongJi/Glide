@@ -412,8 +412,12 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .article blockquote[data-callout="warning"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l9.5 17h-19z'/%3E%3Cpath d='M12 10v4M12 17v.01'/%3E%3C/svg%3E"); }
 .article blockquote[data-callout="caution"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 3h8l5 5v8l-5 5H8l-5-5V8z'/%3E%3Cpath d='M12 8v5M12 16v.01'/%3E%3C/svg%3E"); }
 .article blockquote:is([data-callout="warning"], [data-callout="caution"]) > p:first-child > strong { color: var(--caution-ink); }
-.table-wrap { position: relative; width: fit-content; max-width: 100%; margin: 1.8em 0 1.2em; }
+.table-wrap { position: relative; width: var(--table-width, fit-content); max-width: 100%; margin: 1.8em 0 1.2em; }
 .table-scroll { overflow-x: auto; border: 1px solid var(--hairline); border-radius: 8px; }
+.table-width-handle { position: absolute; inset-inline-end: 0; inset-block-start: 5px; inline-size: 10px; block-size: 28px; z-index: 1; cursor: col-resize; touch-action: none; }
+.table-width-handle::before { content: ""; position: absolute; inset-block: 5px; inset-inline-end: 2px; inline-size: 2px; border-radius: 2px; background: var(--line); }
+.table-width-handle:is(:hover, :focus-visible)::before { background: var(--accent); }
+.table-width-handle:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .table-bar {
   position: absolute;
   bottom: calc(100% + 4px);
@@ -452,6 +456,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .table-btn + .table-btn { position: relative; }
 .table-btn + .table-btn::before { content: ""; position: absolute; left: -1px; top: 5px; bottom: 5px; width: 1px; background: var(--hairline); }
 .article table { border-collapse: collapse; font-size: 14px; line-height: 1.6; font-variant-numeric: tabular-nums; }
+.article .table-wrap table { width: max-content; min-width: 100%; }
 .article th, .article td { box-sizing: content-box; min-width: 4.5em; max-width: 300px; border-bottom: 1px solid var(--hairline); text-align: left; padding: 9px 12px; vertical-align: top; word-break: keep-all; overflow-wrap: anywhere; }
 .article table code { display: inline-block; max-width: 100%; white-space: pre-wrap; overflow-wrap: break-word; }
 .article tbody tr:hover > td { background: color-mix(in srgb, var(--ui-foreground) 3%, transparent); }
@@ -711,7 +716,12 @@ details[open] summary .chev { transform: rotate(180deg); }
 .update-preview-progress progress::-webkit-progress-value { background: var(--accent); }
 .update-preview-progress progress::-moz-progress-bar { background: var(--accent); }
 .update-preview-progress span { flex: none; min-width: 3ch; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; text-align: end; }
-@media print { .update-preview { display: none !important; } }
+@media print {
+  .update-preview, .table-width-handle { display: none !important; }
+  .table-wrap { width: fit-content; }
+  .article .table-wrap table { width: auto; min-width: 0; }
+  .article .table-wrap :is(th, td) { min-width: 0; }
+}
 .settings-categories { overflow: auto; padding: 12px 8px; background: var(--nav); }
 .settings-categories .button { display: flex; align-items: center; justify-content: flex-start; width: 100%; min-height: 34px; padding: 2px 9px 0; font-size: 13px; line-height: 1; text-align: left; }
 .settings-categories .button + .button { margin-block-start: 2px; }
@@ -1318,6 +1328,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   </form>
 </dialog>
 <script src="../ui/find-pattern.js"></script>
+<script src="../ui/table-width.js" data-storage-key="mdv.preview.tableWidths"></script>
 <script src="../ui/structured-edit.js"></script>
 <script src="../ui/vendor/highlight/highlight.min.js"></script>
 <script>
@@ -1769,7 +1780,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     return lines.join('\n');
   }
 
-  function renderTable(lines) {
+  function renderTable(lines, viewKey, widthKey) {
     const wrapper = element('div', undefined, 'table-wrap');
     const bar = element('div', undefined, 'table-bar');
     const scroller = element('div', undefined, 'table-scroll');
@@ -1793,6 +1804,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     bar.append(btnTsv, btnMd);
     scroller.append(table);
     wrapper.append(bar, scroller);
+    TableWidth.mount(wrapper, viewKey, scheduleNavigation)(widthKey);
     return wrapper;
   }
 
@@ -1926,6 +1938,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 
   function renderBlocks(lines, lineOffset) {
     const elements = [];
+    const viewKey = JSON.stringify([state.folder, state.file]);
+    const tableHeaders = new Map();
     const openingFence = /^( {0,3})(\x60{3,}|~{3,})/;
     const isBlock = (line) => /^#{1,6}\s|^>\s?|^\s*\||^\s*(?:-|\d+\.)\s/.test(line) || openingFence.test(line);
     let at = 0;
@@ -1962,7 +1976,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       } else if (line.trimStart().startsWith('|') && /^\s*\|[\s:|-]+\|\s*$/.test(lines[at] || '')) {
         const rows = [line];
         while (at < lines.length && lines[at].trimStart().startsWith('|')) rows.push(lines[at++]);
-        elements.push(renderTable(rows));
+        elements.push(renderTable(rows, viewKey, TableWidth.key(line, tableHeaders)));
       } else if (line.startsWith('>')) {
         const quote = element('blockquote');
         const rows = [line.slice(1).trim()];

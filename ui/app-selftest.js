@@ -1214,7 +1214,23 @@ const SelfTest = (() => {
     const tableRight = tbl?.closest('.table-scroll').getBoundingClientRect().right;
     const wideTable = body.querySelectorAll('.table-wrap table')[1];
     let tableLayout = null;
-    if (wideTable) {
+    let tableResize = null;
+    if (tbl && wideTable) {
+      const first = tbl.closest('.table-wrap');
+      const second = wideTable.closest('.table-wrap');
+      const width = (wrap) => Math.round(wrap.getBoundingClientRect().width);
+      const press = (wrap, key) => wrap.querySelector('.table-width-handle')?.dispatchEvent(
+        new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true}),
+      );
+      const initial = [width(first), width(second)];
+      press(first, 'ArrowRight');
+      const firstResize = [width(first), width(second)];
+      press(second, 'ArrowLeft');
+      const secondResize = [width(first), width(second)];
+      press(first, 'Home');
+      press(second, 'Home');
+      tableResize = {initial, firstResize, secondResize, reset:[width(first), width(second)], dirty:Editing.dirty(state.doc)};
+
       const scroll = wideTable.closest('.table-scroll');
       const row = wideTable.tBodies[0].rows[0];
       const textLines = (cell) => {
@@ -1294,7 +1310,7 @@ const SelfTest = (() => {
           cacheAfterBack,
         },
         table: {
-          hasWrap: !!tbl, tsv: tableTsv, md: tableMd, layout: tableLayout,
+          hasWrap: !!tbl, tsv: tableTsv, md: tableMd, layout: tableLayout, resize: tableResize,
           toolbarAligned: Math.abs(copyBarRight - tableRight) <= 1,
         },
         section: { md: secMd, anchorId: h2?.id || '', foldedCount: secHiddenCount },

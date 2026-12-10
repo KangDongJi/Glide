@@ -28,6 +28,8 @@ pub struct ReadyInfo {
 #[serde(rename_all = "camelCase")]
 pub struct DocLoaded {
     doc_id: u64,
+    /// 문서를 다시 열 때 표시 설정을 복원하는 불투명 ID
+    view_key: String,
     root_gen: u64,
     replaced_doc_id: Option<u64>,
     /// 표시용 파일 이름
@@ -363,6 +365,7 @@ async fn load_with_root(
         if background { inner.active_doc = previous_active; }
         let loaded = DocLoaded {
             doc_id,
+            view_key: crate::session::id_for_path(&path),
             root_gen: inner.root_gen,
             replaced_doc_id,
             name,

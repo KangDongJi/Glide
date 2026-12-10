@@ -230,6 +230,17 @@ def main():
             and layout.get("reachedEnd") is True,
             str(layout),
         )
+        resize = tbl.get("resize") or {}
+        initial = resize.get("initial", [0, 0])
+        first = resize.get("firstResize", [0, 0])
+        second = resize.get("secondResize", [0, 0])
+        runner.check(
+            "⑤-c 표별 키보드 너비 조절 및 자동 너비 복원 (§4.6)",
+            first[0] > initial[0] and first[1] == initial[1]
+            and second[0] == first[0] and second[1] < initial[1]
+            and resize.get("reset") == initial and resize.get("dirty") is False,
+            str(resize),
+        )
 
         sec = r.get("section") or {}
         runner.check(

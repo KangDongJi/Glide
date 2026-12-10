@@ -350,7 +350,7 @@ const Enhance = (() => {
     else if (typeof Vendor !== 'undefined') Vendor.katex().then(applyAll).catch(() => {});
   }
 
-  /* ---------- 3. 표 복사 (SPEC §4.6) ---------- */
+  /* ---------- 3. 표 복사와 표시 너비 (SPEC §4.6) ---------- */
   function tableToTsv(table) {
     const rows = [];
     for (const tr of table.querySelectorAll('tr')) {
@@ -384,8 +384,12 @@ const Enhance = (() => {
     return lines.join('\n');
   }
 
-  function enhanceTables(root) {
-    for (const table of [...root.querySelectorAll('table')]) {
+  function enhanceTables(root, doc) {
+    const tables = root.querySelectorAll('table');
+    if (!tables.length) return;
+    const lines = (doc?.previewText ?? doc?.text ?? '').split('\n');
+    const occurrences = new Map();
+    for (const table of tables) {
       if (table.closest('.table-wrap')) continue;
       const wrap = document.createElement('div');
       wrap.className = 'table-wrap';
@@ -402,6 +406,9 @@ const Enhance = (() => {
       table.replaceWith(wrap);
       scroll.appendChild(table);
       wrap.append(bar, scroll);
+      const line = Number.parseInt(table.dataset.sourcepos, 10);
+      const key = TableWidth.key(lines[line - 1], occurrences);
+      TableWidth.mount(wrap, doc?.viewKey, scheduleRightRefresh)(key);
     }
   }
 
@@ -1322,7 +1329,7 @@ const Enhance = (() => {
 
     const hljsPromise = enhanceCodeBlocks(root, opts.doc);
     const mathPromise = enhanceMath(root, { isWriting, lastBlock });
-    enhanceTables(root);
+    enhanceTables(root, opts.doc);
     enhanceSections(root, opts.doc);
 
     if (opts.changedRanges) applyChangedRanges(root, opts.changedRanges);

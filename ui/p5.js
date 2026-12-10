@@ -459,10 +459,11 @@ const P5 = (() => {
     // 대화형 UI·편집/하이라이트 전용 요소와 속성 제거
     bodyClone
       .querySelectorAll(
-        '.sec-tools, .blk-actions, .table-bar, .git-marker, .code-more, .erd-side, .erd-dialect, .anchor, button, script, iframe, object, embed',
+        '.sec-tools, .blk-actions, .table-bar, .table-width-handle, .git-marker, .code-more, .erd-side, .erd-dialect, .anchor, button, script, iframe, object, embed',
       )
       .forEach((n) => n.remove());
 
+    bodyClone.querySelectorAll('.table-wrap').forEach((n) => n.style.removeProperty('--table-width'));
     bodyClone.querySelectorAll('.is-folded').forEach((n) => n.classList.remove('is-folded'));
     bodyClone.querySelectorAll('.sec-hidden').forEach((n) => n.classList.remove('sec-hidden'));
     bodyClone
