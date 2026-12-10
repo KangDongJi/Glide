@@ -517,6 +517,7 @@ const P4 = (() => {
     $('#wsSearchCancel').hidden = true;
     const count = resultPaths.size;
     $('#wsSearchStatus').textContent = done.cancelled ? `취소됨 (${count}개)` :
+      done.indexLimited ? `${count}개 (색인 한도로 일부 문서만 검색)` :
       done.truncated ? `${count}개 (일부만 표시)` :
         count ? `${count}개` : '일치하는 결과가 없습니다';
   }

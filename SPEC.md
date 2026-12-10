@@ -241,12 +241,12 @@ md-viewer/
 | `copy_tree_item` | P07 | 트리 파일 복사·절대 경로 복사 | `rel`, `rootGen`, `asFile` | `()` | 현재 루트의 기존 항목만 검증하고, Markdown 파일 목록 또는 파일·폴더의 절대 경로를 OS 클립보드에 기록 |
 | `allow_remote_images` | P04 | 원격 이미지 배너 | `docId` | `{base}` | 해당 문서 세션만 원격 이미지 허용. `base` = `<mdlocal>/r-<grant>/<docId>/` (§2.4) |
 | `create_doc` | P07/P11 | 트리 새 문서 | `dirRel`, `name`, `replaceDocId?` | `Opened` | 현재 루트 안 배타 생성(`create_new`) 후 열기 |
-| `search_workspace` / `cancel_search` | P07 | 전체 검색 | `reqId`, `query` / `reqId` | `()` | 경량 역색인 + 스트리밍(`search://result`, `search://done`), 취소·교체 가능 |
+| `search_workspace` / `cancel_search` | P07 | 전체 검색 | `reqId`, `query` / `reqId` | `()` | 경량 역색인 + 스트리밍(`search://result`, `search://done`), 취소·교체 가능. 완료 이벤트의 `indexLimited`로 색인 한도 안내 |
 | `session_load` / `session_save` / `session_open_recent` | P07 | 시작·종료·상태 변경·최근 열기 | — / `{patch: SessionPatch}` / `id` (`"last"` 포함) | `SessionView` / `()` / `OpenRequest` | 최근 파일·폴더, 창·패널·스크롤 앵커·테마·외부 편집기·루트별 탭(전체 경로는 Rust만 보관) |
 | `session_remove_recent_folder` | P07 | 최근 작업 폴더 메뉴 | `id` (불투명 폴더 ID) | `()` | 활성 폴더는 제외하고 최근 폴더 기록만 삭제. 이미 없는 항목은 성공 처리 (§8.2) |
-| `get_backlinks` | P08 | 링크 패널·문서 열기 | `rel` | `BacklinksResult{rel, items, indexedDocs}` | 현재 문서를 가리키는 출처 문서·줄·앵커 목록(역색인 확장) |
-| `check_broken_links` / `cancel_link_check` | P08 | 링크 패널 깨진 링크 검사 | `reqId` | `BrokenLinksResult{reqId, cancelled, totalDocs, items}` / `()` | 존재하지 않는 파일·앵커(`#h-…`)·루트 밖 링크 검사, 취소 가능 |
-| `git_doc_diff` | P08 | 문서 열기·저장·외부 변경 | `docId` | `GitDiffResult{available, status, added, modified, deleted}` | 작업 트리 vs `HEAD`(시스템 `git` 고정 인자·셸 금지·타임아웃 3초·출력 2MB 제한, 비저장소 조용히 숨김) |
+| `get_backlinks` | P08 | 링크 패널·문서 열기 | `rel` | `BacklinksResult{rel, items, indexedDocs, indexLimited}` | 현재 문서를 가리키는 출처 문서·줄·앵커 목록(역색인 확장) |
+| `check_broken_links` / `cancel_link_check` | P08 | 링크 패널 깨진 링크 검사 | `reqId` | `BrokenLinksResult{reqId, cancelled, totalDocs, items, indexLimited}` / `()` | 존재하지 않는 파일·앵커(`#h-…`)·루트 밖 링크 검사, 취소 가능 |
+| `git_doc_diff` | P08 | 문서 열기·저장·외부 변경 | `docId` | `GitDiffResult{available, status, added, modified, deleted}` | Git에서 로컬 객체·경로만 조회하고, `HEAD` 원본과 작업 트리 문서를 Rust에서 비교한다(§5.5). |
 | `prepare_export_html` | P08 | 단일 HTML 내보내기 | `docId`, `title`, `bodyHtml`, `hasMath` | `PreparedHtml{html, embeddedImages, skippedImages}` | 스크립트·`mdlocal`·grant·절대 경로 제거, 로컬 이미지 data URI·KaTeX CSS/woff2 폰트 내장(라이트 기본) |
 | `debug_report` / `debug_unpermitted` | P01 | 디버그 자체 보고서·권한 거부 시험 | `report` / — | `()` / `&str` | `debug_report`는 릴리스에서 무시. `debug_unpermitted`는 capability에서 의도적 제외 |
 
@@ -459,7 +459,7 @@ DocSession (Rust, Inner.docs[docId]의 값) {
 - 프로토타입 검색 결과는 파일명과 발췌에 일치한 구절을 강조한다. 발췌는 읽을 수 있는 문구를 우선 사용하고, 링크 주소가 일치한 경우 주소도 보여 준다.
 - 프로토타입 팝업은 현재 작업 폴더와 결과 수를 표시한다. 입력 전에는 최근 문서와 그 밖의 폴더 문서를 보여 준다. 입력하면 파일명, 본문, 상대 경로만 일치한 결과 순으로 표시한다. 결과를 선택하면 문서로 이동하고 팝업을 닫는다.
 - 검색 팝업은 화면 중앙 상단(`20vh`)에 모달로 표시하며, 결과에 파일 아이콘·이름·상위 경로와 본문 발췌를 표시한다. 검색 팝업은 팝업 바깥을 누르거나 Esc를 누르면 닫힌다. 바깥을 눌러 닫을 때는 누른 위치의 기본 동작을 허용한다.
-- 본문 검색은 Rust 역색인과 기존 트리 제외 규칙을 사용하며 결과를 스트리밍하고 취소할 수 있다. 본문이 2MB를 넘는 파일은 파일명으로 찾을 수 있다. 입력에 포커스를 유지하면서 ↑/↓로 고르고 Enter로 연다. 결과가 아직 없으면 Enter로 검색을 실행한다.
+- 본문 검색은 Rust 역색인과 기존 트리 제외 규칙을 사용하며 결과를 스트리밍하고 취소할 수 있다. 본문이 2MB를 넘거나 색인 한도로 제외된 파일은 파일명으로 찾을 수 있다. 색인 한도에 도달하면 전체 검색·백링크·깨진 링크 검사에 일부 문서만 반영됐다고 표시한다. 입력에 포커스를 유지하면서 ↑/↓로 고르고 Enter로 연다. 결과가 아직 없으면 Enter로 검색을 실행한다.
 
 ---
 
@@ -586,6 +586,7 @@ Unsupported { span, reason }   // 해석하지 못한 구문은 버리지 않고
 - 상태줄의 중립색 `외부 변경 N곳` 버튼으로 외부 변경선을 켜고 끈다. 이전/다음 변경점(`F7`/`Shift+F7`)으로 이동하면 버튼에 `외부 변경 현재/전체`를 표시한다.
 - 앱 메뉴의 보기에서 변경 기록을 열어 문서 세션의 외부 변경과 앱 저장을 비교한다 (§14.1).
 - Git 변경 표시는 별도 상태 바 토글로 켠다(기본 꺼짐). `HEAD` 대비 추가·수정·삭제를 본문 왼쪽 여백에 표시하고 색 범례와 이전·다음 이동을 제공한다(§10 P08 ③).
+- 저장소 설정이 지정한 필터·외부 diff를 실행하지 않도록 Git은 시스템 PATH의 실행 파일로 로컬 객체와 경로만 조회한다. 누락된 객체의 원격 가져오기를 막고, 작업 트리 원문은 Rust에서 읽어 뷰어와 같은 인코딩·개행 규칙으로 비교한다. Git 호출마다 3초·출력 2MB 상한을 적용하고, 비교할 파일이나 `HEAD` 원본이 2MB를 넘거나 바이너리면 생략한다.
 - 디자인 미리보기와 앱 미리보기는 `?demo=changed`에서 같은 문서의 외부 변경과 Git 변경을 시연한다. [브라우저 확인 절차](docs/VALIDATION.md#브라우저-미리보기)
 
 ---
@@ -875,6 +876,9 @@ MVP는 P01~P08이다. P09~P11의 수용 기준은 [§14.9](#149-완료-기준)�
 P04의 편집기 입력 지연은 시험 창이 전면에 있는 동안 10회 측정한다. 비활성 구간에 걸친 표본은 다시 측정한다.
 
 **검색 인덱스 소유**: P07 전체 검색에서 경량 역색인(단어 → 문서·줄)을 도입하고, P08의 백링크와 깨진 링크 검사가 이를 재사용한다. 인덱스는 메모리에 두고, 감시 이벤트로 증분 갱신하며 루트 전환 시 즉시 폐기한다. 같은 루트·세대·숨김 설정의 초기 구축을 공유하고 구축 중 받은 변경 경로를 게시 전에 반영한다. 증분 갱신은 디스크를 읽는 시점부터 색인에 반영할 때까지 서로 직렬화한다. 디스크를 읽는 동안 검색·백링크 조회에는 읽기 락을 허용하며, 그 사이 색인이 교체되면 이전 갱신 결과를 버린다.
+
+- 초기 구축과 모든 증분 갱신은 파일을 읽거나 하위 폴더를 순회하기 전에 정규 경로를 확인한다. 트리의 링크 비추적 정책을 검색 색인에도 적용한다.
+- 본문·경로·제목·링크·토큰의 추정 할당량 기준 색인 예산은 256MiB다. 구축과 증분 갱신에 같은 예산을 적용하고, 삭제·교체에서 제거된 항목의 용량을 반환한다. 증분 갱신의 임시 파싱 결과와 문서별 링크 확장에도 상한을 적용한다. 한도로 생략된 범위는 색인을 다시 구축하기 전까지 일부 결과로 안내한다.
 
 ---
 

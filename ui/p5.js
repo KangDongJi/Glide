@@ -20,6 +20,13 @@ const P5 = (() => {
     outsideRoot: '루트 밖',
   };
 
+  function showIndexLimit(list) {
+    const note = document.createElement('p');
+    note.className = 'muted p5-empty';
+    note.textContent = '색인 한도로 일부 문서만 반영했습니다';
+    list.appendChild(note);
+  }
+
   function utf8ToBase64(str) {
     const bytes = new TextEncoder().encode(str);
     let bin = '';
@@ -47,6 +54,7 @@ const P5 = (() => {
         rel: res?.rel || targetRel,
         items: Array.isArray(res?.items) ? res.items : [],
         indexedDocs: res?.indexedDocs || 0,
+        indexLimited: !!res?.indexLimited,
       };
       renderBacklinks();
     } catch {
@@ -71,10 +79,13 @@ const P5 = (() => {
       list.appendChild(p);
       return;
     }
+    if (backlinksState.indexLimited) showIndexLimit(list);
     if (!backlinksState.items.length) {
       const p = document.createElement('p');
       p.className = 'muted p5-empty';
-      p.textContent = '이 문서를 가리키는 문서가 없습니다';
+      p.textContent = backlinksState.indexLimited
+        ? '색인에서 이 문서를 가리키는 링크를 찾지 못했습니다'
+        : '이 문서를 가리키는 문서가 없습니다';
       list.appendChild(p);
       return;
     }
@@ -124,6 +135,7 @@ const P5 = (() => {
           checked: true,
           running: false,
           totalDocs: res?.totalDocs || 0,
+          indexLimited: !!res?.indexLimited,
           items: Array.isArray(res?.items) ? res.items : [],
         };
       }
@@ -170,10 +182,13 @@ const P5 = (() => {
       list.appendChild(p);
       return;
     }
+    if (brokenState.indexLimited) showIndexLimit(list);
     if (!brokenState.items.length) {
       const p = document.createElement('p');
       p.className = 'muted p5-empty';
-      p.textContent = `깨진 링크가 없습니다 (${brokenState.totalDocs}개 문서)`;
+      p.textContent = brokenState.indexLimited
+        ? `확인한 문서에서 깨진 링크를 찾지 못했습니다 (${brokenState.totalDocs}개 문서)`
+        : `깨진 링크가 없습니다 (${brokenState.totalDocs}개 문서)`;
       list.appendChild(p);
       return;
     }

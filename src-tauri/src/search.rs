@@ -11,12 +11,16 @@ use crate::paths::PathDenied;
 use crate::state::AppState;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
+use std::mem::size_of;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 pub const MAX_SEARCH_FILE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_INDEX_BYTES: usize = 256 * 1024 * 1024;
+const MAX_LINK_BYTES_PER_DOC: usize = 8 * 1024 * 1024;
 const MAX_TOTAL_HITS: usize = 500;
 const BATCH_SIZE: usize = 40;
 const MAX_SNIPPET_CHARS: usize = 160;
@@ -44,6 +48,7 @@ struct SearchDone {
     req_id: u64,
     total: usize,
     truncated: bool,
+    index_limited: bool,
     cancelled: bool,
 }
 
@@ -64,6 +69,7 @@ pub struct BacklinksResult {
     pub rel: String,
     pub items: Vec<BacklinkItem>,
     pub indexed_docs: usize,
+    pub index_limited: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -94,6 +100,7 @@ pub struct BrokenLinksResult {
     pub req_id: u64,
     pub cancelled: bool,
     pub total_docs: usize,
+    pub index_limited: bool,
     pub items: Vec<BrokenLinkItem>,
 }
 
@@ -116,6 +123,7 @@ struct DocEntry {
     text: String,
     headings: HashSet<String>,
     outgoing: Vec<DocLink>,
+    index_bytes: usize,
 }
 
 impl DocEntry {
@@ -153,6 +161,26 @@ struct ParsedDoc {
     tokens: Vec<u64>,
     headings: HashSet<String>,
     outgoing: Vec<DocLink>,
+    index_bytes: usize,
+    links_limited: bool,
+}
+
+#[derive(Default)]
+struct IndexBudget {
+    used: usize,
+    limited: bool,
+}
+
+impl IndexBudget {
+    fn admit(&mut self, bytes: usize) -> bool {
+        let next = self.used.saturating_add(bytes);
+        if next > MAX_INDEX_BYTES {
+            self.limited = true;
+            return false;
+        }
+        self.used = next;
+        true
+    }
 }
 
 #[derive(Default)]
@@ -162,6 +190,7 @@ pub struct SearchIndex {
     show_hidden: bool,
     index_generation: u64,
     next_id: u32,
+    budget: IndexBudget,
     docs: HashMap<u32, DocEntry>,
     rel_to_id: HashMap<String, u32>,
     /// 역색인: 2-gram(u64) → 오름차순 정렬된 doc_id 목록
@@ -200,6 +229,9 @@ impl SearchIndex {
     ) -> bool {
         self.clear();
 
+        if !index_path(root, root).is_some_and(|path| path.is_dir()) {
+            return false;
+        }
         let walker = crate::tree::walk_workspace(root, show_hidden);
 
         let mut files: Vec<(String, PathBuf)> = Vec::new();
@@ -213,6 +245,7 @@ impl SearchIndex {
             }
             count += 1;
             if count > crate::tree::MAX_ENTRIES {
+                self.budget.limited = true;
                 break;
             }
             let path = entry.path();
@@ -243,9 +276,8 @@ impl SearchIndex {
         self.docs.reserve(total);
         self.rel_to_id.reserve(total);
 
-        // 전체 문서를 한꺼번에 ParsedDoc 슬롯에 쌓지 않고 64개 청크 단위로 병렬 파싱 후 즉시 삽입해
-        // 구축 시 임시 토큰 버퍼로 인한 2배 메모리 피크를 막는다 (rel 오름차순 결정성 유지).
-        const CHUNK_SIZE: usize = 64;
+        // 작은 청크 단위로 병렬 파싱해 아직 색인되지 않은 문서의 상주 메모리도 제한한다.
+        const CHUNK_SIZE: usize = 16;
         for chunk in files.chunks(CHUNK_SIZE) {
             if is_cancelled() {
                 self.clear();
@@ -271,7 +303,7 @@ impl SearchIndex {
                             break;
                         }
                         let (ref rel, ref path) = chunk[i];
-                        if let Some(parsed) = read_and_parse_file(rel, path) {
+                        if let Some(parsed) = read_and_parse_file(root, rel, path) {
                             *slots_ref[i].lock().unwrap() = Some(parsed);
                         }
                     });
@@ -322,21 +354,8 @@ impl SearchIndex {
             return false;
         }
 
-        // 폴더 삭제·이름 변경으로 하위 문서가 사라진 경우 정리
-        if !path.exists() {
-            let mut changed = self.remove_rel(&rel);
-            let dir_prefix = format!("{rel}/");
-            let stale: Vec<String> = self
-                .rel_to_id
-                .keys()
-                .filter(|k| k.starts_with(&dir_prefix))
-                .cloned()
-                .collect();
-            for s in stale {
-                changed |= self.remove_rel(&s);
-            }
-            return changed;
-        }
+        let Some(path) = index_path(root, path) else { return self.remove_tree(&rel) };
+        let path = path.as_path();
 
         // 폴더가 새로 생겼거나 이름이 바뀌어 들어온 경우 그 폴더 하위만 증분 스캔 + 삭제된 파일 정리
         if path.is_dir() {
@@ -344,10 +363,11 @@ impl SearchIndex {
                 return false;
             }
             parents.insert(rel.clone());
-            let mut changed = false;
+            let mut changed = self.remove_tree(&rel);
             let walker = crate::tree::walk_workspace(path, show_hidden);
             for (scanned, entry) in walker.flatten().enumerate() {
                 if scanned >= crate::tree::MAX_ENTRIES {
+                    self.budget.limited = true;
                     break;
                 }
                 let ep = entry.path();
@@ -356,7 +376,7 @@ impl SearchIndex {
                     && !crate::tree::is_excluded_with_hidden(root, ep, show_hidden)
                 {
                     if let Ok(sub_rel) = rel_string(root, ep) {
-                        self.index_file_at(&sub_rel, ep);
+                        self.index_file_at(root, &sub_rel, ep);
                         changed = true;
                     }
                 }
@@ -370,7 +390,7 @@ impl SearchIndex {
         {
             return self.remove_rel(&rel);
         }
-        self.index_file_at(&rel, path);
+        self.index_file_at(root, &rel, path);
         // macOS FSEvents가 rename 시 이전 파일명 이벤트를 지연·생략할 수 있으므로
         // 기존 경로를 덮어쓴 경우에도 같은 부모 폴더의 사라진 항목을 정리한다.
         if from_watcher {
@@ -396,9 +416,22 @@ impl SearchIndex {
             .collect();
         let mut removed = false;
         for rel in candidates {
-            if !root.join(&rel).is_file() {
+            if crate::paths::session_file(root, &root.join(&rel)).is_err() {
                 removed |= self.remove_rel(&rel);
             }
+        }
+        removed
+    }
+
+    fn remove_tree(&mut self, rel: &str) -> bool {
+        let mut removed = self.remove_rel(rel);
+        let prefix = format!("{rel}/");
+        let descendants: Vec<_> = self.rel_to_id.keys()
+            .filter(|key| key.starts_with(&prefix))
+            .cloned()
+            .collect();
+        for descendant in descendants {
+            removed |= self.remove_rel(&descendant);
         }
         removed
     }
@@ -408,6 +441,7 @@ impl SearchIndex {
             return false;
         };
         if let Some(old) = self.docs.remove(&doc_id) {
+            self.budget.used -= old.index_bytes;
             // DocEntry에 중복 토큰 목록을 상주시키지 않고 삭제·갱신 시에만 원문에서 재추출한다.
             for tok in extract_tokens_u64(&old.text) {
                 if let Some(list) = self.postings.get_mut(&tok) {
@@ -416,6 +450,8 @@ impl SearchIndex {
                     }
                     if list.is_empty() {
                         self.postings.remove(&tok);
+                    } else {
+                        shrink_sparse(list);
                     }
                 }
             }
@@ -432,6 +468,8 @@ impl SearchIndex {
                     refs.retain(|r| r.source_id != doc_id);
                     if refs.is_empty() {
                         self.backlinks.remove(target);
+                    } else {
+                        shrink_sparse(refs);
                     }
                 }
             }
@@ -439,9 +477,9 @@ impl SearchIndex {
         true
     }
 
-    fn index_file_at(&mut self, rel: &str, path: &Path) {
+    fn index_file_at(&mut self, root: &Path, rel: &str, path: &Path) {
         self.remove_rel(rel);
-        if let Some(parsed) = read_and_parse_file(rel, path) {
+        if let Some(parsed) = read_and_parse_file(root, rel, path) {
             self.insert_parsed_sorted(parsed);
         }
     }
@@ -455,6 +493,14 @@ impl SearchIndex {
 
     /// 문서를 역색인·백링크 맵에 삽입한다 (`doc_id` 단조 증가 시 O(1) push).
     fn insert_parsed_sorted(&mut self, parsed: ParsedDoc) {
+        if self.docs.len() >= crate::tree::MAX_ENTRIES {
+            self.budget.limited = true;
+            return;
+        }
+        if !self.budget.admit(parsed.index_bytes) {
+            return;
+        }
+        self.budget.limited |= parsed.links_limited;
         let doc_id = self.next_id;
         self.next_id += 1;
         for &tok in &parsed.tokens {
@@ -474,6 +520,7 @@ impl SearchIndex {
                 text: parsed.text,
                 headings: parsed.headings,
                 outgoing: parsed.outgoing,
+                index_bytes: parsed.index_bytes,
             },
         );
     }
@@ -718,12 +765,15 @@ impl SearchIndex {
     }
 }
 
-fn read_and_parse_file(rel: &str, path: &Path) -> Option<ParsedDoc> {
-    let meta = std::fs::metadata(path).ok()?;
+fn read_and_parse_file(root: &Path, rel: &str, path: &Path) -> Option<ParsedDoc> {
+    let path = crate::paths::session_file(root, path).ok()?;
+    let file = std::fs::File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.len() > MAX_SEARCH_FILE_BYTES {
         return None;
     }
-    let bytes = std::fs::read(path).ok()?;
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(MAX_SEARCH_FILE_BYTES + 1).read_to_end(&mut bytes).ok()?;
     if bytes.len() as u64 > MAX_SEARCH_FILE_BYTES {
         return None;
     }
@@ -733,13 +783,42 @@ fn read_and_parse_file(rel: &str, path: &Path) -> Option<ParsedDoc> {
 
 fn parse_doc_entry(rel: &str, text: String) -> ParsedDoc {
     let tokens = extract_tokens_u64(&text);
-    let (headings, outgoing) = parse_headings_and_links(rel, &text);
+    let (headings, outgoing, links_limited) = parse_headings_and_links(rel, &text);
+    // 해시 버킷·문서 경로 사본, 각 토큰의 posting, 양방향 링크 사본을 포함한 추정 비용.
+    let index_bytes = 256 + rel.len() * 2 + text.capacity()
+        + tokens.capacity() * size_of::<u64>() + tokens.len() * 96
+        + headings.capacity() * 64 + headings.iter().map(String::capacity).sum::<usize>()
+        + outgoing.capacity() * size_of::<DocLink>()
+        + outgoing.iter().map(|link| link.index_bytes(rel)).sum::<usize>();
     ParsedDoc {
         rel: rel.to_string(),
         text,
         tokens,
         headings,
         outgoing,
+        index_bytes,
+        links_limited,
+    }
+}
+
+impl DocLink {
+    fn index_bytes(&self, source_rel: &str) -> usize {
+        let href = self.raw_href.capacity();
+        match &self.kind {
+            LinkKind::WorkspacePath { target_rel, anchor } => {
+                // 대상별 맵 키, 역링크 항목 및 문자열 사본까지 링크마다 여유 있게 계산한다.
+                64 + 4 * size_of::<BacklinkRef>() + source_rel.len() + href * 2 + target_rel.capacity() * 2
+                    + anchor.as_ref().map_or(0, |value| value.capacity() * 2)
+            }
+            LinkKind::SameDocAnchor { anchor } => source_rel.len() + href + anchor.capacity(),
+            LinkKind::OutsideRoot { anchor } => source_rel.len() + href + anchor.as_ref().map_or(0, String::capacity),
+        }
+    }
+}
+
+fn shrink_sparse<T>(items: &mut Vec<T>) {
+    if items.capacity() > items.len().saturating_mul(4).max(16) {
+        items.shrink_to(items.len().saturating_mul(2));
     }
 }
 
@@ -891,7 +970,7 @@ fn find_ascii_ci(haystack: &[u8], needle_lower: &[u8]) -> Option<usize> {
 /* ---------- 마크다운 헤딩 ID(comrak Anchorizer) 및 링크 추출 ---------- */
 
 /// 문서에서 헤딩 앵커(`h-…`), 각주(`fn-…`), Markdown 링크(인라인·참조형)를 단일 선형 패스로 추출한다.
-fn parse_headings_and_links(source_rel: &str, text: &str) -> (HashSet<String>, Vec<DocLink>) {
+fn parse_headings_and_links(source_rel: &str, text: &str) -> (HashSet<String>, Vec<DocLink>, bool) {
     let lines: Vec<&str> = text.lines().collect();
     let mut headings: HashSet<String> = HashSet::new();
     let mut anchorizer = comrak::Anchorizer::new();
@@ -990,20 +1069,36 @@ fn parse_headings_and_links(source_rel: &str, text: &str) -> (HashSet<String>, V
         }
     }
 
+    let mut links_limited = false;
+    let mut expanded_bytes: usize = raw_links.iter()
+        .map(|(_, dest)| size_of::<(u32, String)>() + dest.capacity())
+        .sum();
     for (line_no, label) in ref_uses {
         if let Some(dest) = ref_defs.get(&label) {
+            expanded_bytes += size_of::<(u32, String)>() + dest.len();
+            if expanded_bytes > MAX_LINK_BYTES_PER_DOC {
+                links_limited = true;
+                break;
+            }
             raw_links.push((line_no, dest.clone()));
         }
     }
     raw_links.sort_by_key(|(ln, _)| *ln);
 
-    let mut outgoing = Vec::with_capacity(raw_links.len());
+    let mut outgoing = Vec::new();
+    let mut link_bytes = 0;
     for (line, raw_href) in raw_links {
         if let Some(kind) = classify_link(source_rel, &raw_href) {
-            outgoing.push(DocLink { line, raw_href, kind });
+            let link = DocLink { line, raw_href, kind };
+            link_bytes += size_of::<DocLink>() + link.index_bytes(source_rel);
+            if link_bytes > MAX_LINK_BYTES_PER_DOC {
+                links_limited = true;
+                break;
+            }
+            outgoing.push(link);
         }
     }
-    (headings, outgoing)
+    (headings, outgoing, links_limited)
 }
 
 fn strip_up_to_3_spaces(s: &str) -> &str {
@@ -1512,6 +1607,11 @@ fn rel_string(root: &Path, path: &Path) -> Result<String, ()> {
     crate::paths::rel_slash(root, path).ok_or(())
 }
 
+fn index_path(root: &Path, path: &Path) -> Option<PathBuf> {
+    let resolved = path.canonicalize().ok()?;
+    (resolved == path && crate::paths::is_within(root, &resolved)).then_some(resolved)
+}
+
 struct BuildingIndex {
     root: PathBuf,
     generation: u64,
@@ -1585,13 +1685,19 @@ impl SearchState {
         unique.sort_unstable();
         unique.dedup();
         let mut prepared = Vec::with_capacity(unique.len());
+        let mut staging = IndexBudget::default();
         for path in unique {
             let Ok(rel) = rel_string(root, path) else { continue };
             if rel.is_empty() {
                 prepared.push(PreparedPathUpdate::PruneRoot);
-            } else if !path.exists() {
+                continue;
+            }
+            let Some(resolved) = index_path(root, path) else {
                 prepared.push(PreparedPathUpdate::RemoveTree { rel });
-            } else if path.is_dir() {
+                continue;
+            };
+            let path = resolved.as_path();
+            if path.is_dir() {
                 if crate::tree::is_excluded_with_hidden(root, path, show_hidden) {
                     continue;
                 }
@@ -1599,6 +1705,7 @@ impl SearchState {
                 let walker = crate::tree::walk_workspace(path, show_hidden);
                 for (scanned, entry) in walker.flatten().enumerate() {
                     if scanned >= crate::tree::MAX_ENTRIES {
+                        staging.limited = true;
                         break;
                     }
                     let ep = entry.path();
@@ -1607,7 +1714,9 @@ impl SearchState {
                         && !crate::tree::is_excluded_with_hidden(root, ep, show_hidden)
                     {
                         if let Ok(sub_rel) = rel_string(root, ep) {
-                            if let Some(parsed) = read_and_parse_file(&sub_rel, ep) {
+                            if let Some(parsed) = read_and_parse_file(root, &sub_rel, ep)
+                                .filter(|doc| staging.admit(doc.index_bytes))
+                            {
                                 docs.push(parsed);
                             }
                         }
@@ -1620,7 +1729,8 @@ impl SearchState {
             {
                 prepared.push(PreparedPathUpdate::RemoveFile { rel });
             } else {
-                let parsed = read_and_parse_file(&rel, path);
+                let parsed = read_and_parse_file(root, &rel, path)
+                    .filter(|doc| staging.admit(doc.index_bytes));
                 prepared.push(PreparedPathUpdate::UpsertFile { rel, parsed, from_watcher });
             }
         }
@@ -1660,7 +1770,7 @@ impl SearchState {
         };
         let missing_rels: Vec<String> = prune_candidates
             .into_iter()
-            .filter(|rel| !root.join(rel).is_file())
+            .filter(|rel| crate::paths::session_file(root, &root.join(rel)).is_err())
             .collect();
 
         // 3단계: 쓰기 락 안에서는 순수 메모리 갱신만 수행한다.
@@ -1668,29 +1778,20 @@ impl SearchState {
         if idx.index_generation != index_generation {
             return false;
         }
-        let mut changed = false;
+        let mut changed = staging.limited && !idx.budget.limited;
+        idx.budget.limited |= staging.limited;
         for item in prepared {
             match item {
                 PreparedPathUpdate::PruneRoot => {}
                 PreparedPathUpdate::RemoveTree { rel } => {
-                    changed |= idx.remove_rel(&rel);
-                    let dir_prefix = format!("{rel}/");
-                    let stale: Vec<String> = idx
-                        .rel_to_id
-                        .keys()
-                        .filter(|k| k.starts_with(&dir_prefix))
-                        .cloned()
-                        .collect();
-                    for s in stale {
-                        changed |= idx.remove_rel(&s);
-                    }
+                    changed |= idx.remove_tree(&rel);
                 }
                 PreparedPathUpdate::RemoveFile { rel } => {
                     changed |= idx.remove_rel(&rel);
                 }
-                PreparedPathUpdate::UpsertDir { docs, .. } => {
+                PreparedPathUpdate::UpsertDir { dir_rel, docs } => {
+                    changed |= idx.remove_tree(&dir_rel);
                     for parsed in docs {
-                        idx.remove_rel(&parsed.rel);
                         idx.insert_parsed_sorted(parsed);
                         changed = true;
                     }
@@ -1762,7 +1863,7 @@ pub async fn search_workspace(
             let _ = app.emit_to(
                 "main",
                 "search://done",
-                SearchDone { req_id, total: 0, truncated: false, cancelled: false },
+                SearchDone { req_id, total: 0, truncated: false, index_limited: false, cancelled: false },
             );
             return Ok(());
         };
@@ -1780,7 +1881,7 @@ pub async fn search_workspace(
             let _ = app2.emit_to(
                 "main",
                 "search://done",
-                SearchDone { req_id, total: 0, truncated: false, cancelled: true },
+                SearchDone { req_id, total: 0, truncated: false, index_limited: false, cancelled: true },
             );
             return;
         }
@@ -1788,14 +1889,15 @@ pub async fn search_workspace(
             let _ = app2.emit_to(
                 "main",
                 "search://done",
-                SearchDone { req_id, total: 0, truncated: false, cancelled: true },
+                SearchDone { req_id, total: 0, truncated: false, index_limited: false, cancelled: true },
             );
             return;
         }
 
-        let (hits, truncated, cancelled) = {
+        let (hits, truncated, cancelled, index_limited) = {
             let guard = index.read().unwrap();
-            guard.search(&query, MAX_TOTAL_HITS, is_cancelled)
+            let (hits, truncated, cancelled) = guard.search(&query, MAX_TOTAL_HITS, is_cancelled);
+            (hits, truncated, cancelled, guard.budget.limited)
         };
 
         let mut sent = 0usize;
@@ -1804,7 +1906,7 @@ pub async fn search_workspace(
                 let _ = app2.emit_to(
                     "main",
                     "search://done",
-                    SearchDone { req_id, total: sent, truncated: false, cancelled: true },
+                    SearchDone { req_id, total: sent, truncated: false, index_limited, cancelled: true },
                 );
                 return;
             }
@@ -1814,7 +1916,7 @@ pub async fn search_workspace(
         let _ = app2.emit_to(
             "main",
             "search://done",
-            SearchDone { req_id, total: sent, truncated, cancelled: cancelled || is_cancelled() },
+            SearchDone { req_id, total: sent, truncated, index_limited, cancelled: cancelled || is_cancelled() },
         );
     });
     Ok(())
@@ -1839,7 +1941,7 @@ pub async fn get_backlinks(
     let (root, root_gen, show_hidden) = {
         let inner = state.0.lock().unwrap();
         let Some(r) = inner.root.clone() else {
-            return Ok(BacklinksResult { rel, items: Vec::new(), indexed_docs: 0 });
+            return Ok(BacklinksResult { rel, items: Vec::new(), indexed_docs: 0, index_limited: false });
         };
         (r, inner.root_gen, inner.show_hidden)
     };
@@ -1848,12 +1950,13 @@ pub async fn get_backlinks(
     tauri::async_runtime::spawn_blocking(move || {
         let never_cancel = || false;
         if !ensure_index_built(&app2, &index, &root, root_gen, show_hidden, &never_cancel) {
-            return BacklinksResult { rel, items: Vec::new(), indexed_docs: 0 };
+            return BacklinksResult { rel, items: Vec::new(), indexed_docs: 0, index_limited: false };
         }
         let guard = index.read().unwrap();
         BacklinksResult {
             items: guard.backlinks_for(&rel),
             indexed_docs: guard.doc_count(),
+            index_limited: guard.budget.limited,
             rel,
         }
     })
@@ -1872,7 +1975,7 @@ pub async fn check_broken_links(
     let (root, root_gen, show_hidden) = {
         let inner = state.0.lock().unwrap();
         let Some(r) = inner.root.clone() else {
-            return Ok(BrokenLinksResult { req_id, cancelled: false, total_docs: 0, items: Vec::new() });
+            return Ok(BrokenLinksResult { req_id, cancelled: false, total_docs: 0, items: Vec::new(), index_limited: false });
         };
         (r, inner.root_gen, inner.show_hidden)
     };
@@ -1885,10 +1988,10 @@ pub async fn check_broken_links(
     tauri::async_runtime::spawn_blocking(move || {
         let is_cancelled = || active.load(Ordering::SeqCst) != req_id;
         if is_cancelled() {
-            return BrokenLinksResult { req_id, cancelled: true, total_docs: 0, items: Vec::new() };
+            return BrokenLinksResult { req_id, cancelled: true, total_docs: 0, items: Vec::new(), index_limited: false };
         }
         if !ensure_index_built(&app2, &index, &root, root_gen, show_hidden, &is_cancelled) {
-            return BrokenLinksResult { req_id, cancelled: true, total_docs: 0, items: Vec::new() };
+            return BrokenLinksResult { req_id, cancelled: true, total_docs: 0, items: Vec::new(), index_limited: false };
         }
         let guard = index.read().unwrap();
         let total_docs = guard.doc_count();
@@ -1898,6 +2001,7 @@ pub async fn check_broken_links(
             cancelled: cancelled || is_cancelled(),
             total_docs,
             items,
+            index_limited: guard.budget.limited,
         }
     })
     .await
@@ -1971,6 +2075,52 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].col, 46);
         assert_eq!(hits[0].preview, line);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn incremental_index_discards_link_aliases() {
+        let ws = TempWs::new();
+        let other = TempWs::new();
+        let source = other.0.join("source.md");
+        fs::write(&source, "외부 문서").unwrap();
+        let file = ws.0.join("entry.md");
+        fs::write(&file, "초기 문서").unwrap();
+
+        let state = SearchState::default();
+        state.index.write().unwrap().build(&ws.0, 1, false);
+        fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(&source, &file).unwrap();
+        assert!(state.on_fs_paths(&ws.0, 1, false, std::slice::from_ref(&file)));
+        assert_eq!(state.index.read().unwrap().doc_count(), 0);
+
+        let directory = ws.0.join("incoming");
+        std::os::unix::fs::symlink(&other.0, &directory).unwrap();
+        assert!(!state.on_fs_paths(&ws.0, 1, false, &[directory]));
+        assert_eq!(state.index.read().unwrap().doc_count(), 0);
+    }
+
+    #[test]
+    fn index_budget_omits_documents_and_reclaims_removed_cost() {
+        let mut idx = SearchIndex::default();
+        let mut first = parse_doc_entry("first.md", "첫째 문서".to_string());
+        first.index_bytes = MAX_INDEX_BYTES;
+        idx.insert_parsed_sorted(first);
+        idx.index_text("second.md", "둘째 문서");
+
+        assert_eq!(idx.doc_count(), 1);
+        assert_eq!(idx.budget.used, MAX_INDEX_BYTES);
+        assert!(idx.budget.limited);
+        assert!(idx.remove_rel("first.md"));
+        assert_eq!(idx.budget.used, 0);
+
+        idx.index_text("second.md", "둘째 문서");
+        assert_eq!(idx.doc_count(), 1);
+        assert!(idx.budget.used > 0);
+        assert!(idx.budget.limited);
+        idx.clear();
+        assert_eq!(idx.budget.used, 0);
+        assert!(!idx.budget.limited);
     }
 
     #[test]
@@ -2051,7 +2201,7 @@ mod tests {
             "### Hello, World! [링크](other.md)\n",
         );
         let rendered = crate::render::render(md).html;
-        let (headings, _) = parse_headings_and_links("a.md", md);
+        let (headings, _, _) = parse_headings_and_links("a.md", md);
         for expected in [
             "h-아키텍처-설계",
             "h-중요-api-설계",

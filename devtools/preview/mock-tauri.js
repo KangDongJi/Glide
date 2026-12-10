@@ -387,7 +387,7 @@
         }
         setTimeout(() => {
           if (hits.length) emit('search://result', { reqId: args.reqId, hits });
-          emit('search://done', { reqId: args.reqId, total: hits.length, truncated: false, cancelled: false });
+          emit('search://done', { reqId: args.reqId, total: hits.length, truncated: false, indexLimited: false, cancelled: false });
         }, 10);
         return null;
       }
@@ -420,9 +420,9 @@
         return null;
       }
       case 'get_backlinks':
-        return { rel: args.rel || current, items: [], indexedDocs: Object.keys(byRel).length };
+        return { rel: args.rel || current, items: [], indexedDocs: Object.keys(byRel).length, indexLimited: false };
       case 'check_broken_links':
-        return { reqId: args.reqId || 1, cancelled: false, totalDocs: Object.keys(byRel).length, items: [] };
+        return { reqId: args.reqId || 1, cancelled: false, totalDocs: Object.keys(byRel).length, items: [], indexLimited: false };
       case 'git_doc_diff': {
         if (current === architectureRel && changeDemoLines.length === 2) {
           const [modified, added] = changeDemoLines;
