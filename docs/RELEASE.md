@@ -24,6 +24,8 @@
 (cd src-tauri && cargo tauri build --bundles app,dmg)  # 앱과 DMG
 ```
 
+Apple Silicon용 DMG는 GitHub 릴리스에 `Glide-<버전>.dmg`로 올린다. 예를 들어 Tauri가 만든 `Glide_0.1.2_aarch64.dmg`는 `Glide-0.1.2.dmg`로 바꾸고, 지원 아키텍처는 릴리스 노트에 적는다.
+
 기본 설정은 임시(ad-hoc) 서명(`signingIdentity: "-"`)이다. 배포할 DMG에는 `--no-sign`을 쓰지 않는다. 번들 서명이 빠진 앱은 내려받았을 때 "손상됨"으로 차단된다. 임시 서명 빌드는 아래 `codesign` 검증만 통과하고 `spctl`과 `stapler`는 실패한다. 받는 사람은 첫 실행이 차단된 뒤 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 눌러야 한다.
 
 정식 배포 빌드에서는 `APPLE_SIGNING_IDENTITY`가 기본 설정보다 우선한다. 여기에 Developer ID Application 인증서를 지정한다. Apple 공증 자격 증명은 `APPLE_ID`·`APPLE_PASSWORD`(앱 전용 암호)·`APPLE_TEAM_ID` 또는 `APPLE_API_KEY`·`APPLE_API_ISSUER`·`APPLE_API_KEY_PATH` 세트를 사용한다. [Tauri macOS 서명·공증 안내](https://v2.tauri.app/distribute/sign/macos/)
@@ -75,11 +77,13 @@ try {
 
 설치기는 `src-tauri/target/release/bundle/nsis/`에 생성된다. 배포 시 Authenticode 서명을 설정하고, 설치·업데이트·제거와 파일 연결 정리, 단일 인스턴스를 확인한다. [Tauri Windows 설치기 안내](https://v2.tauri.app/distribute/windows-installer/)
 
+Windows x64 설치기는 GitHub 릴리스에 `Glide-<버전>.exe`로 올린다. `0.1.2`처럼 이전 이름을 찾는 설치본도 지원하는 기간에는 동일한 파일을 `Glide_<버전>_x64-setup.exe` 이름으로 함께 올리고, 릴리스 노트에 자동 다운로드 호환용이라고 표기한다.
+
 릴리스 설치기에서 한글·공백 경로의 `.md` 콜드 시작과 `.markdown` 웜 시작을 확인한다. 두 번째 실행은 기존 창의 탭을 열고, 미저장 문서가 있으면 확인을 거친다. [남은 플랫폼 검증](HANDOFF.md#플랫폼-검증-범위)
 
 ## 앱 내 업데이트
 
-기본 설치본은 공개 GitHub 릴리스와 프리릴리스에서 상위 버전의 설치 파일을 찾아 다운로드 폴더에 저장한다. GitHub 릴리스 자산의 SHA-256이 있는 파일을 사용한다. Windows x64 설치기의 이름은 `Glide_<버전>_x64-setup.exe`, Apple Silicon DMG는 `Glide_<버전>_aarch64.dmg` 또는 `Glide-<버전>.dmg`로 올린다. 릴리스 태그에는 `v`를 붙인다. 사용자는 앱의 **다운로드 폴더 열기**로 파일을 찾아 설치한다.
+기본 설치본은 공개 GitHub 릴리스와 프리릴리스에서 상위 버전의 설치 파일을 찾아 다운로드 폴더에 저장한다. GitHub 릴리스 자산의 SHA-256이 있는 파일을 사용한다. Windows x64의 `Glide-<버전>.exe`와 Apple Silicon의 `Glide-<버전>.dmg`를 우선하고, 이전 이름도 인식한다. 릴리스 태그에는 `v`를 붙인다. 사용자는 앱의 **다운로드 폴더 열기**로 파일을 찾아 설치한다.
 
 앱 내 설치를 지원하는 빌드는 업데이터 공개 키를 포함한다. 이 빌드를 처음에는 수동으로 설치하고, 다음 정식 릴리스부터 **지금 업데이트**를 사용할 수 있다. 앱은 Glide의 공개 GitHub 정식 릴리스에서 `latest.json`을 읽는다.
 

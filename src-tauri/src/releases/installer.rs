@@ -70,9 +70,9 @@ impl InstallerState {
 
 fn installer_names(os: &str, arch: &str, version: &Version) -> Vec<String> {
     match (os, arch) {
-        ("windows", "x86_64") => vec![format!("Glide_{version}_x64-setup.exe")],
+        ("windows", "x86_64") => vec![format!("Glide-{version}.exe"), format!("Glide_{version}_x64-setup.exe")],
         ("windows", "aarch64") => vec![format!("Glide_{version}_arm64-setup.exe")],
-        ("macos", "aarch64") => vec![format!("Glide_{version}_aarch64.dmg"), format!("Glide-{version}.dmg")],
+        ("macos", "aarch64") => vec![format!("Glide-{version}.dmg"), format!("Glide_{version}_aarch64.dmg")],
         ("macos", "x86_64") => vec![format!("Glide_{version}_x64.dmg")],
         _ => Vec::new(),
     }
@@ -313,6 +313,22 @@ mod tests {
         assert!(asset_redirect("http://release-assets.githubusercontent.com/a").is_none());
         assert!(asset_redirect("https://release-assets.githubusercontent.com:9443/a").is_none());
         assert!(asset_redirect("https://example.com/a").is_none());
+    }
+
+    #[test]
+    fn prefers_short_public_names_for_windows_x64_and_apple_silicon() {
+        let installed = Version::new(0, 1, 2);
+        let cases = [
+            ("windows", "x86_64", "Glide-0.1.3.exe", "Glide_0.1.3_x64-setup.exe"),
+            ("macos", "aarch64", "Glide-0.1.3.dmg", "Glide_0.1.3_aarch64.dmg"),
+        ];
+        for (os, arch, short, previous) in cases {
+            let release = |assets| Release { tag_name: "v0.1.3".into(), draft: false, assets };
+            let offered = select_installer(vec![release(vec![asset(previous, b"installer"), asset(short, b"installer")])], &installed, os, arch).unwrap();
+            assert_eq!(offered.asset.name, short);
+            let offered = select_installer(vec![release(vec![asset(previous, b"installer")])], &installed, os, arch).unwrap();
+            assert_eq!(offered.asset.name, previous);
+        }
     }
 
     #[cfg(any(windows, target_os = "macos"))]
