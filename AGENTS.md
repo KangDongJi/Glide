@@ -6,7 +6,7 @@
 
 - Rust(Tauri 2)와 `ui/`의 정적 HTML/CSS/JS를 사용한다. Node/npm은 사용하지 않는다. 외부 UI 라이브러리는 `ui/vendor/`에 넣고 [내장 라이브러리 목록](ui/vendor/VENDOR.md)에 출처·버전·SHA-256·라이선스를 기록한다.
 - 파일 접근은 `src-tauri/src/paths.rs` 정책을 거치는 자체 명령으로만 처리한다. `tauri-plugin-fs`를 추가하지 않는다. JS가 직접 전달한 경로로 루트 밖 문서를 열 수 없으며, OS·대화상자 열기는 `open_queue`의 일회성 요청 ID를 사용한다.
-- 새 IPC 명령은 `src-tauri/build.rs`의 `AppManifest`, `src-tauri/src/main.rs`의 `generate_handler!`, `src-tauri/capabilities/main.json`, `devtools/preview/mock-tauri.js` 네 곳에 등록한다. 새 UI 이벤트도 미리보기에 반영한다. 권한 거부 시험용 `debug_unpermitted`는 capability에서 제외한다.
+- 새 IPC 명령은 `src-tauri/build.rs`의 `AppManifest`, `src-tauri/src/main.rs`의 `generate_handler!`, `src-tauri/capabilities/main.json`, `devtools/preview/mock-tauri.js` 네 곳에 등록한다. 새 UI 이벤트도 미리보기에 반영한다. 권한 거부 시험용 `debug_unpermitted`는 capability에서 제외한다. IPC 변경 시 [스펙 §2.5](SPEC.md#25-ipc-계약)의 계약과 §2.6.1의 명령 수를 갱신한다.
 - 문서에서 읽은 원문과 구조화 값은 `textContent`로 넣는다. 렌더링 결과는 [스펙 §2.6.4](SPEC.md#264-콘텐츠-정화)의 정화 규칙을 따르며, 문서 렌더링 HTML은 ammonia를 거친 뒤 `innerHTML`에 넣는다.
 - UI 문구와 주석은 한국어로 작성한다.
 
