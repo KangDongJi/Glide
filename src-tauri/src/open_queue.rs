@@ -55,7 +55,7 @@ fn resolve_arg_path(raw: &str, cwd: Option<&Path>) -> PathBuf {
     }
 }
 
-/// CLI 인수 해석: `md-viewer [파일|폴더] [--root <dir>]` (SPEC §8.2, §10 P3a+).
+/// CLI 인수 해석: `glide [파일|폴더] [--root <dir>]` (SPEC §8.2, §10 P3a+).
 /// 첫 인수(실행 파일)는 건너뛴다. `--root`의 다음 토큰은 루트 폴더로만 쓰고 열기 대상으로 삼지 않는다.
 pub fn parse_args<I: IntoIterator<Item = String>>(args: I, cwd: Option<&Path>) -> ParsedArgs {
     let mut root = None;
@@ -126,29 +126,29 @@ mod tests {
 
     #[test]
     fn parses_root_flag_before_and_after_target() {
-        let p1 = parse_args(s(&["md-viewer", "--root", "/ws", "/ws/docs/a.md"]), None);
+        let p1 = parse_args(s(&["glide", "--root", "/ws", "/ws/docs/a.md"]), None);
         assert_eq!(p1.root, Some(PathBuf::from("/ws")));
         assert_eq!(p1.targets, vec![PathBuf::from("/ws/docs/a.md")]);
 
-        let p2 = parse_args(s(&["md-viewer", "/ws/docs/a.md", "--root", "/ws"]), None);
+        let p2 = parse_args(s(&["glide", "/ws/docs/a.md", "--root", "/ws"]), None);
         assert_eq!(p2.root, Some(PathBuf::from("/ws")));
         assert_eq!(p2.targets, vec![PathBuf::from("/ws/docs/a.md")]);
 
-        let p3 = parse_args(s(&["md-viewer", "--root=/ws", "docs/a.md"]), Some(Path::new("/ws")));
+        let p3 = parse_args(s(&["glide", "--root=/ws", "docs/a.md"]), Some(Path::new("/ws")));
         assert_eq!(p3.root, Some(PathBuf::from("/ws")));
         assert_eq!(p3.targets, vec![PathBuf::from("/ws/docs/a.md")]);
     }
 
     #[test]
     fn root_only_does_not_become_document_target() {
-        let p = parse_args(s(&["md-viewer", "--root", "/ws"]), None);
+        let p = parse_args(s(&["glide", "--root", "/ws"]), None);
         assert_eq!(p.root, Some(PathBuf::from("/ws")));
         assert!(p.targets.is_empty());
     }
 
     #[test]
     fn ignores_unknown_flags_and_handles_dangling_root() {
-        let p = parse_args(s(&["md-viewer", "-psn_0_1234", "/ws/a.md", "--root"]), None);
+        let p = parse_args(s(&["glide", "-psn_0_1234", "/ws/a.md", "--root"]), None);
         assert_eq!(p.root, None);
         assert_eq!(p.targets, vec![PathBuf::from("/ws/a.md")]);
     }

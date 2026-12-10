@@ -16,9 +16,9 @@ import zlib
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_BIN = ROOT / (
-    "src-tauri/target/debug/md-viewer.exe"
+    "src-tauri/target/debug/glide.exe"
     if os.name == "nt"
-    else "src-tauri/target/debug/bundle/macos/Glide.app/Contents/MacOS/md-viewer"
+    else "src-tauri/target/debug/bundle/macos/Glide.app/Contents/MacOS/glide"
 )
 
 

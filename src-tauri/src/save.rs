@@ -182,7 +182,7 @@ fn replace_windows(root: &Path, path: &Path, base: &str, tmp: &Path) -> Result<(
                 }
             }
             eprintln!(
-                "[md-viewer] ReplaceFileW 부분 실패: {e} | 원본={} | 임시={} | 백업={}",
+                "[Glide] ReplaceFileW 부분 실패: {e} | 원본={} | 임시={} | 백업={}",
                 path.display(), tmp.display(), backup.display()
             );
             return Err(CmdError::new(

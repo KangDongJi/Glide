@@ -43,6 +43,8 @@ Gatekeeper가 켜진 새 환경에 DMG로 설치하고 앱 최초 실행, `.md`�
 
 NSIS 기본 설치는 현재 사용자 범위이며 설치 UI는 한국어와 영어를 제공한다. 두 번째 실행은 인수를 기존 창으로 전달한다. `.md`·`.markdown` 파일 연결에는 `tauri.windows.conf.json`의 전용 ProgID `dev.mdviewer.desktop.Markdown`을 사용한다. 기본 앱은 사용자가 선택한다.
 
+이전 Glide 설치본 위에 설치하면 실행 파일이 `md-viewer.exe`에서 `glide.exe`로 바뀐다. 설치 후 시작 메뉴·바탕 화면의 Glide 바로가기와 마크다운 파일 연결이 `glide.exe`를 열고 이전 세션이 복원되는지 확인한다. CLI 호출과 직접 만든 바로가기에서 이전 실행 파일 경로를 썼다면 새 경로로 바꾼다.
+
 기존 `md-viewer` 또는 `MarkGlide` 설치본에서 전환할 때는 앱 데이터 삭제 옵션을 해제하고 이전 설치본을 제거한 뒤 Glide를 설치한다. NSIS의 설치 경로와 제거 등록 키는 제품 이름으로 구분되며, 기존 설정을 읽는 앱 데이터 경로는 같은 번들 식별자를 사용한다.
 
 ```powershell

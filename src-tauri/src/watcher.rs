@@ -691,7 +691,7 @@ fn spawn_writing_idle(app: &AppHandle, doc_id: u64) {
 
 mod log {
     pub fn warn(msg: &str) {
-        eprintln!("[md-viewer] {msg}");
+        eprintln!("[Glide] {msg}");
     }
 }
 

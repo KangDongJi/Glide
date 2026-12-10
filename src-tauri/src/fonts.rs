@@ -277,7 +277,7 @@ fn install(files: &[FontFile], dir: &Path) -> Result<FontInstalled, CmdError> {
         .https_only(true)
         .redirects(0)
         .timeout(DOWNLOAD_TIMEOUT)
-        .user_agent("md-viewer")
+        .user_agent("Glide")
         .build();
     let mut staged = Vec::new();
     for spec in missing {

@@ -5,7 +5,7 @@
   http://localhost:8766/app-preview?platform=windows   실제 UI 검증
   http://localhost:8766/app-preview?empty=1            실제 UI 빈 화면 검증
 
-/preview는 prototypes/md-viewer-ui.html을 제공한다.
+/preview는 prototypes/glide-ui.html을 제공한다.
 /app-preview는 ui/index.html에 <base href="/ui/">와 mock-tauri.js를 넣어 제공하고,
 /mdlocal/<grant>/<경로> 는 devtools/preview/workspace/ 의 이미지를 제공한다.
 """
@@ -29,7 +29,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         request = urlsplit(self.path)
         path = request.path
-        if path in ("/", "/prototypes/md-viewer-ui.html"):
+        if path in ("/", "/prototypes/glide-ui.html", "/prototypes/md-viewer-ui.html"):
             self.send_response(302)
             self.send_header("Location", "/preview" + ("?" + request.query if request.query else ""))
             self.send_header("Content-Length", "0")
@@ -44,7 +44,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def send_html(self, path):
         if path == "/preview":
-            body = (ROOT / "prototypes/md-viewer-ui.html").read_bytes()
+            body = (ROOT / "prototypes/glide-ui.html").read_bytes()
         else:
             html = (ROOT / "ui/index.html").read_text(encoding="utf-8")
             inject = '<base href="/ui/">\n<script src="/devtools/preview/mock-tauri.js"></script>\n'

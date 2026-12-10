@@ -41,7 +41,7 @@ python -I scripts/p02_acceptance.py
 
 ## 수용 시험
 
-수용 시험 스크립트는 기본 Cargo 출력 경로를 사용한다. Windows에서는 `src-tauri/target/debug/md-viewer.exe`, macOS에서는 `src-tauri/target/debug/bundle/macos/Glide.app` 안의 `Contents/MacOS/md-viewer`를 실행한다. 아래 스크립트는 저장소 루트에서 `python3 -I <스크립트>` 또는 Windows의 `python -I <스크립트>`로 실행한다.
+수용 시험 스크립트는 기본 Cargo 출력 경로를 사용한다. Windows에서는 `src-tauri/target/debug/glide.exe`, macOS에서는 `src-tauri/target/debug/bundle/macos/Glide.app` 안의 `Contents/MacOS/glide`를 실행한다. 아래 스크립트는 저장소 루트에서 `python3 -I <스크립트>` 또는 Windows의 `python -I <스크립트>`로 실행한다.
 
 | 단계 | 실행 대상 |
 |---|---|
@@ -77,7 +77,7 @@ Windows PowerShell에서는 새 시험 셸에서 실행한 뒤 임시 보고서�
 
 ```powershell
 $env:MDV_SELFTEST = Join-Path $env:TEMP ('glide-shell-' + $PID + '.json')
-& .\src-tauri\target\debug\md-viewer.exe (Resolve-Path devtools/preview/workspace/docs/preview-cases.md).Path
+& .\src-tauri\target\debug\glide.exe (Resolve-Path devtools/preview/workspace/docs/preview-cases.md).Path
 ```
 
 ## 수동 수용 시험
@@ -149,7 +149,7 @@ UPDATE_GOLDEN=1 cargo test --manifest-path src-tauri/Cargo.toml golden
 python3 -I devtools/preview/serve.py
 ```
 
-디자인 변경은 [프로토타입 원본](../prototypes/md-viewer-ui.html)에 반영하고 `/preview`에서 확인한다. 기존 프로토타입 경로도 `/preview`로 연결된다.
+디자인 변경은 [프로토타입 원본](../prototypes/glide-ui.html)에 반영하고 `/preview`에서 확인한다. 기존 프로토타입 경로도 `/preview`로 연결된다.
 
 디자인 프리뷰에서 샘플 문서의 상태를 보려면 `?demo=writing`, `?demo=changed`, `?demo=save-error`, `?demo=conflict` 중 하나를 붙인다.
 

@@ -12,7 +12,7 @@ for tool in sips iconutil python3; do
 done
 [ -s icon-1024.png ] || { echo "원본 없음: icon-1024.png" >&2; exit 1; }
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/md-viewer-icon.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/glide-icon.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 cp icon-1024.png "$WORK/icon-1024.png"
 

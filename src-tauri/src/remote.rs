@@ -164,7 +164,7 @@ pub fn fetch_image(raw: &str) -> Result<(&'static str, Vec<u8>), RemoteError> {
             .resolver(checked_resolve)
             .redirects(0)
             .timeout(TIMEOUT)
-            .user_agent("md-viewer")
+            .user_agent("Glide")
             .build()
     });
     let mut current = validate_url(raw)?;
