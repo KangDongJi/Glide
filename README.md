@@ -8,12 +8,17 @@ Glide는 README, 설계 문서, 아키텍처 결정 기록(ADR), AI 에이전트
 
 ## 다운로드
 
+Glide **0.1.2 프리릴리스**입니다. [릴리스 노트와 SHA-256 체크섬](https://github.com/KangDongJi/Glide/releases/tag/v0.1.2)
+
 | OS | 설치 파일 |
 |---|---|
-| macOS 12 이상 · Apple Silicon | [Glide 0.1.1 DMG](https://github.com/KangDongJi/Glide/releases/download/v0.1.1/Glide-0.1.1.dmg) · 6.12 MiB |
-| Windows | NSIS 설치 파일은 배포 준비 중입니다. [Windows 빌드 안내](docs/RELEASE.md#windows) |
+| macOS 12 이상 · Apple Silicon | [Glide-0.1.2.dmg](https://github.com/KangDongJi/Glide/releases/download/v0.1.2/Glide-0.1.2.dmg) · 6.87 MiB |
+| Windows x64 | [Glide-0.1.2.exe](https://github.com/KangDongJi/Glide/releases/download/v0.1.2/Glide-0.1.2.exe) · 6.96 MiB |
 
-macOS에서는 DMG를 열고 `Glide.app`을 **응용 프로그램** 폴더로 복사합니다. 현재 DMG는 Developer ID 서명과 Apple 공증이 적용되기 전의 프리릴리스입니다. 처음 열 때 차단되면 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 누릅니다. [릴리스 노트](https://github.com/KangDongJi/Glide/releases/tag/v0.1.1)
+- **macOS**에서는 DMG를 열고 `Glide.app`을 **응용 프로그램** 폴더로 복사합니다. Developer ID 서명과 Apple 공증이 적용되기 전의 빌드라 처음 열 때 차단되면 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 누릅니다.
+- **Windows**에서는 EXE 파일을 열어 설치합니다. Authenticode 미서명 설치기이므로 SmartScreen 경고가 표시될 수 있습니다.
+
+0.1.1 사용자는 위 설치 파일로 업데이트합니다. 0.1.2부터는 새 버전의 설치 파일을 다운로드 폴더에 받아 완료 알림을 표시합니다.
 
 ## 처음 사용하기
 
