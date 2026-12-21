@@ -1552,6 +1552,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "glide"
+version = "0.1.2"
+dependencies = [
+ "ammonia",
+ "arboard",
+ "blake3",
+ "chrono",
+ "comrak",
+ "dunce",
+ "encoding_rs",
+ "ignore",
+ "notify",
+ "notify-debouncer-full",
+ "percent-encoding",
+ "png",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "similar",
+ "sqlparser",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "tempfile",
+ "tokio",
+ "ureq",
+ "url",
+ "uuid",
+ "windows-sys 0.61.2",
+ "yaml-rust2",
+]
+
+[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2432,43 +2469,6 @@ dependencies = [
  "log",
  "tendril",
  "web_atoms",
-]
-
-[[package]]
-name = "glide"
-version = "0.1.2"
-dependencies = [
- "ammonia",
- "arboard",
- "blake3",
- "chrono",
- "comrak",
- "dunce",
- "encoding_rs",
- "ignore",
- "notify",
- "notify-debouncer-full",
- "percent-encoding",
- "png",
- "semver",
- "serde",
- "serde_json",
- "sha2",
- "similar",
- "sqlparser",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "tempfile",
- "tokio",
- "ureq",
- "url",
- "uuid",
- "windows-sys 0.61.2",
- "yaml-rust2",
 ]
 
 [[package]]
