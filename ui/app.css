@@ -170,6 +170,7 @@
     --doc-heading-arrive:color-mix(in srgb,var(--accent) 16%,transparent);
 
     --accent:#a2baff;
+    --caret:#fff;
     --accent-2:#c77dff;
     --accent-soft:#2f3f65;
     --accent-line:color-mix(in srgb,var(--accent) 45%,transparent);
@@ -235,6 +236,7 @@
   --doc-heading-arrive:color-mix(in srgb,var(--accent) 16%,transparent);
 
   --accent:#a2baff;
+  --caret:#fff;
   --accent-2:#c77dff;
   --accent-soft:#2f3f65;
   --accent-line:color-mix(in srgb,var(--accent) 45%,transparent);
@@ -680,7 +682,10 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 #editor .cm-activeLine,#editor .cm-activeLineGutter{background:transparent}
 #editor .cm-focused .cm-activeLine:not(.cm-live *){background:color-mix(in srgb,var(--accent-soft) 65%,var(--source-bg));box-shadow:inset 2px 0 var(--accent)}
 #editor .cm-focused .cm-activeLineGutter{color:var(--doc-text)}
-#editor .cm-content{padding-block:8px 40px;caret-color:var(--accent)}
+/* CodeMirror는 삽입 커서를 테두리로 그린다. */
+:is(#editor,.block-editor) :is(.cm-cursor,.cm-dropCursor){border-left-color:var(--caret,CanvasText)}
+input,textarea{caret-color:var(--caret,auto)}
+#editor .cm-content{padding-block:8px 40px;caret-color:var(--caret,var(--accent))}
 #editor .cm-line{padding-inline:var(--source-inset) clamp(18px,4vw,54px)}
 #editor .cm-selectionBackground,#editor .cm-focused .cm-selectionBackground{background:var(--doc-selection)!important}
 #editor textarea,#editor .line-numbers{font:var(--source-font);margin:0;padding:8px var(--source-inset) 40px;border:0;height:100%;resize:none;color:inherit;background:inherit;outline:none}
@@ -692,7 +697,7 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .block-editor .cm-editor{background:transparent;color:var(--doc-text)}
 .block-editor .cm-editor.cm-focused{outline:none}
 .block-editor .cm-scroller{font:inherit;line-height:inherit;overflow:visible}
-.block-editor .cm-content{min-width:0;padding:0;word-break:keep-all;caret-color:var(--accent)}
+.block-editor .cm-content{min-width:0;padding:0;word-break:keep-all;caret-color:var(--caret,var(--accent))}
 .block-editor .cm-line{padding:0}
 .block-editor .cm-selectionBackground,.block-editor .cm-focused .cm-selectionBackground{background:var(--doc-selection)!important}
 .block-editor-code .cm-scroller{font:var(--fs-md)/1.7 var(--mono)}
@@ -1106,7 +1111,7 @@ body.mm-dragging{user-select:none!important;-webkit-user-select:none!important;c
 .ws-search-head{gap:4px;padding:4px 12px 0 18px}
 .ws-search-head .search-field{gap:12px}
 .ws-search-head .search-field svg{width:20px;height:20px}
-.ws-search-head input{min-height:52px;padding:0;font-size:var(--fs-xl);caret-color:var(--accent)}
+.ws-search-head input{min-height:52px;padding:0;font-size:var(--fs-xl);caret-color:var(--caret,var(--accent))}
 .ws-search-head input::placeholder{color:var(--doc-text-muted);opacity:1}
 .ws-search-head .icon-btn{width:30px;height:30px;color:var(--ui-foreground-muted)}
 .ws-search-controls{justify-content:space-between;min-height:28px;padding:0 19px 10px;font-size:var(--fs-sm)}
