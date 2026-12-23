@@ -1180,7 +1180,7 @@ const Diagram = (() => {
   return {
     renderAll,
     renderSvgElement,
-    cleanup: () => { clearTimeout(errorConfirmTimer); cleanupCards(true); },
+    cleanup: () => { renderGen++; clearTimeout(errorConfirmTimer); cleanupCards(true); },
     flushDeferred,
     onThemeChange,
     resetAllZoom,

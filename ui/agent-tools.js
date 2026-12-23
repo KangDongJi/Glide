@@ -331,8 +331,12 @@ const AgentTools = (() => {
     message.setAttribute('role', 'status');
     toast.append(message, undoButton);
     document.body.append(toast);
-    for (const type of ['click','keydown']) $('#docBody').addEventListener(type, checkboxEvent);
-    $('#docBody').addEventListener('click', chooseCodeLanguage);
+    for (const type of ['click','keydown']) $('#doc').addEventListener(type, event => {
+      if (event.target.closest('#docBody')) checkboxEvent(event);
+    });
+    $('#doc').addEventListener('click', event => {
+      if (event.target.closest('#docBody')) void chooseCodeLanguage(event);
+    });
     $('#timelineDialog')?.addEventListener('close', () => {
       diffRequest++;
       diff.textContent = '';

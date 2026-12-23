@@ -1069,11 +1069,14 @@ const Enhance = (() => {
         x: left - page.left, y: rect.top - origin, w: right - left, h: rect.height, tone,
       });
     }
-    for (const block of article.querySelectorAll('pre,.table-wrap,blockquote,.markdown-alert,.mermaid-card')) {
+    for (const block of article.querySelectorAll(':is(pre,.table-wrap,blockquote,.markdown-alert,.mermaid-card):not(.doc-body[inert] *)')) {
       add(block.getBoundingClientRect(), 'block');
     }
     const range = document.createRange();
-    const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
+    const walker = document.createTreeWalker(article, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, node => {
+      if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+      return node.matches('.doc-body[inert]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    });
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!node.nodeValue.trim()) continue;
       const parent = node.parentElement;
@@ -1318,6 +1321,16 @@ const Enhance = (() => {
   /* ---------- 통합 적용 진입점 ---------- */
   function apply(root, opts = {}) {
     lockedHeading = null;
+    if (opts.reuseBody) {
+      activeHeading = null;
+      clearDiff();
+      // 본문을 한 번 그린 뒤 미니맵 줄 좌표를 다시 계산한다.
+      clearTimeout(minimapTimer);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (root.id === 'docBody' && state.doc === opts.doc) scheduleRightRefresh();
+      }));
+      return Promise.resolve({ total:0, ok:0, error:0, deferred:0, cacheHits:0 });
+    }
     const labels = { note: '참고', tip: '팁', important: '중요', warning: '주의', caution: '주의' };
     for (const title of root.querySelectorAll('.markdown-alert-title')) {
       const kind = title.textContent.trim().toLowerCase();
