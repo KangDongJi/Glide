@@ -363,25 +363,11 @@ impl SearchIndex {
                 return false;
             }
             parents.insert(rel.clone());
-            let mut changed = self.remove_tree(&rel);
-            let walker = crate::tree::walk_workspace(path, show_hidden);
-            for (scanned, entry) in walker.flatten().enumerate() {
-                if scanned >= crate::tree::MAX_ENTRIES {
-                    self.budget.limited = true;
-                    break;
-                }
-                let ep = entry.path();
-                if entry.file_type().is_some_and(|t| t.is_file())
-                    && crate::paths::is_markdown(ep)
-                    && !crate::tree::is_excluded_with_hidden(root, ep, show_hidden)
-                {
-                    if let Ok(sub_rel) = rel_string(root, ep) {
-                        self.index_file_at(root, &sub_rel, ep);
-                        changed = true;
-                    }
-                }
-            }
-            return changed;
+            let mut staging = IndexBudget::default();
+            let delta = scan_directory(root, path, show_hidden, &mut staging,
+                |rel, text| self.has_text(rel, text));
+            self.budget.limited |= staging.limited;
+            return self.apply_directory(&rel, delta);
         }
 
         if crate::tree::is_excluded_with_hidden(root, path, show_hidden)
@@ -423,11 +409,29 @@ impl SearchIndex {
         removed
     }
 
+    fn has_text(&self, rel: &str, text: &str) -> bool {
+        self.rel_to_id.get(rel).and_then(|id| self.docs.get(id))
+            .is_some_and(|doc| doc.text == text)
+    }
+
+    fn apply_directory(&mut self, rel: &str, delta: DirectoryDelta) -> bool {
+        let mut changed = self.remove_tree_except(rel, &delta.unchanged);
+        for parsed in delta.docs {
+            self.insert_parsed_sorted(parsed);
+            changed = true;
+        }
+        changed
+    }
+
     fn remove_tree(&mut self, rel: &str) -> bool {
+        self.remove_tree_except(rel, &HashSet::new())
+    }
+
+    fn remove_tree_except(&mut self, rel: &str, keep: &HashSet<String>) -> bool {
         let mut removed = self.remove_rel(rel);
         let prefix = format!("{rel}/");
         let descendants: Vec<_> = self.rel_to_id.keys()
-            .filter(|key| key.starts_with(&prefix))
+            .filter(|key| key.starts_with(&prefix) && !keep.contains(*key))
             .cloned()
             .collect();
         for descendant in descendants {
@@ -766,6 +770,10 @@ impl SearchIndex {
 }
 
 fn read_and_parse_file(root: &Path, rel: &str, path: &Path) -> Option<ParsedDoc> {
+    Some(parse_doc_entry(rel, read_index_text(root, path)?))
+}
+
+fn read_index_text(root: &Path, path: &Path) -> Option<String> {
     let path = crate::paths::session_file(root, path).ok()?;
     let file = std::fs::File::open(path).ok()?;
     let meta = file.metadata().ok()?;
@@ -777,8 +785,7 @@ fn read_and_parse_file(root: &Path, rel: &str, path: &Path) -> Option<ParsedDoc>
     if bytes.len() as u64 > MAX_SEARCH_FILE_BYTES {
         return None;
     }
-    let text = crate::fileio::decode_owned(bytes).text;
-    Some(parse_doc_entry(rel, text))
+    Some(crate::fileio::decode_owned(bytes).text)
 }
 
 fn parse_doc_entry(rel: &str, text: String) -> ParsedDoc {
@@ -1629,11 +1636,49 @@ pub struct SearchState {
     pub active_link_req: Arc<AtomicU64>,
 }
 
+struct DirectoryDelta {
+    unchanged: HashSet<String>,
+    docs: Vec<ParsedDoc>,
+}
+
+// Windows는 내용 변경 없이도 폴더 변경을 알린다. 경로 검증과 본문 읽기는 유지하고
+// 같은 경로의 본문이 일치할 때만 기존 토큰·링크를 재사용한다 (SPEC §10 P08).
+fn scan_directory(
+    root: &Path, path: &Path, show_hidden: bool, staging: &mut IndexBudget,
+    unchanged: impl Fn(&str, &str) -> bool,
+) -> DirectoryDelta {
+    let mut delta = DirectoryDelta { unchanged: HashSet::new(), docs: Vec::new() };
+    for (scanned, entry) in crate::tree::walk_workspace(path, show_hidden).flatten().enumerate() {
+        if scanned >= crate::tree::MAX_ENTRIES {
+            staging.limited = true;
+            break;
+        }
+        let ep = entry.path();
+        if !entry.file_type().is_some_and(|t| t.is_file())
+            || !crate::paths::is_markdown(ep)
+            || crate::tree::is_excluded_with_hidden(root, ep, show_hidden)
+        {
+            continue;
+        }
+        let Ok(rel) = rel_string(root, ep) else { continue };
+        let Some(text) = read_index_text(root, ep) else { continue };
+        if unchanged(&rel, &text) {
+            delta.unchanged.insert(rel);
+        } else {
+            let parsed = parse_doc_entry(&rel, text);
+            if staging.admit(parsed.index_bytes) {
+                delta.docs.push(parsed);
+            }
+        }
+    }
+    delta
+}
+
 enum PreparedPathUpdate {
     PruneRoot,
     RemoveTree { rel: String },
     RemoveFile { rel: String },
-    UpsertDir { dir_rel: String, docs: Vec<ParsedDoc> },
+    UpsertDir { dir_rel: String, delta: DirectoryDelta },
     UpsertFile { rel: String, parsed: Option<ParsedDoc>, from_watcher: bool },
 }
 
@@ -1701,28 +1746,9 @@ impl SearchState {
                 if crate::tree::is_excluded_with_hidden(root, path, show_hidden) {
                     continue;
                 }
-                let mut docs = Vec::new();
-                let walker = crate::tree::walk_workspace(path, show_hidden);
-                for (scanned, entry) in walker.flatten().enumerate() {
-                    if scanned >= crate::tree::MAX_ENTRIES {
-                        staging.limited = true;
-                        break;
-                    }
-                    let ep = entry.path();
-                    if entry.file_type().is_some_and(|t| t.is_file())
-                        && crate::paths::is_markdown(ep)
-                        && !crate::tree::is_excluded_with_hidden(root, ep, show_hidden)
-                    {
-                        if let Ok(sub_rel) = rel_string(root, ep) {
-                            if let Some(parsed) = read_and_parse_file(root, &sub_rel, ep)
-                                .filter(|doc| staging.admit(doc.index_bytes))
-                            {
-                                docs.push(parsed);
-                            }
-                        }
-                    }
-                }
-                prepared.push(PreparedPathUpdate::UpsertDir { dir_rel: rel, docs });
+                let delta = scan_directory(root, path, show_hidden, &mut staging,
+                    |rel, text| self.index.read().unwrap().has_text(rel, text));
+                prepared.push(PreparedPathUpdate::UpsertDir { dir_rel: rel, delta });
             } else if crate::tree::is_excluded_with_hidden(root, path, show_hidden)
                 || !crate::paths::is_markdown(path)
                 || !path.is_file()
@@ -1789,12 +1815,8 @@ impl SearchState {
                 PreparedPathUpdate::RemoveFile { rel } => {
                     changed |= idx.remove_rel(&rel);
                 }
-                PreparedPathUpdate::UpsertDir { dir_rel, docs } => {
-                    changed |= idx.remove_tree(&dir_rel);
-                    for parsed in docs {
-                        idx.insert_parsed_sorted(parsed);
-                        changed = true;
-                    }
+                PreparedPathUpdate::UpsertDir { dir_rel, delta } => {
+                    changed |= idx.apply_directory(&dir_rel, delta);
                 }
                 PreparedPathUpdate::UpsertFile { rel, parsed, .. } => {
                     idx.remove_rel(&rel);
@@ -2075,6 +2097,40 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].col, 46);
         assert_eq!(hits[0].preview, line);
+    }
+
+    #[test]
+    fn directory_events_reuse_unchanged_docs_and_refresh_links() {
+        let ws = TempWs::new();
+        let dir = ws.0.join("docs");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("keep.md"), "유지").unwrap();
+        fs::write(dir.join("edit.md"), "[이전](a.md)").unwrap();
+        fs::write(dir.join("gone.md"), "[삭제](a.md)").unwrap();
+        let state = SearchState::default();
+        let mut index = state.index.write().unwrap();
+        index.build(&ws.0, 1, false);
+        let keep = index.rel_to_id["docs/keep.md"];
+        let used = index.budget.used;
+        // 초기 구축 중 쌓인 폴더 이벤트를 반영해도 기존 문서 ID와 예산을 유지한다.
+        assert!(!index.upsert_path(&ws.0, 1, false, &dir));
+        assert_eq!(index.rel_to_id["docs/keep.md"], keep);
+        assert_eq!(index.budget.used, used);
+        assert_eq!(index.backlinks_for("docs/a.md").len(), 2);
+        drop(index);
+
+        fs::write(dir.join("edit.md"), "[변경](b.md)").unwrap();
+        fs::remove_file(dir.join("gone.md")).unwrap();
+        fs::write(dir.join("new.md"), "추가").unwrap();
+        assert!(state.on_fs_paths(&ws.0, 1, false, std::slice::from_ref(&dir)));
+        let index = state.index.read().unwrap();
+        assert_eq!(index.rel_to_id["docs/keep.md"], keep);
+        assert!(!index.rel_to_id.contains_key("docs/gone.md"));
+        assert!(index.backlinks_for("docs/a.md").is_empty());
+        assert_eq!(index.backlinks_for("docs/b.md").len(), 1);
+        assert!(index.search("이전", 10, || false).0.is_empty());
+        assert_eq!(index.search("변경", 10, || false).0.len(), 1);
+        assert_eq!(index.search("추가", 10, || false).0.len(), 1);
     }
 
     #[cfg(unix)]
