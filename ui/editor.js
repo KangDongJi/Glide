@@ -13,6 +13,8 @@ const Editor = (() => {
   let pending = new Set();
   let previous = '';
   let silentChange = false;
+  let sourceWrap = true;
+  try { sourceWrap = localStorage.getItem('mdv.sourceWrap') !== 'off'; } catch {}
   const phrases = {
     Find:'찾기', Replace:'바꾸기', next:'다음', previous:'이전', all:'모두 선택',
     'match case':'대소문자 구분', regexp:'정규식', 'by word':'단어 단위',
@@ -113,9 +115,21 @@ const Editor = (() => {
     }
   }
   // 라이브 프리뷰는 설정에서 켜고 끌 수 있도록 별도 칸(Compartment)에 둔다. 바꿔도 실행 취소 기록은 유지된다.
-  let liveCompartment;
+  let liveCompartment, wrapCompartment;
   const stateLiveMode = new WeakMap();
   function liveSlot() { return liveCompartment ??= new api.Compartment(); }
+  function wrapSlot() { return wrapCompartment ??= new api.Compartment(); }
+  function wrapExtension() { return sourceWrap ? api.EditorView.lineWrapping : []; }
+  function refreshWrap() {
+    if (!view || (wrapSlot().get(view.state) === api.EditorView.lineWrapping) === sourceWrap) return;
+    view.dispatch({ effects: wrapSlot().reconfigure(wrapExtension()) });
+    if (sourceWrap) view.scrollDOM.scrollLeft = 0;
+  }
+  function setSourceWrap(on) {
+    sourceWrap = on;
+    try { localStorage.setItem('mdv.sourceWrap', on ? 'on' : 'off'); } catch {}
+    refreshWrap();
+  }
   function isLiveOn() { return typeof LivePreview !== 'undefined' && LivePreview.enabled() && !!api?.markdown && !!api?.syntaxTree; }
   function liveExtensions() {
     return isLiveOn()
@@ -134,7 +148,7 @@ const Editor = (() => {
       const liveOn = isLiveOn();
       const created = State.create({
         doc:text,
-        extensions: [State.phrases.of(phrases), basicSetup, liveSlot().of(liveExtensions()), EditorView.lineWrapping, EditorView.contentAttributes.of({'aria-label':'Markdown 편집기'}),
+        extensions: [State.phrases.of(phrases), basicSetup, liveSlot().of(liveExtensions()), wrapSlot().of(wrapExtension()), EditorView.contentAttributes.of({'aria-label':'Markdown 편집기'}),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
             for (const mark of pending) mark.pos = u.changes.mapPos(mark.pos, 1);
@@ -166,13 +180,14 @@ const Editor = (() => {
       view.setState(saved?.state ?? createState(initial));
       // 탭 전환 시 라이브 프리뷰 설정이 바뀐 경우에만 Compartment를 재구성해 위젯·캐시를 유지한다.
       if (saved?.state && stateLiveMode.get(saved.state) !== isLiveOn()) refreshLive();
+      if (saved?.state) refreshWrap();
       const next = view.state;
       view.scrollDOM.scrollTop = saved?.scroll ?? 0;
-      view.scrollDOM.scrollLeft = saved?.left ?? 0;
+      view.scrollDOM.scrollLeft = sourceWrap ? 0 : saved?.left ?? 0;
       if (saved) requestAnimationFrame(() => {
         if (view?.state === next) {
           view.scrollDOM.scrollTop = saved.scroll;
-          view.scrollDOM.scrollLeft = saved.left;
+          view.scrollDOM.scrollLeft = sourceWrap ? 0 : saved.left;
         }
       });
     } else {
@@ -317,7 +332,7 @@ const Editor = (() => {
     if (cursor) view.focus();
   }
   return {init, load, dispose, detachIfState, setValue, getValue, snapshot, format, lineRange,
-    applyProperty, openBlock, refreshLive,
+    applyProperty, openBlock, refreshLive, isSourceWrap:() => sourceWrap, setSourceWrap,
     snapshotText:(saved, fallback) => saved?.state?.doc.toString() ?? saved?.text ?? fallback, insertAtCursor, bookmark, forget:m => pending.delete(m), valid:m => pending.has(m),
     getTopLine, getCursorLine, revealLine, replaceValue, replaceRanges, scrollElement, visitSourceLines, focus:() => (view ?? area)?.focus(), isCM:() => !!view,
     select:(a,b) => {

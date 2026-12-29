@@ -127,6 +127,7 @@
             <div id="workspaceRecentTitle" class="workspace-recent-title">최근 작업 폴더</div>
             <div id="workspaceRecentList"></div>
           </div>
+          <button type="button" id="workspaceCollapseAll" class="app-menu-item" role="menuitem" tabindex="-1" disabled>모든 폴더 접기</button>
           <button type="button" id="workspaceToggleHidden" class="app-menu-item" role="menuitem" tabindex="-1"><span>숨김 폴더 표시</span><kbd class="app-menu-kbd"></kbd></button>
         </div>
       </div>
@@ -196,7 +197,10 @@
         <p id="startupStatus" role="status">Glide를 준비하는 중…</p>
       </section>
       <article class="doc" id="doc">
-        <p class="doc-path" id="docCrumb" hidden></p>
+        <header class="doc-header" id="docHeader" hidden>
+          <p class="doc-path" id="docCrumb"></p>
+          <button type="button" class="blk-btn doc-copy" id="copyDocument" title="Markdown 원문 전체 복사"><svg aria-hidden="true"><use href="#i-copy"/></svg>원문 전체 복사</button>
+        </header>
         <div id="saveError" aria-live="polite" hidden></div>
         <div id="docBanners"></div>
         <div id="docMeta"></div>
@@ -237,6 +241,12 @@
         <span class="outline-hint" aria-hidden="true">목차</span>
       </div>
     </section>
+    <nav id="outlineDock" class="outline-dock" aria-label="문서 목차" hidden>
+      <div class="outline-dock-head">
+        <span class="outline-dock-title" aria-hidden="true">목차</span>
+        <button type="button" id="toggleOutlineDock" class="icon-btn icon-sm outline-dock-toggle" aria-controls="outlineList" aria-expanded="true" aria-label="목차 접기" title="목차 접기"><svg aria-hidden="true"><use href="#i-chevron"/></svg></button>
+      </div>
+    </nav>
     <div class="panel-resize right-resize" id="rightResize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="rightPanel" aria-label="미니맵 너비" aria-description="드래그 또는 방향키로 너비 조절" aria-valuemin="80" aria-valuemax="160" aria-valuenow="128"></div>
     <aside class="right-panel" id="rightPanel" aria-label="미니맵">
       <div id="minimapPane" class="rp-body minimap-pane">
@@ -420,6 +430,10 @@
         <input type="checkbox" role="switch" class="setting-toggle" id="settingMap">
       </div>
       <div class="setting-row">
+        <label for="settingFixedToc">목차 항상 표시</label>
+        <input type="checkbox" role="switch" class="setting-toggle" id="settingFixedToc">
+      </div>
+      <div class="setting-row">
         <span><span id="panelWidthSetting">패널 너비</span><output id="settingPanelWidths" class="setting-detail"></output></span>
         <button type="button" class="pill" id="resetPanelWidths" aria-labelledby="panelWidthSetting resetPanelWidths">기본값 복원</button>
       </div>
@@ -432,6 +446,10 @@
           <label><input type="radio" name="settingsEditSplit" value="source" checked><span>원문만</span></label>
           <label><input type="radio" name="settingsEditSplit" value="split"><span>나란히 분할</span></label>
         </div>
+      </div>
+      <div class="setting-row">
+        <label for="settingSourceWrap">원문 자동 줄 바꿈</label>
+        <input type="checkbox" role="switch" class="setting-toggle" id="settingSourceWrap" checked>
       </div>
       <div class="setting-row">
         <label for="settingSyncScroll">분할 편집 스크롤 연동<span class="setting-detail">원문과 미리보기 스크롤 위치를 함께 맞춥니다</span></label>
@@ -492,19 +510,7 @@
       </div>
     </form>
   </dialog>
-  <dialog id="codeLanguageDialog" class="p4-modal" aria-labelledby="codeLanguageTitle">
-    <form method="dialog" class="create-doc-form">
-      <h2 id="codeLanguageTitle">코드 언어 변경</h2>
-      <div class="create-doc-field">
-        <label for="codeLanguageSelect">언어</label>
-        <select id="codeLanguageSelect" autofocus></select>
-      </div>
-      <div class="create-doc-actions">
-        <button type="submit" class="pill" value="cancel">취소</button>
-        <button type="submit" id="codeLanguageSave" class="pill primary" value="save">저장</button>
-      </div>
-    </form>
-  </dialog>
+  <div id="codeLanguageList" class="app-menu code-language-list" role="menu" aria-label="코드 언어" hidden></div>
   <dialog id="workspaceSearchDialog" class="p4-modal p4-search-modal" aria-label="작업 폴더 검색">
     <form id="wsSearchForm" class="ws-search-head">
       <label class="search-field"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="wsSearchInput" type="search" role="combobox" aria-controls="wsSearchList" aria-expanded="false" aria-autocomplete="list" aria-label="작업 폴더 검색어" placeholder="파일명 또는 문서 내용" autocomplete="off" spellcheck="false"></label>

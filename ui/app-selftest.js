@@ -201,14 +201,56 @@ const SelfTest = (() => {
     // 1. 목차 클릭 → 도착 제목 강조 & 현재 제목 목차 표시 (한글 포함)
     Enhance.openOutline();
     await new Promise((r) => setTimeout(r, 100));
-    const tocBtns = [...document.querySelectorAll('#tocPane .toc-link')];
+    const tocBtns = [...document.querySelectorAll('#outlineList .toc-link')];
     const targetTocBtn = tocBtns.find((b) => b.textContent.includes('끝 한국어 제목'));
     targetTocBtn?.click();
     await new Promise((r) => setTimeout(r, 120));
     const targetHeading = body.querySelector('#h-끝-한국어-제목');
-    const tocActiveText = $('#tocPane .toc-link.active')?.textContent || '';
-    const tocActiveAria = $('#tocPane .toc-link.active')?.getAttribute('aria-current') || '';
+    const tocActiveText = $('#outlineList .toc-link.active')?.textContent || '';
+    const tocActiveAria = $('#outlineList .toc-link.active')?.getAttribute('aria-current') || '';
     const headingArrived = !!targetHeading?.classList.contains('heading-arrived');
+
+    const fixedTocWasEnabled = Enhance.isFixedTocEnabled();
+    const content = $('#content');
+    const scrollBeforeToc = content.scrollTop;
+    const dockToggle = $('#toggleOutlineDock');
+    const outlineTrigger = $('#btnOutline');
+    const setting = $('#settingFixedToc');
+    const savedFixedToc = localStorage.getItem('mdv.fixedToc');
+    const measureDock = () => ({
+      dock: $('#outlineDock').offsetWidth,
+      content: content.clientWidth,
+      line: Viewer.captureAnchor()?.line,
+      rail: !$('#outlineRail').hidden,
+      popup: !$('#tocPane').hidden,
+      host: $('#outlineList').parentElement.id,
+      focused: document.activeElement.id,
+      fixedEnabled: Enhance.isFixedTocEnabled(),
+      saved: localStorage.getItem('mdv.fixedToc'),
+    });
+    let fixedToc;
+    try {
+      Enhance.setFixedTocEnabled(false, false);
+      const regular = measureDock();
+      Enhance.setFixedTocEnabled(true, false);
+      content.scrollTop = 160;
+      dockToggle.focus({ preventScroll: true });
+      const expanded = measureDock();
+      dockToggle.click();
+      const collapsed = measureDock();
+      outlineTrigger.click();
+      const popup = { ...measureDock(), settingsAction: !!$('#tocPane button[aria-controls="outlineDock"]') };
+      $('#btnSidebarSettings').click();
+      const settingOff = $('#settingsPanel').open && !setting.checked;
+      setting.click();
+      $('#settingsClose').click();
+      fixedToc = { regular, expanded, collapsed, popup, settingOff, reopened: measureDock() };
+    } finally {
+      if (savedFixedToc === null) localStorage.removeItem('mdv.fixedToc');
+      else localStorage.setItem('mdv.fixedToc', savedFixedToc);
+      Enhance.setFixedTocEnabled(fixedTocWasEnabled, false);
+      content.scrollTop = scrollBeforeToc;
+    }
 
     // 2. Mermaid 휠 확대: 일반 휠은 통과, Ctrl+휠만 확대 + 원문은 요청 시에만
     const card = body.querySelector('.mermaid-card.mermaid-ok');
@@ -314,6 +356,7 @@ const SelfTest = (() => {
     // 7. 상대 링크 #fragment 클릭 준비 완료 → 보고 후 링크 클릭으로 p3a-plus-target.md로 이동
     window.__p3aPlusUiPart = {
       toc: { headingArrived, tocActiveText, tocActiveAria },
+      fixedToc,
       wheel: { wheelNormalPrevented, wheelNormalZoomSame, wheelCtrlPrevented, wheelCtrlZoomed },
       rawOnReq: { mermaidSrcHiddenInit, mermaidSrcShownOnReq, katexSrcHiddenInit, katexSrcShownOnReq, katexRestored },
       widths,
@@ -359,7 +402,7 @@ const SelfTest = (() => {
           targetFound: !!target,
           relTop: tRect ? Math.round(tRect.top - cRect.top) : null,
           arrivedClass: !!target?.classList.contains('heading-arrived'),
-          tocActiveText: $('#tocPane .toc-link.active')?.textContent || '',
+          tocActiveText: $('#outlineList .toc-link.active')?.textContent || '',
         },
         cspViolations: state.cspViolations,
       },
@@ -1263,7 +1306,7 @@ const SelfTest = (() => {
     // 6. 우측 패널 목차·미니맵
     Enhance.openOutline();
     await new Promise((r) => setTimeout(r, 80));
-    const tocItems = document.querySelectorAll('#tocPane .toc-link').length;
+    const tocItems = document.querySelectorAll('#outlineList .toc-link').length;
     const minimapPref = savedMinimapPref();
     Enhance.setMinimapEnabled(true, false);
     await new Promise((r) => setTimeout(r, 120));

@@ -67,12 +67,18 @@ const Viewer = (() => {
     return parseInt(el.dataset.sourcepos, 10) || 0;
   }
 
+  function contentTop() {
+    const top = content().getBoundingClientRect().top;
+    const header = $('#docHeader');
+    return top + (header.parentElement.id === 'doc' ? header.offsetHeight : 0);
+  }
+
   /** 화면 최상단 블록의 시작 줄과 블록 안 위치 비율 (이진 탐색으로 O(log N) 측정) */
   function captureAnchor() {
     const c = content();
     const list = blocks();
     if (!list.length) return null;
-    const top = c.getBoundingClientRect().top;
+    const top = contentTop();
     let lo = 0, hi = list.length - 1, found = -1, foundRect = null;
     while (lo <= hi) {
       const mid = (lo + hi) >>> 1;
@@ -117,7 +123,7 @@ const Viewer = (() => {
 
   function scrollToBlock(el, ratio) {
     const c = content();
-    const top = c.getBoundingClientRect().top;
+    const top = contentTop();
     const r = el.getBoundingClientRect();
     c.scrollTop += (r.top - top) + ratio * r.height;
   }
@@ -236,5 +242,5 @@ const Viewer = (() => {
   /** 새 문서를 열 때: 진행 중인 보정을 모두 무효화 */
   function resetAnchor() { generation++; clearTimeout(restoreTimer); }
 
-  return { activateBody, rememberBody, dropBody, captureAnchor, restoreAnchor, resetAnchor, mapLine, blocks, startLine, frontmatterNode, scrollToBlock, blockAtOrAfter };
+  return { activateBody, rememberBody, dropBody, captureAnchor, restoreAnchor, resetAnchor, mapLine, blocks, startLine, frontmatterNode, scrollToBlock, blockAtOrAfter, contentTop };
 })();

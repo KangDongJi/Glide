@@ -171,6 +171,33 @@ $$
                 str(toc),
             )
 
+            fixed_toc = r_ui.get("fixedToc") or {}
+            regular = fixed_toc.get("regular") or {}
+            expanded = fixed_toc.get("expanded") or {}
+            collapsed = fixed_toc.get("collapsed") or {}
+            popup = fixed_toc.get("popup") or {}
+            reopened = fixed_toc.get("reopened") or {}
+            runner.check(
+                "④ 고정 목차 접기와 설정 복원에서 읽기 위치·포커스·설정 저장",
+                expanded.get("dock") == reopened.get("dock") == 216
+                and regular.get("dock") == collapsed.get("dock") == 0
+                and regular.get("content") == collapsed.get("content")
+                and (collapsed.get("content") or 0) > (expanded.get("content") or 0)
+                and expanded.get("content") == reopened.get("content")
+                and expanded.get("line") is not None
+                and expanded.get("line") == collapsed.get("line") == popup.get("line") == reopened.get("line")
+                and regular.get("rail") is True
+                and collapsed.get("rail") is True and collapsed.get("popup") is False
+                and collapsed.get("fixedEnabled") is False and collapsed.get("saved") == "off"
+                and collapsed.get("focused") == "btnOutline"
+                and popup.get("popup") is True and popup.get("settingsAction") is False
+                and popup.get("host") == "tocPane"
+                and fixed_toc.get("settingOff") is True
+                and reopened.get("rail") is False and reopened.get("popup") is False
+                and reopened.get("host") == "outlineDock" and reopened.get("saved") == "on",
+                str(fixed_toc),
+            )
+
             wh = r_ui.get("wheel") or {}
             raw = r_ui.get("rawOnReq") or {}
             runner.check(
