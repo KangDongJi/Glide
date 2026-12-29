@@ -256,7 +256,11 @@ input::placeholder { color: var(--muted); opacity: 1; }
 }
 .left-grip { inset-inline-end: -5px; }
 .navigator-grip { inset-inline-start: -5px; }
-.stage { position: relative; grid-column: 1; min-height: 0; min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+.stage { --doc-width: 780px; --doc-gutter: 44px; position: relative; grid-column: 1; min-height: 0; min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+.document-header-inner { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: min(100%, var(--doc-width)); margin-inline: auto; padding: 17px var(--doc-gutter) 0; }
+.reading-content > .document-header-inner { position: sticky; top: 0; z-index: 2; background: var(--paper); }
+.doc-path { min-width: 0; margin: 0; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.copy-document { flex: none; color: var(--ui-foreground); font-size: 12px; }
 .search-backdrop { position: fixed; inset: 0; z-index: 7; background: color-mix(in srgb, var(--ui-foreground) 18%, transparent); backdrop-filter: blur(1.5px); }
 .find-bar { position: fixed; z-index: 8; display: grid; grid-template-columns: minmax(0, 1fr) auto; width: min(520px, calc(100vw - 16px)); background: var(--paper); border-radius: 12px; box-shadow: var(--shadow); }
 #workspaceSearch { width: min(560px, calc(100vw - 24px)); border: 1px solid var(--line); }
@@ -294,7 +298,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .find-result-excerpt { grid-column: 1 / -1; }
 .find-result mark { border-radius: 2px; background: var(--accent-soft); color: var(--ink); font-weight: 650; }
 .find-results .links-detail { margin: 7px 10px; }
-.find-bar.inline-find { position: absolute; top: 10px; right: calc(var(--map-width) + var(--outline-width) + 14px); z-index: 6; grid-template-columns: auto minmax(0, 1fr) auto auto; width: min(444px, calc(100% - var(--map-width) - var(--outline-width) - 24px)); align-items: center; gap: 0 3px; min-height: 38px; padding: 3px 6px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+.find-bar.inline-find { position: absolute; top: calc(10px + var(--document-header-height, 0px)); right: calc(var(--map-width) + var(--outline-width) + 14px); z-index: 6; grid-template-columns: auto minmax(0, 1fr) auto auto; width: min(444px, calc(100% - var(--map-width) - var(--outline-width) - 24px)); align-items: center; gap: 0 3px; min-height: 38px; padding: 3px 6px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
 .find-replace-toggle { grid-column: 1; grid-row: 1; width: 24px; flex-basis: 24px; min-height: 28px; color: var(--muted); }
 .find-replace-toggle .icon { width: 13px; height: 13px; transform: rotate(-90deg); transition: transform .12s ease; }
 .find-replace-toggle[aria-expanded="true"] .icon { transform: rotate(0deg); }
@@ -323,12 +327,12 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .document-surface.source-map { grid-template-columns: minmax(0, 1fr) var(--map-width); }
 .source-map .document-nav { height: 100%; }
 .source-map #mapOutline { visibility: hidden; }
-.source-map textarea { scrollbar-width: none; }
-.source-map textarea::-webkit-scrollbar { width: 0; }
+.source-map textarea[wrap="soft"] { scrollbar-width: none; }
+.source-map textarea[wrap="soft"]::-webkit-scrollbar { width: 0; }
 .reading-pane { min-width: 0; min-height: 0; display: grid; }
 .reading-pane > .reading, .reading-pane > .folder-progress { grid-area: 1 / 1; }
 .reading-pane > .folder-progress { align-self: start; z-index: 1; pointer-events: none; }
-.reading { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--map-width) + var(--outline-width)); align-items: start; overflow: auto; scrollbar-gutter: stable; min-width: 0; min-height: 0; background: var(--paper); }
+.reading { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--map-width) + var(--outline-width)); align-items: start; overflow: auto; scroll-padding-top: var(--document-header-height, 0px); scrollbar-gutter: stable; min-width: 0; min-height: 0; background: var(--paper); }
 .reading.has-minimap { scrollbar-width: none; scrollbar-gutter: auto; }
 .reading.has-minimap::-webkit-scrollbar { display: none; }
 .reading-content { grid-column: 1; min-width: 0; }
@@ -362,7 +366,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
   src: local("Apple SD Gothic Neo"), local("Malgun Gothic");
   unicode-range: U+0020, U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7FF;
 }
-.article { --doc-width: 780px; --doc-fs: 16px; --doc-lh: 1.76; --doc-gutter: 44px; width: min(100%, var(--doc-width)); padding: 27px var(--doc-gutter) 110px; margin: 0 auto; color: var(--ink); font-size: var(--doc-fs); line-height: var(--doc-lh); word-break: keep-all; overflow-wrap: anywhere; }
+.article { --doc-fs: 16px; --doc-lh: 1.76; width: min(100%, var(--doc-width)); padding: 5px var(--doc-gutter) 110px; margin: 0 auto; color: var(--ink); font-size: var(--doc-fs); line-height: var(--doc-lh); word-break: keep-all; overflow-wrap: anywhere; }
 .article[data-doc-font="nanum-gothic"] { --doc-font: var(--doc-font-nanum-gothic); }
 .article[data-doc-font="nanum-square"] { --doc-font: var(--doc-font-nanum-square); }
 .article[data-doc-font="roboto"] { --doc-font: var(--doc-font-roboto); }
@@ -370,7 +374,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .article[data-doc-font="system-serif"] { --doc-font: var(--doc-font-system-serif); }
 .article[data-doc-font="nanum-myeongjo"] { --doc-font: var(--doc-font-nanum-myeongjo); }
 .article[data-doc-font="d2coding"] { --doc-font: var(--doc-font-d2coding); }
-.article :is(p,li,th,td,dd,blockquote):not(.doc-path,.doc-alert *,.inline-toc *,.erd-card *,.diagram *) { font-family: var(--doc-font); }
+.article :is(p,li,th,td,dd,blockquote):not(.doc-alert *,.inline-toc *,.erd-card *,.diagram *) { font-family: var(--doc-font); }
 .article:where([data-doc-font]:not([data-doc-font="system"])) :is(h1,h2,h3,h4,h5,h6):not(.inline-toc *,.erd-card *,.diagram *) { font-family: var(--doc-font); }
 .article h1, .article h2, .article h3, .article h4 { color: var(--ink); line-height: 1.28; letter-spacing: -.027em; text-wrap: balance; }
 .article h1 { font-size: 2em; margin: 0 0 14px; font-weight: 750; letter-spacing: -.034em; }
@@ -378,7 +382,6 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .article h3 { font-size: 1.1875em; margin: 32px 0 8px; }
 .article h4 { font-size: 1em; margin: 24px 0 6px; font-weight: 650; }
 .article p { margin: 13px 0; text-wrap: pretty; }
-.article .doc-path { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 1.55; }
 .article ul, .article ol { margin: 12px 0; padding-left: 25px; }
 .article li { margin: 4px 0; }
 .article li > :is(ul, ol) { margin: 4px 0; }
@@ -393,7 +396,8 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .article pre code { background: transparent; padding: 0; font-size: inherit; }
 .preview-code-card { margin: 1.4em 0; border: 1px solid var(--hairline); border-radius: 8px; background: var(--code); }
 .preview-code-header { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--hairline); }
-.preview-code-language { min-height: 24px; padding: 0 8px; font: 600 12px var(--mono); }
+.preview-code-language { flex: none; min-height: 26px; gap: 5px; padding: 0 7px 0 8px; font: 600 12px var(--mono); }
+.preview-code-language .icon { width: 12px; height: 12px; }
 .preview-code-filename { color: var(--muted); font: 12px var(--mono); overflow-wrap: anywhere; }
 .article .preview-code-card pre { margin: 0; border: 0; background: transparent; }
 .preview-code-card :is(.hljs-keyword,.hljs-literal,.hljs-number,.hljs-string) { color: var(--accent); font-weight: 600; }
@@ -514,14 +518,27 @@ details[open] summary .chev { transform: rotate(180deg); }
 .outline-trigger-sections .outline-mark[aria-current]::after { content: none; }
 .popup.outline-popup { --anchor-gap: 4px; display: flex; flex-direction: column; width: max-content; min-width: 180px; max-width: min(380px, calc(100vw - 44px)); max-height: min(60dvh, 380px); overflow: visible; padding: 0; border: 1px solid var(--line); }
 .outline-popup::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 100%; width: calc(var(--anchor-gap) + 2px); }
-.outline-popup .toc-list { display: flex; flex-direction: column; gap: 1px; min-width: 0; min-height: 0; max-height: none; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; margin: 0; padding: 4px; }
-.outline-popup .toc-link { flex: 0 0 auto; width: 100%; min-height: 26px; padding: 3px 10px 3px 8px; padding-inline-start: calc(8px + min(var(--level), 4) * 10px); font-size: 13px; line-height: 1.45; }
-.outline-popup .toc-link:hover { color: var(--ink); background: var(--nav); }
-.outline-popup .toc-link[aria-current] { color: var(--ink); background: var(--selected); font-weight: 650; }
-.outline-popup .toc-link:focus-visible { outline-offset: -2px; }
-.outline-popup .toc-link span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.outline-dock { display: flex; flex-direction: column; flex: 0 0 var(--outline-width); min-width: 0; border-inline-start: 1px solid var(--line); background: var(--nav); }
+.outline-dock-head { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 6px 7px 6px 12px; border-block-end: 1px solid var(--hairline); }
+.outline-dock-title { color: var(--muted); font-size: 12px; font-weight: 650; }
+.outline-dock-toggle { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--ui-foreground-muted); }
+.outline-dock-toggle:hover { color: var(--ink); background: var(--selected); }
+.outline-dock-toggle:focus-visible { outline-offset: -2px; }
+.outline-dock-toggle .icon { width: 15px; height: 15px; }
+#outlineList { display: flex; flex-direction: column; gap: 1px; min-width: 0; min-height: 0; max-height: none; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; margin: 0; padding: 4px; }
+.outline-dock #outlineList { padding: 4px 3px 10px 8px; }
+#outlineList .toc-link { flex: 0 0 auto; width: 100%; min-height: 26px; padding: 3px 10px 3px 8px; padding-inline-start: calc(8px + min(var(--level), 4) * 10px); font-size: 13px; line-height: 1.45; }
+#outlineList .toc-link:hover { color: var(--ink); background: var(--nav); }
+#outlineList .toc-link[aria-current] { color: var(--ink); background: var(--selected); font-weight: 650; }
+#outlineList .toc-link:focus-visible { outline-offset: -2px; }
+#outlineList .toc-link span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.outline-dock #outlineList .toc-major { font-weight: 600; }
+.outline-dock #outlineList .toc-major:not(:first-child) { margin-block-start: 4px; }
+.outline-dock #outlineList .toc-link:hover { background: color-mix(in srgb, var(--nav), var(--selected)); }
+.outline-dock #outlineList .toc-link[aria-current] { background: var(--selected); font-weight: 650; }
 .minimap { flex: 0 0 var(--map-width); background: var(--map-bg); }
 .map-surface { --map-outline-width: 18px; position: relative; min-height: 0; flex: 1; overflow: hidden; touch-action: none; cursor: ns-resize; }
+.document-nav:has(.outline-dock:not([hidden])) .map-surface { --map-outline-width: 0px; }
 .map-outline { position: absolute; inset: 0 auto 0 0; width: var(--map-outline-width); z-index: 1; }
 .map-outline-trigger { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; background: transparent; }
 .map-outline-trigger:focus-visible { outline-offset: -2px; }
@@ -629,8 +646,10 @@ details[open] summary .chev { transform: rotate(180deg); }
 .statusbar .icon { width: 14px; height: 14px; }
 .statusbar #resolveConflict { padding-inline: 4px; }
 .statusbar time { flex: none; margin-inline-start: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.editor { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--source-bg); }
+.editor-pane { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--source-bg); }
+.editor { grid-row: 2; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 .editor textarea { position: relative; display: block; width: 100%; height: 100%; margin: 0; padding: 12px 16px; resize: none; background: transparent; border: 0; font: 13px/1.7 var(--mono); color: var(--ink); caret-color: var(--ink); }
+.editor textarea[wrap="off"] { white-space: pre; overflow-wrap: normal; }
 .editor textarea:focus-visible { outline: none; }
 .source-active-line { position: absolute; inset: 0 0 auto; border-inline-start: 2px solid var(--accent); background: color-mix(in srgb, var(--accent-soft) 65%, var(--source-bg)); pointer-events: none; }
 .editor:not(:focus-within) .source-active-line { visibility: hidden; }
@@ -639,6 +658,11 @@ details[open] summary .chev { transform: rotate(180deg); }
   .editor textarea:focus-visible { outline: 1px solid CanvasText; outline-offset: -1px; }
 }
 .popup { position: fixed; z-index: 8; min-width: 194px; max-width: calc(100vw - 18px); max-height: min(72dvh, 530px); overflow: auto; background: var(--paper); border-radius: 8px; padding: 5px; box-shadow: var(--shadow); }
+.popup.code-language-list { width: min(208px, calc(100vw - 16px)); min-width: 0; max-height: 248px; border: 1px solid var(--line); overscroll-behavior: contain; }
+.code-language-list .button { display: flex; justify-content: space-between; width: 100%; min-height: 28px; font-size: 12px; text-align: start; }
+.code-language-list .button[aria-selected="true"] { color: var(--accent); font-weight: 650; background: var(--accent-soft); }
+.code-language-list .button:focus-visible { outline-offset: -2px; }
+.code-language-list .icon { width: 13px; height: 13px; }
 .popup button[data-menu-action] { display: flex; width: 100%; justify-content: space-between; text-align: left; font-size: 13px; }
 .open-tabs-menu { width: 264px; overscroll-behavior: contain; }
 .open-tabs-menu .button { padding-block: 5px; }
@@ -717,7 +741,7 @@ details[open] summary .chev { transform: rotate(180deg); }
 .update-preview-progress progress::-moz-progress-bar { background: var(--accent); }
 .update-preview-progress span { flex: none; min-width: 3ch; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; text-align: end; }
 @media print {
-  .update-preview, .table-width-handle { display: none !important; }
+  .update-preview, .table-width-handle, .copy-document { display: none !important; }
   .table-wrap { width: fit-content; }
   .article .table-wrap table { width: auto; min-width: 0; }
   .article .table-wrap :is(th, td) { min-width: 0; }
@@ -807,8 +831,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 .dialog-results { display: grid; max-height: 42dvh; margin: 8px 0; gap: 3px; overflow: auto; }
 .dialog-results .button { justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
-#codeLanguageDialog { width: min(380px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line); }
-#codeLanguageSelect { width: 100%; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
 #newDialog { width: min(380px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); background: var(--shell); }
 #newForm { display: grid; gap: 16px; padding: 20px; }
 .new-header { display: grid; gap: 7px; min-width: 0; }
@@ -841,7 +863,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   .window-control { width: 33px; }
 }
 @media (max-width: 960px) {
-  .article { --doc-gutter: 16px; }
+  .stage { --doc-gutter: 16px; }
 }
 @media (max-width: 600px) {
   body { --nav-width: 73px; }
@@ -857,7 +879,9 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   .mode-control .icon-button { min-width: 27px; width: auto; padding-inline: 5px; flex-basis: 27px; }
   .change-label { display: none; }
   .mode-control { gap: 0; }
-  .article { --doc-gutter: 22px; padding-block: 21px 65px; }
+  .stage { --doc-gutter: 22px; }
+  .document-header-inner { padding-block-start: 11px; }
+  .article { padding-block-end: 65px; }
 }
 @media (max-width: 425px) {
   .popup.cascade-menu { grid-template-columns: 128px minmax(0, 1fr); }
@@ -914,6 +938,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-3.5 5-12 5"/></symbol>
   <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
   <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
 </svg>
 <header class="windowbar" id="windowBar">
  <div class="navigation-strip">
@@ -1004,15 +1029,21 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       </div>
     </div>
     <div id="documentSurface" class="document-surface">
-      <section id="editor" class="editor" hidden>
-        <div id="sourceActiveLine" class="source-active-line" aria-hidden="true" hidden></div>
-        <textarea id="source" aria-label="Markdown 원문" spellcheck="false"></textarea>
+      <section id="editor" class="editor-pane" hidden>
+        <div class="editor">
+          <div id="sourceActiveLine" class="source-active-line" aria-hidden="true" hidden></div>
+          <textarea id="source" aria-label="Markdown 원문" spellcheck="false" wrap="soft"></textarea>
+        </div>
       </section>
       <div id="editGrip" class="separator" tabindex="0" role="separator" aria-label="편집 영역 너비" aria-orientation="vertical" aria-valuemin="30" aria-valuemax="70" hidden></div>
       <div id="readingPane" class="reading-pane">
         <div id="documentProgress" class="folder-progress" aria-hidden="true" hidden></div>
         <section id="reading" class="reading" aria-label="문서 보기" tabindex="0">
           <div class="reading-content">
+            <header id="documentHeader" class="document-header-inner" hidden>
+              <p id="documentPath" class="doc-path"></p>
+              <button type="button" class="button outline copy-document" id="copyDocument" title="Markdown 원문 전체 복사"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>원문 전체 복사</span></button>
+            </header>
             <article id="article" class="article"></article>
             <div id="documentLoading" class="document-loading" hidden>
               <div class="loading-character-scene" aria-hidden="true">
@@ -1034,6 +1065,12 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
           </div>
           <aside id="documentNav" class="document-nav" aria-label="문서 탐색" hidden>
             <button type="button" id="outlineTrigger" class="outline-trigger" aria-label="목차" aria-controls="outlinePopup" aria-expanded="false" hidden></button>
+            <div id="outlineDock" class="outline-dock" hidden>
+              <div class="outline-dock-head">
+                <span class="outline-dock-title" aria-hidden="true">목차</span>
+                <button type="button" id="toggleOutlineDock" class="outline-dock-toggle" aria-controls="outlineList" aria-expanded="true" aria-label="목차 접기" title="목차 접기"><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+              </div>
+            </div>
             <div id="minimap" class="minimap" role="region" aria-label="미니맵" hidden>
               <div id="mapSurface" class="map-surface">
                 <div id="mapOutline" class="map-outline">
@@ -1227,6 +1264,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
         <input type="checkbox" role="switch" class="setting-toggle" id="settingMap">
       </div>
       <div class="setting-row">
+        <label for="settingFixedToc">목차 항상 표시</label>
+        <input type="checkbox" role="switch" class="setting-toggle" id="settingFixedToc">
+      </div>
+      <div class="setting-row">
         <span><span id="panelWidthSetting">패널 너비</span><output id="settingPanelWidths" class="setting-detail"></output></span>
         <button type="button" class="button outline" id="resetPanelWidths" aria-labelledby="panelWidthSetting resetPanelWidths">기본값 복원</button>
       </div>
@@ -1239,6 +1280,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
           <label><input type="radio" name="settingsEditSplit" value="source" checked><span>원문만</span></label>
           <label><input type="radio" name="settingsEditSplit" value="split"><span>나란히 분할</span></label>
         </div>
+      </div>
+      <div class="setting-row">
+        <label for="settingSourceWrap">원문 자동 줄 바꿈</label>
+        <input type="checkbox" role="switch" class="setting-toggle" id="settingSourceWrap" checked>
       </div>
       <div class="setting-row">
         <label for="settingSyncScroll">분할 편집 스크롤 연동<span class="setting-detail">원문과 미리보기 스크롤 위치를 함께 맞춥니다</span></label>
@@ -1268,9 +1313,12 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   </footer>
 </dialog>
 <div id="menu" class="popup" hidden></div>
+<div id="codeLanguageList" class="popup code-language-list" role="listbox" aria-label="코드 언어" hidden></div>
 <div id="openTabsMenu" class="popup open-tabs-menu" role="menu" aria-label="열린 탭" hidden></div>
 <div id="workspaceFolderMenu" class="popup workspace-folder-menu" role="menu" aria-label="작업 폴더" hidden></div>
-<div id="outlinePopup" class="popup outline-popup" hidden><nav id="outlineList" class="toc-list" aria-label="문서 목차"></nav></div>
+<div id="outlinePopup" class="popup outline-popup" hidden>
+  <nav id="outlineList" class="toc-list" aria-label="문서 목차"></nav>
+</div>
 <section id="linksPopup" class="popup links-popup" aria-label="관련 링크" hidden>
   <div class="links-group">
     <h2 class="links-title">이 문서를 가리키는 링크</h2>
@@ -1311,19 +1359,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       <button type="submit" class="button" value="cancel" autofocus>취소</button>
       <button type="submit" class="button confirm-discard" value="discard">저장하지 않고 닫기</button>
       <button type="submit" class="button primary" value="save">저장 후 닫기</button>
-    </div>
-  </form>
-</dialog>
-<dialog id="codeLanguageDialog" aria-labelledby="codeLanguageTitle">
-  <form method="dialog">
-    <h2 id="codeLanguageTitle">코드 언어 변경</h2>
-    <div class="new-field">
-      <label for="codeLanguageSelect">언어</label>
-      <select id="codeLanguageSelect" autofocus></select>
-    </div>
-    <div class="dialog-actions">
-      <button type="submit" class="button outline" value="cancel">취소</button>
-      <button type="submit" class="button primary" id="codeLanguageSave" value="save">저장</button>
     </div>
   </form>
 </dialog>
@@ -1573,11 +1608,13 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     split: savedWidth('split'),
     leftOn: prefs.leftOn !== false,
     mapOn: !compareOutline && prefs.mapOn !== false,
+    fixedToc: prefs.fixedToc === true,
     width: Object.hasOwn(docWidths, prefs.width) ? prefs.width : '보통',
     docFont: Object.hasOwn(docFonts, prefs.docFont) ? prefs.docFont : 'system',
     fontSize: Object.hasOwn(docFontSizes, prefs.fontSize) ? prefs.fontSize : 'normal',
     lineHeight: Object.hasOwn(docLineHeights, prefs.lineHeight) ? prefs.lineHeight : 'normal',
     autoFoldCode: prefs.autoFoldCode !== false,
+    sourceWrap: prefs.sourceWrap !== false,
     syncScroll: prefs.syncScroll !== false,
     inlineEdit: prefs.inlineEdit !== false,
     theme: ['system', 'light', 'dark'].includes(prefs.theme) ? prefs.theme : 'system',
@@ -1596,9 +1633,13 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   const layout = $('layout');
   const stage = $('stage');
   const documentSurface = $('documentSurface');
+  const documentHeader = $('documentHeader');
+  const editor = $('editor');
   const reading = $('reading');
   const article = $('article');
+  const codeLanguageList = $('codeLanguageList');
   const source = $('source');
+  source.wrap = state.sourceWrap ? 'soft' : 'off';
   const sourceActiveLine = $('sourceActiveLine');
   const settingsPanel = $('settingsPanel');
   const settingsCategories = $('settingsCategories');
@@ -1657,10 +1698,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   let diagramId = 0;
 
   function storePreferences() {
-    const { left, navigator: navigatorWidth, split, leftOn, mapOn, width, docFont, fontSize, lineHeight, autoFoldCode, editView, syncScroll, inlineEdit, theme, showHidden, recentFolders } = state;
+    const { left, navigator: navigatorWidth, split, leftOn, mapOn, fixedToc, width, docFont, fontSize, lineHeight, autoFoldCode, editView, sourceWrap, syncScroll, inlineEdit, theme, showHidden, recentFolders } = state;
     // 비교 주소에서 바꾼 미니맵 표시 여부는 일반 미리보기 설정에 저장하지 않는다.
     const storedMapOn = compareOutline ? prefs.mapOn : mapOn;
-    try { localStorage.setItem(prefKey, JSON.stringify({ left, navigatorWidth, split, leftOn, mapOn: storedMapOn, width, docFont, fontSize, lineHeight, autoFoldCode, editView, syncScroll, inlineEdit, theme, showHidden, recentFolders })); } catch {}
+    try { localStorage.setItem(prefKey, JSON.stringify({ left, navigatorWidth, split, leftOn, mapOn: storedMapOn, fixedToc, width, docFont, fontSize, lineHeight, autoFoldCode, editView, sourceWrap, syncScroll, inlineEdit, theme, showHidden, recentFolders })); } catch {}
   }
 
   function element(tag, text, className) {
@@ -1710,6 +1751,16 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     clearTimeout(statusTimer);
     $('status').textContent = message;
     statusTimer = setTimeout(() => { $('status').textContent = ''; }, 2800);
+  }
+
+  async function copyDocument() {
+    if (!state.file) return;
+    try {
+      await navigator.clipboard.writeText(state.draft);
+      notify('Markdown 원문 전체를 복사했습니다.');
+    } catch {
+      notify('원문을 복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하세요.');
+    }
   }
 
   function appendInline(node, text) {
@@ -1877,29 +1928,26 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     return state.mode === 'read' && !dirty() && !['writing', 'conflict', 'save-error'].includes(state.demo);
   }
 
-  function chooseCodeLanguage(lineIndex, range, label) {
-    const dialog = $('codeLanguageDialog');
-    if (!canChangeCodeLanguage() || dialog.open) return;
+  function openCodeLanguageList(lineIndex, range, label) {
+    if (!canChangeCodeLanguage()) return;
+    if (activePopup === codeLanguageList && popupAnchor === label) {
+      closePopup(true);
+      return;
+    }
     const { folder, file, draft } = state;
-    const select = $('codeLanguageSelect');
-    const save = $('codeLanguageSave');
     const plain = hljs.getLanguage('plaintext');
     const language = range.tag.toLowerCase();
     const current = !language || (plain && hljs.getLanguage(language) === plain) ? 'text' : language;
     const supported = hljs.listLanguages().filter(id => id !== 'plaintext' && id !== 'text').sort();
-    select.replaceChildren(new Option('text (일반 텍스트)', 'text'),
-      ...supported.map(id => new Option(hljs.getLanguage(id).name || id, id)));
-    if (current !== 'text' && !supported.includes(current)) select.add(new Option(current, current));
-    select.value = current;
-    save.disabled = true;
-    select.onchange = () => { save.disabled = select.value === current; };
-    dialog.returnValue = '';
-    dialog.addEventListener('close', () => {
-      if (dialog.returnValue !== 'save' || select.value === current || state.folder !== folder ||
+    const choices = ['text', ...supported];
+    if (!choices.includes(current)) choices.push(current);
+    const selectLanguage = (id) => {
+      closePopup(true);
+      if (id === current || state.folder !== folder ||
           state.file !== file || state.draft !== draft || !canChangeCodeLanguage()) return;
       const lines = draft.split('\n');
       const line = lines[lineIndex];
-      lines[lineIndex] = line.slice(0, range.from) + select.value + line.slice(range.to);
+      lines[lineIndex] = line.slice(0, range.from) + id + line.slice(range.to);
       state.draft = lines.join('\n');
       if (!saveFile()) {
         state.draft = draft;
@@ -1910,9 +1958,23 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       renderDocument(readingAnchor());
       article.querySelector(`.preview-code-language[data-code-line="${lineIndex}"]`)?.focus({ preventScroll: true });
       notify('코드 언어를 저장했습니다.');
-    }, { once: true });
-    label.focus({ preventScroll: true });
-    dialog.showModal();
+    };
+    codeLanguageList.replaceChildren(...choices.map((id) => {
+      const name = id === 'text' ? 'text (일반 텍스트)' : hljs.getLanguage(id)?.name || id;
+      const option = button(name, () => selectLanguage(id));
+      option.tabIndex = -1;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', String(id === current));
+      if (id === current) option.append(icon('check'));
+      return option;
+    }));
+    showPopup(codeLanguageList, label, false);
+    focusCodeLanguageOption(codeLanguageList.querySelector('[aria-selected="true"]'));
+  }
+
+  function focusCodeLanguageOption(option) {
+    option.focus({ preventScroll: true });
+    option.scrollIntoView({ block: 'nearest' });
   }
 
   function renderCodeCard(pre, code, line, lineIndex, range) {
@@ -1923,12 +1985,15 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     }
     const card = element('div', undefined, 'preview-code-card');
     const header = element('div', undefined, 'preview-code-header');
-    const label = button(language, (event) => chooseCodeLanguage(lineIndex, range, event.currentTarget),
+    const label = button(language, (event) => openCodeLanguageList(lineIndex, range, event.currentTarget),
       'button outline preview-code-language');
     label.dataset.codeLine = String(lineIndex);
     label.setAttribute('aria-label', `코드 언어 변경 (${language})`);
-    label.setAttribute('aria-haspopup', 'dialog');
+    label.setAttribute('aria-haspopup', 'listbox');
+    label.setAttribute('aria-controls', 'codeLanguageList');
+    label.setAttribute('aria-expanded', 'false');
     label.title = '코드 언어 변경';
+    label.append(icon('chevron-down'));
     header.append(label);
     const filename = /\btitle="([^"]+)"/.exec(line.slice(range.to))?.[1];
     if (filename) header.append(element('span', filename, 'preview-code-filename'));
@@ -2043,9 +2108,13 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     return info;
   }
 
+  function readingContentTop() {
+    return reading.getBoundingClientRect().top + documentHeader.offsetHeight;
+  }
+
   function readingAnchor() {
     if (reading.hidden || reading.scrollTop < 2 || !state.file) return null;
-    const top = reading.getBoundingClientRect().top;
+    const top = readingContentTop();
     const child = [...article.children].find((node) => !node.hidden && node.getBoundingClientRect().bottom > top + 2);
     if (!child) return null;
     const box = child.getBoundingClientRect();
@@ -2056,7 +2125,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const child = anchor && article.children[anchor.index];
     if (!child || child.hidden || reading.hidden) return;
     const box = child.getBoundingClientRect();
-    reading.scrollTop += box.top - reading.getBoundingClientRect().top + anchor.position * box.height;
+    reading.scrollTop += box.top - readingContentTop() + anchor.position * box.height;
   }
 
   function renderEmptyDocument() {
@@ -2071,14 +2140,19 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   }
 
   function renderDocument(anchor = null) {
+    if (activePopup === codeLanguageList) closePopup();
     const metadataOpen = article.querySelector('.article-meta')?.open;
     const tocOpen = inlineToc?.open;
     article.replaceChildren();
     currentHeadings = [];
     inlineToc = null;
     article.hidden = !state.file;
+    documentHeader.hidden = !state.file;
     renderEmptyDocument();
     if (!state.file) return;
+    const path = $('documentPath');
+    path.textContent = state.file.split('/').join(' / ');
+    path.title = state.file;
     const { metadata, lines, lineOffset } = splitMarkdown(state.draft);
     const blocks = renderBlocks(lines, lineOffset);
     const titleIndex = blocks.findIndex((node) => node.tagName === 'H1');
@@ -2100,9 +2174,6 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       );
       article.append(alert);
     }
-    const path = element('p', state.file.split('/').join(' / '), 'doc-path');
-    path.title = state.file;
-    article.append(path);
     article.append(title);
     if (metadata.length) {
       const info = renderMetadata(metadata);
@@ -2181,7 +2252,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       .forEach((n) => n.classList.remove('git-add', 'git-mod', 'git-del-after', 'git-del-top', 'git-focus'));
     gitChangeIndex = -1;
     const blocks = [...article.children].filter((el) =>
-      !el.matches('.doc-path, .article-meta, .inline-toc, .doc-alert, h1') && el.tagName !== 'HR'
+      !el.matches('.article-meta, .inline-toc, .doc-alert, h1') && el.tagName !== 'HR'
     );
     const [modified, added] = changedHeadings();
     const sample = state.demo === 'changed' ? [
@@ -2212,13 +2283,14 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   }
 
   function jumpTo(heading) {
-    const from = reading.getBoundingClientRect().top;
+    const from = readingContentTop();
     reading.scrollTop += heading.getBoundingClientRect().top - from - 17;
     clearTimeout(jumpTimer);
     article.querySelector('.arrived')?.classList.remove('arrived');
     heading.classList.add('arrived');
     heading.focus({ preventScroll: true });
     jumpTimer = setTimeout(() => heading.classList.remove('arrived'), 1200);
+    setCurrentHeading(heading);
     scheduleNavigation();
   }
 
@@ -2263,8 +2335,10 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     markers.replaceChildren();
     for (const heading of currentHeadings) {
       list.append(headingButton(heading, 'toc-link', true));
-      outline.append(headingButton(heading, 'toc-link', true));
       const level = Number(heading.tagName.at(-1));
+      const item = headingButton(heading, 'toc-link', true);
+      item.classList.toggle('toc-major', level <= 2);
+      outline.append(item);
       if (!useOutlineIcon && (!useOutlineSections || level <= sectionLevel)) {
         const mark = element('span', undefined, 'outline-mark');
         mark.dataset.destination = heading.dataset.heading;
@@ -2279,17 +2353,18 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     inlineToc.append(list);
   }
 
-  function setCurrentHeading() {
+  function setCurrentHeading(target) {
     if (!currentHeadings.length || reading.hidden) return;
-    const edge = reading.getBoundingClientRect().top + 62;
+    const edge = readingContentTop() + 62;
     let active = currentHeadings[0];
     let major = active;
     for (const heading of currentHeadings) {
-      if (heading.getBoundingClientRect().top > edge) break;
+      if (!target && heading.getBoundingClientRect().top > edge) break;
       active = heading;
       if (heading.tagName === 'H1' || heading.tagName === 'H2') major = heading;
+      if (heading === target) break;
     }
-    const outline = $('outlinePopup');
+    const outline = $('outlineList');
     const previous = outline.querySelector('[aria-current]');
     const activeIndex = Number(active.dataset.heading);
     const marks = [...$('outlineTrigger').querySelectorAll('.outline-mark')];
@@ -2301,13 +2376,13 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       if (index === currentMark) mark.setAttribute('aria-current', 'location');
       else mark.removeAttribute('aria-current');
     });
-    for (const control of [...layout.querySelectorAll('[data-destination]:not(.outline-mark)'), ...outline.querySelectorAll('[data-destination]')]) {
+    for (const control of [...inlineToc.querySelectorAll('[data-destination]'), ...$('mapMarkers').children, ...outline.children]) {
       const current = control.classList.contains('map-marker') ? major : active;
       if (control.dataset.destination === current.dataset.heading) control.setAttribute('aria-current', 'location');
       else control.removeAttribute('aria-current');
     }
     const selected = outline.querySelector('[aria-current]');
-    if (!outline.hidden && selected && selected !== previous) selected.scrollIntoView({ block: 'nearest' });
+    if (outline.offsetHeight && selected && selected !== previous) selected.scrollIntoView({ block: 'nearest' });
   }
 
   function scheduleNavigation() {
@@ -2365,7 +2440,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const fragments = [];
     for (const line of source.value.split('\n')) {
       const indent = Math.min(width, context.measureText(line.match(/^\s*/)[0]).width);
-      const textWidth = context.measureText(line.trimEnd()).width;
+      const measuredWidth = context.measureText(line.trimEnd()).width;
+      const textWidth = state.sourceWrap ? measuredWidth : Math.min(width, measuredWidth);
       const tone = /^\s*#{1,6}\s/.test(line) ? 'title' : 'line';
       for (let start = 0; start < textWidth; start += width) {
         const x = start ? 0 : indent;
@@ -2467,6 +2543,17 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 
   function visiblePaths() {
     return Object.keys(files()).filter((path) => state.showHidden || !path.split('/').some((part) => part.startsWith('.')));
+  }
+
+  function collapseAllFolders() {
+    for (const path of Object.keys(files())) {
+      let parent = folderName(path);
+      while (parent) {
+        state.folded.add(parent);
+        parent = folderName(parent);
+      }
+    }
+    renderTree();
   }
 
   function treeRows(items) {
@@ -2583,6 +2670,13 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const alignsRight = anchor.closest('.topbar') || anchor === $('openTabsButton');
     let left = alignsRight ? box.right - node.offsetWidth : box.left;
     let top = isOutline ? outlineTop ?? box.top : box.bottom + 6;
+    if (node === codeLanguageList) {
+      const below = innerHeight - box.bottom - 12;
+      const above = box.top - 12;
+      const opensAbove = below < Math.min(node.scrollHeight, 248) && above > below;
+      node.style.maxHeight = Math.min(248, opensAbove ? above : below) + 'px';
+      top = opensAbove ? box.top - node.offsetHeight - 4 : box.bottom + 4;
+    }
     if (isOutline) {
       node.style.removeProperty('left');
       node.style.removeProperty('width');
@@ -2644,7 +2738,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       outlineTop = top;
       showPopup(outline, anchor, false);
     }
-    const current = outline.querySelector('[aria-current]') || outline.querySelector('button');
+    const list = $('outlineList');
+    const current = list.querySelector('[aria-current]') || list.querySelector('button');
     current?.scrollIntoView({ block: 'nearest' });
     if (focusList) current?.focus({ preventScroll: true });
   }
@@ -3364,6 +3459,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 
   function setMode(mode) {
     if (!state.file || mode === state.mode) return;
+    if (activePopup === codeLanguageList) closePopup();
     const anchor = readingAnchor();
     state.mode = mode;
     applyLayout();
@@ -3609,7 +3705,9 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     $('settingLineHeight').querySelector(`[value="${state.lineHeight}"]`).checked = true;
     $('settingAutoFoldCode').checked = state.autoFoldCode;
     $('settingMap').checked = state.mapOn;
+    $('settingFixedToc').checked = state.fixedToc;
     $('settingEditSplit').querySelector(`[value="${state.editView}"]`).checked = true;
+    $('settingSourceWrap').checked = state.sourceWrap;
     $('settingSyncScroll').checked = state.syncScroll;
     $('settingInlineEdit').checked = state.inlineEdit;
     $('settingHiddenFolders').checked = state.showHidden;
@@ -3660,22 +3758,32 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const outlineFallback = state.file && currentHeadings.length > 1
       ? parseFloat(outlineStyle.getPropertyValue('--outline-trigger-width')) + parseFloat(outlineStyle.getPropertyValue('--outline-scroll-gap')) : 0;
     const readingBudget = 480 + gutter * 2 + 12;
-    const panelRoom = width - readingBudget;
     const wantsMap = state.file && state.mapOn;
     const minLeft = leftMinWidth();
+    const minMap = limits.navigator.min;
+    const fixedWidth = 216;
+    const splitRequested = state.mode === 'edit' && state.editView === 'split';
+    const dockBudget = splitRequested ? 780 : readingBudget;
+    const dockRoom = width - dockBudget;
+    const reserveLeft = state.leftOn && width - readingBudget >= minLeft ? minLeft : 0;
+    const canDock = state.fixedToc && outlineFallback > 0 && (state.mode === 'read' || splitRequested) &&
+      dockRoom >= fixedWidth + reserveLeft + (wantsMap ? minMap : 0);
+    const dockWidth = canDock ? fixedWidth : 0;
+    const panelRoom = width - (dockWidth ? dockBudget + dockWidth : readingBudget);
     const share = panelRoom - minLeft;
     const reserve = wantsMap && share >= limits.navigator.min ? limits.navigator.min : 0;
     const leftWithin = (room) => state.leftOn && room >= minLeft ? Math.max(minLeft, Math.min(state.left, limits.left.max, room)) : 0;
     const leftWithMap = leftWithin(panelRoom - reserve);
     const navigatorMax = Math.min(limits.navigator.max, panelRoom - leftWithMap);
     const readingMap = wantsMap && navigatorMax >= limits.navigator.min ? Math.min(state.navigator, navigatorMax) : 0;
-    const readingOutline = readingMap ? 0 : outlineFallback;
+    const readingOutline = readingMap || dockWidth ? 0 : outlineFallback;
     const left = readingMap ? leftWithMap : leftWithin(panelRoom - readingOutline);
     return {
       left,
       leftMin: minLeft,
       navigator: readingMap,
       outlineWidth: readingOutline,
+      dockWidth,
       leftMax: Math.min(limits.left.max, panelRoom - readingMap - readingOutline),
       navigatorMax,
     };
@@ -3684,14 +3792,17 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   function applyLayout(keepAnchor = true) {
     const anchor = keepAnchor ? readingAnchor() : null;
     layoutSizing = layoutWidths();
-    const { left, leftMin, navigator, outlineWidth, leftMax, navigatorMax } = layoutSizing;
+    const { left, leftMin, navigator, outlineWidth, dockWidth, leftMax, navigatorMax } = layoutSizing;
     leftVisible = left > 0;
     document.body.style.setProperty('--left', left + 'px');
     layout.style.setProperty('--map-width', navigator + 'px');
     const editing = state.mode === 'edit';
     const split = editing && state.editView === 'split' && stage.clientWidth >= 780;
     const sourceOnly = editing && !split;
-    layout.style.setProperty('--outline-width', (sourceOnly ? 0 : outlineWidth) + 'px');
+    const headerHost = sourceOnly ? editor : article.parentElement;
+    if (documentHeader.parentElement !== headerHost) headerHost.prepend(documentHeader);
+    const dockVisible = !sourceOnly && dockWidth > 0;
+    layout.style.setProperty('--outline-width', (sourceOnly ? 0 : outlineWidth + dockWidth) + 'px');
     stage.style.setProperty('--edit', state.split + '%');
     if (leftMax >= leftMin) sidebarOverlayOpen = false;
     const treeVisible = leftVisible || sidebarOverlayOpen;
@@ -3708,11 +3819,22 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const mapHost = sourceOnly ? documentSurface : reading;
     if (nav.parentElement !== mapHost) mapHost.append(nav);
     documentSurface.classList.toggle('source-map', sourceOnly && Boolean(navigator));
-    nav.hidden = !navigator && (sourceOnly || !outlineWidth);
+    nav.hidden = !navigator && (sourceOnly || !(outlineWidth || dockVisible));
     $('minimap').hidden = !navigator;
     reading.classList.toggle('has-minimap', navigator > 0);
     $('outlineTrigger').hidden = sourceOnly || !outlineWidth;
-    $('mapOutlineTrigger').hidden = sourceOnly || !navigator || currentHeadings.length <= 1;
+    $('mapOutlineTrigger').hidden = sourceOnly || dockVisible || !navigator || currentHeadings.length <= 1;
+    $('mapOutline').hidden = dockVisible;
+    const dock = $('outlineDock');
+    dock.hidden = !dockVisible;
+    const outline = $('outlineList');
+    const outlineHost = dockVisible ? dock : $('outlinePopup');
+    if (outline.parentElement !== outlineHost) {
+      if (activePopup === $('outlinePopup')) closePopup();
+      outlineHost.append(outline);
+      outline.scrollTop = 0;
+      if (dockVisible) outline.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+    }
     if (activePopup === $('outlinePopup') && !popupAnchor?.getClientRects().length) closePopup();
     $('leftGrip').setAttribute('aria-valuemin', String(leftMin));
     $('leftGrip').setAttribute('aria-valuenow', String(left));
@@ -3723,12 +3845,12 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     $('editGrip').setAttribute('aria-valuenow', String(state.split));
     stage.classList.toggle('split', split);
     $('editGrip').hidden = !split;
-    $('editor').hidden = !editing;
+    editor.hidden = !editing;
     reading.hidden = $('readingPane').hidden = editing && !split;
-    article.style.setProperty('--doc-width', docWidths[state.width] + 'px');
+    stage.style.setProperty('--doc-width', docWidths[state.width] + 'px');
     article.style.setProperty('--doc-fs', docFontSizes[state.fontSize]);
     article.style.setProperty('--doc-lh', docLineHeights[state.lineHeight]);
-    if (inlineToc) inlineToc.hidden = Boolean(outlineWidth || navigator) || currentHeadings.length <= 1;
+    if (inlineToc) inlineToc.hidden = Boolean(outlineWidth || navigator || dockVisible) || currentHeadings.length <= 1;
     mapContent = null;
     if (anchor) restoreReading(anchor);
     revealActiveTab();
@@ -3941,7 +4063,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
-      if (parent.closest('[hidden], .doc-path, .doc-alert, .inline-toc, .diagram svg')) continue;
+      if (parent.closest('[hidden], .doc-alert, .inline-toc, .diagram svg')) continue;
       if (parent.closest('details:not([open])') && !parent.closest('summary')) continue;
       const block = parent.closest('h1,h2,h3,h4,h5,h6,p,li,td,th,pre,dt,dd,summary') || parent;
       if (groups.at(-1)?.block !== block) groups.push({ block, text: '', nodes: [] });
@@ -4135,8 +4257,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     const style = getComputedStyle(source);
     const measure = element('div', text.slice(0, position));
     Object.assign(measure.style, {
-      position: 'fixed', top: '0', left: '0', visibility: 'hidden', whiteSpace: 'pre-wrap',
-      overflowWrap: 'break-word', width: width + 'px', padding: style.padding,
+      position: 'fixed', top: '0', left: '0', visibility: 'hidden', whiteSpace: state.sourceWrap ? 'pre-wrap' : 'pre',
+      overflowWrap: state.sourceWrap ? 'break-word' : 'normal', width: width + 'px', padding: style.padding,
       fontFamily: style.fontFamily, fontSize: style.fontSize, lineHeight: style.lineHeight, tabSize: style.tabSize,
     });
     const marker = element('span', '\u200b');
@@ -4204,8 +4326,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
 
   function revealReadingMatch(match) {
     const row = match.getBoundingClientRect();
-    const viewport = reading.getBoundingClientRect();
-    if (row.top < viewport.top + 12 || row.bottom > viewport.bottom - 12) reading.scrollTop += row.top - viewport.top - 32;
+    const top = readingContentTop();
+    if (row.top < top + 12 || row.bottom > reading.getBoundingClientRect().bottom - 12) reading.scrollTop += row.top - top - 32;
     const scroller = match.startContainer.parentElement.closest('pre, .table-scroll');
     if (scroller && scroller.scrollWidth > scroller.clientWidth) {
       const box = scroller.getBoundingClientRect();
@@ -4324,6 +4446,8 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       state.showHidden ? '숨김 폴더 숨기기' : '숨김 폴더 표시',
       () => setShowHidden(!state.showHidden), appShortcut('⇧.'),
     ]);
+    const canCollapse = !treeLoadingTimer && $('tree').querySelector('[aria-expanded="true"][data-path]');
+    const collapse = menuCommand(['모든 폴더 접기', collapseAllFolders, '', !canCollapse]);
     const recent = element('div', undefined, 'recent-folders');
     const list = element('div');
     recent.setAttribute('role', 'group');
@@ -4347,7 +4471,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       list.append(row);
     }
     recent.hidden = !list.childElementCount;
-    menu.replaceChildren(open, recent, toggleHidden);
+    menu.replaceChildren(open, recent, collapse, toggleHidden);
     for (const item of menu.querySelectorAll('button')) item.setAttribute('role', 'menuitem');
     showPopup(menu, $('folderMenu'), event.detail === 0);
   }
@@ -4411,6 +4535,7 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   $('sidebarSettingsButton').title = '설정 (' + modLabel + '+,)';
   $('sidebarSettingsButton').addEventListener('click', openSettings);
   $('openTabsButton').addEventListener('click', showOpenTabs);
+  $('copyDocument').addEventListener('click', copyDocument);
   workspaceSearchButton.addEventListener('click', () => {
     if (workspaceSearch.hidden) openWorkspaceSearch();
     else closeWorkspaceSearch();
@@ -4647,8 +4772,28 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
     storePreferences();
     applyLayout();
   });
+  function setFixedToc(on) {
+    state.fixedToc = on;
+    storePreferences();
+    applyLayout();
+  }
+  $('settingFixedToc').addEventListener('change', (event) => setFixedToc(event.currentTarget.checked));
+  $('toggleOutlineDock').addEventListener('click', () => {
+    setFixedToc(false);
+    const rail = $('mapOutlineTrigger').hidden ? $('outlineTrigger') : $('mapOutlineTrigger');
+    rail.focus({ preventScroll: true });
+  });
   $('settingEditSplit').addEventListener('change', (event) => {
     state.editView = event.target.value;
+    storePreferences();
+    applyLayout();
+  });
+  $('settingSourceWrap').addEventListener('change', (event) => {
+    state.sourceWrap = event.currentTarget.checked;
+    source.wrap = state.sourceWrap ? 'soft' : 'off';
+    if (state.sourceWrap) source.scrollLeft = 0;
+    measuredSourceLine = null;
+    scheduleSourceLine();
     storePreferences();
     applyLayout();
   });
@@ -4751,6 +4896,24 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
       closePopup(true);
       return;
     }
+    if (activePopup === codeLanguageList && codeLanguageList.contains(document.activeElement)) {
+      if (event.key === 'Tab') {
+        closePopup(true);
+        return;
+      }
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        document.activeElement.click();
+        return;
+      }
+      const options = [...codeLanguageList.children];
+      const target = menuIndex(event.key, options);
+      if (target !== undefined) {
+        event.preventDefault();
+        focusCodeLanguageOption(options[target]);
+        return;
+      }
+    }
     if (activePopup === $('outlinePopup') && activePopup.contains(document.activeElement)) {
       const items = [...$('outlineList').querySelectorAll('button')];
       const target = menuIndex(event.key, items);
@@ -4810,7 +4973,15 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   });
   for (const event of ['focus', 'selectionchange']) source.addEventListener(event, scheduleSourceLine);
   source.addEventListener('scroll', () => { scheduleSourceLine(); if (reading.hidden) scheduleNavigation(); syncScroll(source, reading); }, { passive: true });
-  reading.addEventListener('scroll', () => { scheduleNavigation(); syncScroll(reading, source); }, { passive: true });
+  reading.addEventListener('scroll', () => {
+    if (activePopup === codeLanguageList) {
+      const anchor = popupAnchor.getBoundingClientRect();
+      if (anchor.top < readingContentTop() || anchor.bottom > reading.getBoundingClientRect().bottom) closePopup();
+      else placePopup(codeLanguageList, popupAnchor);
+    }
+    scheduleNavigation();
+    syncScroll(reading, source);
+  }, { passive: true });
   const refreshMap = () => { mapContent = null; scheduleNavigation(); };
   article.addEventListener('toggle', () => {
     refreshMap();
@@ -4858,11 +5029,13 @@ dialog input { width: 100%; border: 1px solid var(--line); border-radius: 5px; b
   bindTabPointerActions();
   const surfaceObserver = new ResizeObserver(() => {
     layout.style.setProperty('--reading-height', reading.clientHeight + 'px');
+    stage.style.setProperty('--document-header-height', documentHeader.offsetHeight + 'px');
     scheduleNavigation();
     scheduleSourceLine();
   });
   surfaceObserver.observe(reading);
   surfaceObserver.observe(source);
+  surfaceObserver.observe(documentHeader);
   const demo = previewQuery.get('demo');
   let firstTab = restoreTabs(state.folder);
   if (firstTab === undefined) {

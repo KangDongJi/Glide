@@ -494,7 +494,9 @@ function openSettings() {
   panel.querySelector(`[name="settingsLineHeight"][value="${document.documentElement.dataset.docLineHeight || 'normal'}"]`).checked = true;
   $('#settingAutoFoldCode').checked = Enhance.isAutoFoldCode();
   $('#settingMap').checked = Enhance.isMinimapEnabled();
+  $('#settingFixedToc').checked = Enhance.isFixedTocEnabled();
   panel.querySelector(`[name="settingsEditSplit"][value="${Editing.isSplitRequested() ? 'split' : 'source'}"]`).checked = true;
+  $('#settingSourceWrap').checked = Editor.isSourceWrap();
   $('#settingSyncScroll').checked = Editing.isSync();
   $('#settingInlineEdit').checked = Editing.isInlineEditEnabled();
   $('#settingHiddenFolders').checked = DocTree.isShowHidden();
@@ -550,7 +552,12 @@ function initSettings() {
   $('#settingLineHeight').onchange = (event) => applyDocLineHeight(event.target.value);
   $('#settingAutoFoldCode').onchange = (event) => Enhance.setAutoFoldCode(event.target.checked);
   $('#settingMap').onchange = (event) => Enhance.setMinimapEnabled(event.target.checked);
+  $('#settingFixedToc').onchange = (event) => Enhance.setFixedTocEnabled(event.target.checked);
   $('#settingEditSplit').onchange = (event) => Editing.setSplitRequested(event.target.value === 'split');
+  $('#settingSourceWrap').onchange = (event) => {
+    Editor.setSourceWrap(event.target.checked);
+    Enhance.refreshSourceMinimap();
+  };
   $('#settingSyncScroll').onchange = (event) => Editing.setSync(event.target.checked);
   $('#settingInlineEdit').onchange = (event) => {
     Editing.setInlineEditEnabled(event.target.checked);
@@ -649,12 +656,13 @@ function closePopupMenu(restoreFocus = false) {
 
 function menuItems(menu) { return [...menu.querySelectorAll(':is([role="menuitem"], [role="menuitemradio"]):not(:disabled)')]; }
 
-function showPopupMenu(menu, trigger, { last = false, restore = () => trigger?.focus() } = {}) {
+function showPopupMenu(menu, trigger, { last = false, initial, position, restore = () => trigger?.focus() } = {}) {
   closePopupMenu();
   openMenu = { menu, trigger, restore };
   menu.hidden = false;
   trigger?.setAttribute('aria-expanded', 'true');
-  menuItems(menu.querySelector('.menu-categories') || menu).at(last ? -1 : 0)?.focus();
+  position?.();
+  (initial ?? menuItems(menu.querySelector('.menu-categories') || menu).at(last ? -1 : 0))?.focus();
 }
 
 document.addEventListener('pointerdown', (e) => {
@@ -668,6 +676,11 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Tab' || e.key === 'Escape') {
     closePopupMenu(true);
     if (e.key === 'Escape') e.preventDefault();
+    return;
+  }
+  if (openMenu.menu.id === 'codeLanguageList' && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    if (!e.repeat) document.activeElement.click();
     return;
   }
   const categories = openMenu.menu.querySelector('.menu-categories');
@@ -1242,7 +1255,8 @@ function showEmpty() {
   if (typeof Enhance !== 'undefined') Enhance.clear();
   $('#outlineRail').hidden = true;
   $('#docCrumb').textContent = '';
-  $('#docCrumb').hidden = true;
+  $('#docCrumb').removeAttribute('title');
+  $('#docHeader').hidden = true;
   document.title = APP_NAME;
   $('#docBanners').replaceChildren();
   const meta = $('#docMeta');
@@ -1484,6 +1498,11 @@ function errText(err) { return err && err.message ? err.message : String(err); }
   toolbarObserver.observe($('#layout'));
   toolbarObserver.observe($('.toolbar-nav'));
   toolbarObserver.observe($('#modeTools'));
+  const docHeader = $('#docHeader');
+  new ResizeObserver(() => $('#layout').style.setProperty('--doc-header-height', `${docHeader.offsetHeight}px`)).observe(docHeader);
+  $('#copyDocument').onclick = () => {
+    if (state.doc) void Enhance.copyText(Editing.value(state.doc), 'Markdown 원문 전체를 복사했습니다');
+  };
   let savedTheme = 'system';
   try { savedTheme = localStorage.getItem('mdv.theme') || 'system'; } catch {}
   applyTheme(THEMES.includes(savedTheme) ? savedTheme : 'system', false);

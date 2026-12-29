@@ -154,8 +154,13 @@ const Editing = (() => {
     $('#saveShortcut').textContent = shortcutLabel('S');
     $('#saveShortcut').title = `저장 (${shortcutLabel('S')})`;
     if (d) {
-      $('#docCrumb').textContent = (d.rel || d.name).split('/').join(' / ');
-      $('#docCrumb').hidden = false;
+      const crumb = $('#docCrumb');
+      const path = d.rel || d.name;
+      if (crumb.title !== path) {
+        crumb.title = path;
+        crumb.textContent = path.split('/').join(' / ');
+      }
+      $('#docHeader').hidden = false;
       document.title = `${d.name} — ${APP_NAME}`;
     }
     renderSaveError();
@@ -327,7 +332,7 @@ const Editing = (() => {
       Enhance.syncRightPanel();
     }
     const info = visible && !split ? $('#sourceDocInfo') : $('#doc');
-    if ($('#docCrumb').parentNode !== info) info.prepend($('#docCrumb'), $('#saveError'));
+    if ($('#docHeader').parentNode !== info) info.prepend($('#docHeader'), $('#saveError'));
     $('#btnSync').hidden = !split;
     if (visible && !split && (resizeFocused || $('#content').contains(document.activeElement))) Editor.focus();
   }

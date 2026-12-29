@@ -126,6 +126,7 @@ const DocTree = (() => {
     const trigger = $('#btnWorkspaceMenu');
     const menu = $('#workspaceMenu');
     const pickFolder = $('#workspacePickFolder');
+    const collapseAll = $('#workspaceCollapseAll');
     const toggleHidden = $('#workspaceToggleHidden');
     const recentGroup = $('#workspaceRecentGroup');
     const recentList = $('#workspaceRecentList');
@@ -149,6 +150,7 @@ const DocTree = (() => {
 
     function open(last = false) {
       const { activeFolderId, recent } = P4.getSessionView();
+      collapseAll.disabled = !$('#tree .dir[aria-expanded="true"]');
       pickFolder.querySelector('kbd').textContent = shortcutLabel('⇧O');
       toggleHidden.querySelector('span').textContent = showHidden ? '숨김 폴더 숨기기' : '숨김 폴더 표시';
       toggleHidden.querySelector('kbd').textContent = shortcutLabel('⇧.');
@@ -205,6 +207,17 @@ const DocTree = (() => {
     toggleHidden.onclick = () => {
       closePopupMenu(true);
       toggleShowHidden();
+    };
+    collapseAll.onclick = () => {
+      closePopupMenu(true);
+      const pending = [...(data?.nodes ?? [])];
+      while (pending.length) {
+        const node = pending.pop();
+        if (!node.dir) continue;
+        collapsed.add(node.rel);
+        for (const child of node.children) pending.push(child);
+      }
+      render();
     };
   }
 

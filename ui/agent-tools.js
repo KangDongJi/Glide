@@ -17,6 +17,7 @@ const AgentTools = (() => {
   let renderedBody;
   let previousTaskReason;
   let previousCodeReason;
+  let codeLanguageRequest = 0;
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -42,6 +43,7 @@ const AgentTools = (() => {
     const codeReason = readEditReason(state.doc);
     const body = $('#docBody');
     const rebuilt = body.firstChild !== renderedBody;
+    if (openMenu?.menu.id === 'codeLanguageList' && (codeReason || !openMenu.trigger.isConnected)) closePopupMenu();
     if (rebuilt) for (const input of body.querySelectorAll('li > input[type="checkbox"]:disabled, li > p > input[type="checkbox"]:disabled')) {
       const li = input.closest('li');
       const position = /^(\d+):(\d+)-/.exec(li.dataset.sourcepos || '');
@@ -144,8 +146,15 @@ const AgentTools = (() => {
   async function chooseCodeLanguage(event) {
     const label = event.target.closest('.blk-lang-edit');
     const d = state.doc;
-    const dialog = $('#codeLanguageDialog');
-    if (!label || dialog.open || readEditReason(d)) return;
+    if (!label || readEditReason(d)) return;
+    const menu = $('#codeLanguageList');
+    const request = ++codeLanguageRequest;
+    if (openMenu?.menu === menu && openMenu.trigger === label) {
+      closePopupMenu(true);
+      return;
+    }
+    // 다른 메뉴를 닫은 뒤 선택 목록을 구성한다.
+    closePopupMenu();
     const hash = d.diskHash;
     const sourcepos = label.closest('.code-card').dataset.sourcepos;
     const [line, col] = sourcepos.split(/[:-]/).map(Number);
@@ -156,23 +165,16 @@ const AgentTools = (() => {
       if (d === state.doc) setStatus(errText(error));
       return;
     }
-    if (d !== state.doc || hash !== d.diskHash || !label.isConnected || modalOpen() || readEditReason(d)) return;
-
-    const select = $('#codeLanguageSelect');
-    const saveButton = $('#codeLanguageSave');
+    if (request !== codeLanguageRequest || d !== state.doc || hash !== d.diskHash ||
+        !label.isConnected || modalOpen() || readEditReason(d)) return;
     const plain = hljs.getLanguage('plaintext');
     const current = plain && hljs.getLanguage(label.textContent) === plain ? 'text' : label.textContent;
     const supported = hljs.listLanguages().filter(id => id !== 'plaintext' && id !== 'text').sort();
-    select.replaceChildren(new Option('text (일반 텍스트)', 'text'),
-      ...supported.map(id => new Option(hljs.getLanguage(id).name || id, id)));
-    if (current !== 'text' && !supported.includes(current)) select.add(new Option(current, current));
-    select.value = current;
-    saveButton.disabled = true;
-    select.onchange = () => { saveButton.disabled = select.value === current; };
-    dialog.returnValue = '';
-    dialog.addEventListener('close', () => {
-      const language = select.value;
-      if (dialog.returnValue !== 'save' || language === current || d !== state.doc) return;
+    const choices = ['text', ...supported];
+    if (!choices.includes(current)) choices.push(current);
+    const apply = (language) => {
+      closePopupMenu(true);
+      if (language === current || d !== state.doc) return;
       if (hash !== d.diskHash || !label.isConnected || readEditReason(d)) {
         setStatus('문서가 변경되었습니다. 코드 언어를 다시 선택하세요');
         return;
@@ -185,8 +187,46 @@ const AgentTools = (() => {
           )?.focus({preventScroll:true});
         });
       });
-    }, {once:true});
-    dialog.showModal();
+    };
+    menu.replaceChildren(...choices.map((id) => {
+      const name = id === 'text' ? 'text (일반 텍스트)' : hljs.getLanguage(id)?.name || id;
+      const choice = element('button', 'app-menu-item', name);
+      choice.type = 'button';
+      choice.tabIndex = -1;
+      choice.setAttribute('role', 'menuitemradio');
+      choice.setAttribute('aria-checked', String(id === current));
+      if (id === current) {
+        const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        const use = document.createElementNS(icon.namespaceURI, 'use');
+        use.setAttribute('href', '#i-check');
+        icon.setAttribute('aria-hidden', 'true');
+        icon.append(use);
+        choice.append(icon);
+      }
+      choice.onclick = () => apply(id);
+      return choice;
+    }));
+    showPopupMenu(menu, label, {
+      initial: menu.querySelector('[aria-checked="true"]'),
+      position: positionCodeLanguageMenu,
+      restore: () => label.focus({preventScroll:true}),
+    });
+  }
+
+  function positionCodeLanguageMenu() {
+    if (openMenu?.menu.id !== 'codeLanguageList') return;
+    const {menu, trigger} = openMenu;
+    const box = trigger.getBoundingClientRect();
+    if (!trigger.isConnected || box.top < Viewer.contentTop() || box.bottom > $('#content').getBoundingClientRect().bottom) {
+      closePopupMenu();
+      return;
+    }
+    const below = innerHeight - box.bottom - 12;
+    const above = box.top - 12;
+    const opensAbove = below < Math.min(menu.scrollHeight, 248) && above > below;
+    menu.style.maxHeight = `${Math.min(248, opensAbove ? above : below)}px`;
+    menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - menu.offsetWidth - 8))}px`;
+    menu.style.top = `${opensAbove ? box.top - menu.offsetHeight - 4 : box.bottom + 4}px`;
   }
 
   function renderEntries() {
@@ -337,6 +377,8 @@ const AgentTools = (() => {
     $('#doc').addEventListener('click', event => {
       if (event.target.closest('#docBody')) void chooseCodeLanguage(event);
     });
+    $('#content').addEventListener('scroll', positionCodeLanguageMenu, {passive:true});
+    window.addEventListener('resize', positionCodeLanguageMenu);
     $('#timelineDialog')?.addEventListener('close', () => {
       diffRequest++;
       diff.textContent = '';

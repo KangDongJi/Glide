@@ -13,9 +13,11 @@ const Enhance = (() => {
   let diffIdx = -1;
   let tailFollow = false;
   let ignoringScroll = false;
-  // 미니맵 노출 여부는 보기 메뉴에서 전환한다 (SPEC §3.3).
+  // 우측 탐색 설정은 기기별로 저장한다 (SPEC §3.3).
   let minimapEnabled = true;
   try { minimapEnabled = localStorage.getItem('mdv.minimap') !== 'off'; } catch {}
+  let fixedTocEnabled = false;
+  try { fixedTocEnabled = localStorage.getItem('mdv.fixedToc') === 'on'; } catch {}
   let autoFoldCode = true;
   try { autoFoldCode = localStorage.getItem('mdv.autoFoldCode') !== 'off'; } catch {}
   let rightWidth = 128;
@@ -23,6 +25,8 @@ const Enhance = (() => {
   let mapInset = 0;
   let mapFragments = [];
   const MIN_RIGHT_WIDTH = 80, MAX_RIGHT_WIDTH = 160;
+  const FIXED_TOC_WIDTH = 216;
+  const OUTLINE_RAIL_WIDTH = 34;
   let minimapTimer = null;
   let sourceMinimapRaf = 0;
   let spyRaf = 0;
@@ -46,14 +50,21 @@ const Enhance = (() => {
       await navigator.clipboard.writeText(text);
       if (typeof setStatus === 'function') setStatus(okMsg);
     } catch {
+      const focused = document.activeElement;
       const ta = document.createElement('textarea');
       ta.value = text;
       ta.style.position = 'fixed';
       ta.style.opacity = '0';
       document.body.appendChild(ta);
       ta.select();
-      try { document.execCommand('copy'); if (typeof setStatus === 'function') setStatus(okMsg); } catch {}
-      ta.remove();
+      try {
+        setStatus(document.execCommand('copy') ? okMsg : '클립보드에 복사하지 못했습니다');
+      } catch {
+        setStatus('클립보드에 복사하지 못했습니다');
+      } finally {
+        ta.remove();
+        focused?.focus({preventScroll:true});
+      }
     }
   }
 
@@ -186,7 +197,10 @@ const Enhance = (() => {
       if (hasFence) {
         langLabel.type = 'button';
         langLabel.setAttribute('aria-label', `코드 언어 변경 (${langLabel.textContent})`);
-        langLabel.setAttribute('aria-haspopup', 'dialog');
+        langLabel.setAttribute('aria-haspopup', 'menu');
+        langLabel.setAttribute('aria-controls', 'codeLanguageList');
+        langLabel.setAttribute('aria-expanded', 'false');
+        langLabel.append(makeSvg('i-chevron-down'));
       }
       metaGroup.appendChild(langLabel);
       if (filename) {
@@ -650,25 +664,31 @@ const Enhance = (() => {
   function minimapAvailableWidth() {
     const layout = $('#layout');
     const side = layout.classList.contains('compact-side') ? 0 : $('#sidebar').offsetWidth;
-    return layout.clientWidth - side - readingBudget();
+    return layout.clientWidth - side - $('#outlineDock').offsetWidth - readingBudget();
   }
 
   function fitPanels() {
     const layout = $('#layout');
     const budget = readingBudget();
-    const room = layout.clientWidth - budget;
+    const available = layout.clientWidth - budget;
     const minSide = typeof sideMinWidth === 'function' ? sideMinWidth() : 160;
     layout.style.setProperty('--side-min', `${minSide}px`);
     const wantsMap = !!state.doc && minimapEnabled;
-    const reserve = wantsMap && room >= minSide + MIN_RIGHT_WIDTH ? MIN_RIGHT_WIDTH : 0;
     const hidden = layout.classList.contains('no-side');
+    const hasToc = !!state.doc && !isSourceMinimapMode() && $('#outlineList').childElementCount > 1;
+    const keepSide = !hidden && available >= minSide ? minSide : 0;
+    const fixed = fixedTocEnabled && hasToc && available >= FIXED_TOC_WIDTH + keepSide + (wantsMap ? MIN_RIGHT_WIDTH : 0);
+    const dockWidth = fixed ? FIXED_TOC_WIDTH : 0;
+    const room = available - dockWidth;
+    const reserve = wantsMap && room >= minSide + MIN_RIGHT_WIDTH ? MIN_RIGHT_WIDTH : 0;
     const sidePref = Math.max(minSide, parseFloat(getComputedStyle(layout).getPropertyValue('--side-w')) || 264);
     const side = !hidden && room - reserve >= minSide ? Math.min(sidePref, room - reserve) : 0;
     const visible = wantsMap && room - side >= MIN_RIGHT_WIDTH;
-    const outline = !visible && !isSourceMinimapMode() && $('#outlineList').childElementCount > 1 ? 34 : 0;
+    const outline = !visible && !fixed && hasToc ? OUTLINE_RAIL_WIDTH : 0;
     const limit = room - (visible ? reserve : outline);
     layout.style.setProperty('--side-limit', Math.max(0, limit) + 'px');
     layout.style.setProperty('--reading-budget', budget + 'px');
+    layout.style.setProperty('--toc-visible', `${dockWidth}px`);
     const compact = limit < minSide;
     layout.classList.toggle('compact-side', compact);
     if (!compact) layout.classList.remove('side-overlay');
@@ -677,15 +697,16 @@ const Enhance = (() => {
     const expanded = compact ? overlay : !hidden;
     $('#btnSidebar').setAttribute('aria-expanded', String(expanded));
     $('#btnSidebar use').setAttribute('href', expanded ? '#i-sidebar' : '#i-sidebar-closed');
-    return visible;
+    return { visible, fixed };
   }
 
   function syncRightPanel() {
     const layout = document.getElementById('layout');
     const wasVisible = layout.classList.contains('has-minimap');
-    const visible = fitPanels();
+    const { visible, fixed } = fitPanels();
     layout.classList.toggle('no-right', !minimapEnabled);
     layout.classList.toggle('has-minimap', visible);
+    layout.classList.toggle('has-fixed-toc', fixed);
     const rail = $('#outlineRail');
     const container = visible ? $('#rightPanel') : $('#content');
     if (rail.parentNode !== container) container.append(rail);
@@ -767,12 +788,27 @@ const Enhance = (() => {
     syncRightPanel();
   }
 
+  function isFixedTocEnabled() { return fixedTocEnabled; }
+  function setFixedTocEnabled(on, persist = true) {
+    const anchor = !isSourceMinimapMode() && Viewer.captureAnchor();
+    fixedTocEnabled = !!on;
+    if (persist) {
+      try { localStorage.setItem('mdv.fixedToc', fixedTocEnabled ? 'on' : 'off'); } catch {}
+    }
+    syncRightPanel();
+    if (anchor?.atTop) $('#content').scrollTop = 0;
+    else if (anchor) {
+      const block = Viewer.blockAtOrAfter(anchor.line);
+      if (block) Viewer.scrollToBlock(block, anchor.ratio);
+    }
+  }
+
   function setActiveTocHeading(targetHeading) {
     const next = targetHeading || null;
     if (!tocDirty && next === activeHeading) return;
     tocDirty = false;
     activeHeading = next;
-    const toc = document.getElementById('tocPane');
+    const toc = $('#outlineList');
     if (!toc) return;
     const links = toc.querySelectorAll('.toc-link');
     let activeLink = null;
@@ -797,7 +833,7 @@ const Enhance = (() => {
       mark.classList.toggle('active', i === majorIndex);
       if (!isRightVisible()) mark.hidden = i < first || i >= first + 14;
     });
-    if (activeLink && !toc.hidden) {
+    if (activeLink && toc.offsetHeight) {
       try { activeLink.scrollIntoView({ block: 'nearest' }); } catch {}
     }
   }
@@ -853,10 +889,19 @@ const Enhance = (() => {
     const list = $('#outlineList');
     const content = $('#content');
     const rail = $('#outlineRail');
+    const dock = $('#outlineDock');
     const hasToc = !!state.doc && !isSourceMinimapMode() && list.childElementCount > 1;
-    const showRail = hasToc && (isRightVisible() || content.offsetWidth >= 346);
+    const fixed = hasToc && $('#layout').classList.contains('has-fixed-toc');
+    const showRail = hasToc && !fixed && (isRightVisible() || content.offsetWidth >= 346);
+    dock.hidden = !fixed;
+    const host = fixed ? dock : $('#tocPane');
+    if (list.parentElement !== host) {
+      closeOutline();
+      host.append(list);
+      if (fixed) list.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+    }
     rail.hidden = !showRail;
-    $('#docToc').hidden = !hasToc || showRail;
+    $('#docToc').hidden = !hasToc || fixed || showRail;
     if (!showRail) {
       closeOutline();
       return;
@@ -884,6 +929,7 @@ const Enhance = (() => {
     for (const h of headings) {
       const li = document.createElement('li');
       const level = headingLevel(h) - 1;
+      if (level < 2) li.className = 'toc-major';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'toc-link';
@@ -897,9 +943,11 @@ const Enhance = (() => {
       btn.append(label);
       btn.dataset.targetId = h.id || '';
       btn._heading = h;
-      btn.onclick = () => {
-        closeOutline();
-        $('#content').focus({ preventScroll: true });
+      btn.onclick = (event) => {
+        if (!$('#outlineDock').contains(event.currentTarget)) {
+          closeOutline();
+          $('#content').focus({ preventScroll: true });
+        }
         navigateToHeading(h);
       };
       li.appendChild(btn);
@@ -972,7 +1020,8 @@ const Enhance = (() => {
       placeOutline();
       $('#btnOutline').setAttribute('aria-expanded', 'true');
     }
-    const current = popup.querySelector('.active') || popup.querySelector('button');
+    const list = $('#outlineList');
+    const current = list.querySelector('.active') || list.querySelector('button');
     current?.scrollIntoView({ block: 'nearest' });
     if (focus) current?.focus({ preventScroll: true });
   }
@@ -990,7 +1039,7 @@ const Enhance = (() => {
       setActiveTocHeading(lockedHeading);
       return;
     }
-    const top = content.getBoundingClientRect().top + 64;
+    const top = Viewer.contentTop() + 64;
     // 제목은 문서 순서대로 단조 증가하므로 이진 탐색으로 현재 제목을 O(log H)에 찾는다.
     let lo = 0, hi = headings.length - 1, activeIdx = 0;
     while (lo <= hi) {
@@ -1395,6 +1444,10 @@ const Enhance = (() => {
   function init() {
     const outline = $('#tocPane');
     const outlineTrigger = $('#btnOutline');
+    $('#toggleOutlineDock').onclick = () => {
+      setFixedTocEnabled(false);
+      outlineTrigger.focus({ preventScroll: true });
+    };
     const deferOutlineClose = (event) => {
       if (event.pointerType !== 'mouse') return;
       clearTimeout(outlineTimer);
@@ -1414,12 +1467,12 @@ const Enhance = (() => {
       if (!outline.contains(event.target) && !outlineTrigger.contains(event.target)) closeOutline();
     });
     document.addEventListener('keydown', (event) => {
-      if (outline.hidden) return;
-      if (event.key === 'Escape' && (outline.contains(event.target) || event.target === outlineTrigger)) {
+      if (!outline.hidden && event.key === 'Escape' && (outline.contains(event.target) || event.target === outlineTrigger)) {
         event.preventDefault(); closeOutline(); outlineTrigger.focus(); return;
       }
-      if (!outline.contains(event.target) || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-      const items = [...outline.querySelectorAll('.toc-link')];
+      const list = $('#outlineList');
+      if (!list.contains(event.target) || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      const items = [...list.querySelectorAll('.toc-link')];
       const index = items.indexOf(event.target);
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 :
         (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
@@ -1574,6 +1627,8 @@ const Enhance = (() => {
   return {
     isMinimapEnabled,
     setMinimapEnabled,
+    isFixedTocEnabled,
+    setFixedTocEnabled,
     isAutoFoldCode,
     setAutoFoldCode,
     init,
@@ -1599,6 +1654,7 @@ const Enhance = (() => {
     currentSectionHeading,
     toggleCurrentSectionFold: () => toggleSectionFold(currentSectionHeading()),
     copyCurrentSection: () => copySection(currentSectionHeading(), state.doc),
+    copyText,
     copyCurrentSectionAnchor: () => copySectionAnchor(currentSectionHeading(), state.doc),
     formatSectionAnchor,
     tableToTsv,
